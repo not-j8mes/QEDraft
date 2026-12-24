@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {chromium} from 'playwright-core'
+
+const localChrome = [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].find(existsSync)
+const browser = await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH || localChrome})
+const origin = process.env.QEDRAFT_TEST_URL || 'http://127.0.0.1:5173/'
+const tokens = /\b[A-Z]{3}\d{3,4}\b/g
+const key = (prefix,index) => prefix+String(index+1).padStart(3,'0')
+const paragraph = text => ({type:'paragraph',content:[{type:'text',text}]})
+const series = (count,prefix) => Array.from({length:count},(_,i)=>paragraph(`${key(prefix,i)} Explain how you would solve the equation.`))
+const question = (content,level=1) => ({type:'question',attrs:{level},content})
+const columns = (count,content) => ({type:'columns',attrs:{count},content})
+const table = count => ({
+  type:'table',
+  content:Array.from({length:count},(_,index)=>({
+    type:'tableRow',
+    content:[key('ROW',index),'Value'].map(text=>({type:'tableCell',content:[paragraph(text)]})),
+  })),
+})
+const mergedTable=table(75)
+mergedTable.content[17].content[0].attrs={rowspan:2}
+mergedTable.content[18].content.shift()
+mergedTable.content[18].content[0].content=[paragraph('ROW019')]
+const subquestions = (count,prefix) => series(count,prefix).map(item=>question([item],2))
+const pageBreak={type:'pageBreak'}
+const scenarios=[
+  {name:'Long question', content:[...series(32,'PRE'),question(series(100,'QUE'))]},
+  {name:'Question with a multi-page paragraph', content:[
+    paragraph('PRE001 Introduction'),
+    question([paragraph(Array.from({length:1100},(_,i)=>key('QTX',i)).join(' '))]),
+  ]},
+  {name:'Multi-page table with a merged cell',content:[...series(12,'PRE'),mergedTable],keepTogether:['ROW018','ROW019']},
+  {name:'Two columns',content:[...series(11,'PRE'),columns(2,subquestions(84,'COL'))]},
+  {name:'Three columns on A4 landscape',page:{paper:'A4',orientation:'Landscape',left:92,right:80},content:[
+    ...series(12,'PRE'),columns(3,subquestions(97,'COL')),
+  ]},
+  {name:'Table inside columns',content:[columns(2,[...subquestions(10,'COL'),table(70),...subquestions(15,'SUB')])]},
+  {name:'Consecutive and nested page breaks',content:[
+    paragraph('PRE001 First page'),pageBreak,pageBreak,
+    columns(2,[...subquestions(5,'COL'),pageBreak,...subquestions(5,'SUB')]),
+  ]},
+]
+
+try {
+  const page=await browser.newPage({viewport:{width:1440,height:1000}})
+  const errors=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.goto(origin)
+  await page.locator('#printEditor .ProseMirror').waitFor()
+  for (const {name,content,page:settings,keepTogether} of scenarios) {
+    await page.evaluate(({name,content,settings})=>{
+      const documentFile = {
+        format:'qedraft',version:1,title:name,page:{numbers:true,...settings},doc:{type:'doc',content},
+        assessment:{sections:[{title:'',questions:[]}],preface:content},
+      }
+      document.querySelector('[data-action="import"]').click()
+      const input=document.querySelector('#fileInput')
+      const files=new DataTransfer()
+      files.items.add(new File([JSON.stringify(documentFile)],'pagination.qedraft'))
+      input.files=files.files
+      input.dispatchEvent(new Event('change'))
+    },{name,content,settings})
+    await page.waitForFunction(name=>document.querySelector('#docName').value===name,name)
+    await page.evaluate(landscape=>{
+      window.print=()=>{}
+      const zoom=document.querySelector('#zoomSlider')
+      zoom.value=landscape?'75':'100'
+      zoom.dispatchEvent(new Event('input'))
+    },settings?.orientation==='Landscape')
+    await page.locator('#printBtn').click()
+    const layout=await page.evaluate(pattern=>{
+      const regex=new RegExp(pattern,'g')
+      const sheets=[...document.querySelectorAll('#sheets .sheet')]
+      const root=document.querySelector('#printEditor .ProseMirror')
+      const style=getComputedStyle(document.documentElement)
+      const zoom=Number(style.getPropertyValue('--zoom'))
+      const top=parseFloat(style.getPropertyValue('--mt'))*zoom
+      const bottom=parseFloat(style.getPropertyValue('--mb'))*zoom
+      const paperHeight=parseFloat(style.getPropertyValue('--ph'))
+      const bounds=sheets.map(sheet=>sheet.getBoundingClientRect())
+      const editorPages=sheets.map(()=>[])
+      const overflow=[]
+      const walk=(element,visit)=>{
+        const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT)
+        while(walker.nextNode()) {
+          const node=walker.currentNode
+          for (const match of node.textContent.matchAll(regex)) visit(node,match)
+        }
+      }
+      const pageAt=rect=>bounds.findIndex(sheet=>
+        rect.top>=sheet.top+top-1 && rect.bottom<=sheet.bottom-bottom+1)
+      walk(root,(node,match)=>{
+        const range=document.createRange()
+        range.setStart(node,match.index)
+        range.setEnd(node,match.index+match[0].length)
+        const index=pageAt(range.getBoundingClientRect())
+        if (index===-1) overflow.push(match[0])
+        else editorPages[index].push(match[0])
+      })
+      const printPages=[...document.querySelectorAll('#printRoot .print-page')].map(section=>{
+        const pageTokens=[]
+        walk(section,(_,match)=>pageTokens.push(match[0]))
+        return pageTokens
+      })
+      const editorLabels=sheets.map(()=>[])
+      root.querySelectorAll('.question-label').forEach(label=>{
+        const index=pageAt(label.getBoundingClientRect())
+        if (index===-1) overflow.push(label.textContent)
+        else editorLabels[index].push(label.textContent)
+      })
+      const printLabels=[...document.querySelectorAll('#printRoot .print-page')].map(section=>
+        [...section.querySelectorAll('.question-label')].map(label=>label.textContent))
+      return {
+        overflow,editorPages,printPages,editorLabels,printLabels,
+        fixedHeight:sheets.every(sheet=>Math.abs(parseFloat(sheet.style.height)-paperHeight)<.01),
+      }
+    },tokens.source)
+    assert(layout.editorPages.length>1,name)
+    assert(layout.fixedHeight,name)
+    assert.deepEqual(layout.overflow,[],name)
+    assert.deepEqual(layout.editorPages,layout.printPages,name)
+    assert.deepEqual(layout.editorLabels,layout.printLabels,name)
+    if (keepTogether) assert(layout.editorPages.some(page=>keepTogether.every(token=>page.includes(token))),name)
+    const pdf=await page.pdf({preferCSSPageSize:true})
+    assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,layout.editorPages.length,name)
+    console.log(`${name}: ${layout.editorPages.length} matching pages`)
+  }
+  assert.deepEqual(errors,[])
+} finally {
+  await browser.close()
+}

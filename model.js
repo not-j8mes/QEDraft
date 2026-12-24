@@ -1,0 +1,61 @@
+export const pageSizes = {Letter:[816,1056],Legal:[816,1344],A4:[793.7,1122.52]}
+export const defaultPage = {paper:'Letter', orientation:'Portrait', top:72,right:72,bottom:72,left:72,header:'',footer:'',numbers:false,tab:48}
+export const emptyDoc = {type:'doc',content:[{type:'paragraph'}]}
+export const categories = ['','Knowledge and Understanding','Thinking','Communication','Application']
+export const markFormats = ['[4 marks]','[4]','(4 marks)','/4','(4)']
+export function markText({value,format}) {
+  return (markFormats[format] || markFormats[0]).replace('4',String(value))
+}
+const romanValues = [[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']]
+function roman(n) {
+  let text = ''
+  for (const [value,digit] of romanValues) {
+    text += digit.repeat(Math.floor(n/value))
+    n %= value
+  }
+  return text
+}
+function alpha(n) {
+  let text = ''
+  for (;n>0;n=Math.floor((n-1)/26)) text=String.fromCharCode(97+(n-1)%26)+text
+  return text
+}
+export function numberLabel(number,level,format) {
+  return (format || ['%1.','%a)','%i)'][level-1]).replace(/%[1aAiI]/g,key => ({
+    '%1':String(number),'%a':alpha(number),'%A':alpha(number).toUpperCase(),
+    '%i':roman(number),'%I':roman(number).toUpperCase(),
+  })[key])
+}
+export function assessment(doc) {
+  const numbers = [0,0,0], parents = []
+  const labels = [], roots = []
+  let questionCount = 0, unassigned = 0
+  doc.descendants(node => {
+    if (node.type.name === 'question') {
+      const level = [1,2,3].includes(node.attrs.level) ? node.attrs.level : 1
+      const start = Number.isInteger(node.attrs.start) && node.attrs.start>0 && node.attrs.start<=9999 ? node.attrs.start : 0
+      const format = typeof node.attrs.format==='string' ? node.attrs.format.slice(0,40) : ''
+      const index = level - 1
+      numbers[index] = start || numbers[index]+1
+      numbers.fill(0,index+1)
+      parents.length = index
+      const group = {marks:0, override:null, children:[]}
+      const parent = parents.slice().reverse().find(Boolean)
+      ;(parent ? parent.children : roots).push(group)
+      parents[index]=group
+      if (level===1) questionCount++
+      const number = numbers[index]
+      labels.push(numberLabel(number,level,format))
+    }
+    if (node.type.name === 'assessmentMark') {
+      const group = parents.slice().reverse().find(Boolean)
+      const value = Number.isFinite(node.attrs.value) ? Math.max(0,node.attrs.value) : 0
+      if (!group) unassigned += value
+      else if (node.attrs.scope === 'Question total') group.override=value
+      else group.marks += value
+    }
+  })
+  const totalFor = group => group.override ?? group.marks + group.children.reduce((sum,child)=>sum+totalFor(child),0)
+  const total = unassigned + roots.reduce((sum,group)=>sum+totalFor(group),0)
+  return {labels,questionCount,total:Number(total.toFixed(6))}
+}

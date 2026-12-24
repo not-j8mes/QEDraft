@@ -1,0 +1,485 @@
+import {runningRegion,runningSettings} from './running.js'
+import {TableMap} from '@tiptap/pm/tables'
+import {pageSizes} from './model.js'
+import {layoutKey} from './extensions.js'
+
+const sheetGap=24
+const sheets=document.querySelector('#sheets')
+const stage=document.querySelector('.page-stage')
+const printRoot=document.createElement('div')
+printRoot.id='printRoot'
+const measurement=document.createElement('div')
+measurement.className='document pagination-measure'
+measurement.setAttribute('aria-hidden','true')
+const measureRoot=document.createElement('div')
+measureRoot.className='print-content'
+measurement.append(measureRoot)
+document.body.append(printRoot,measurement)
+const printStyle=document.createElement('style')
+document.head.append(printStyle)
+
+function containsPageBreak(node) {
+  let found=false
+  node.descendants(child=>{
+    if (child.type.name==='pageBreak') found=true
+    return !found
+  })
+  return found
+}
+const pixels=value=>parseFloat(value)||0
+const size=block=>block.before+block.height+block.after
+const withoutGaps=element=>{
+  const clone=element.cloneNode(true)
+  clone.querySelectorAll('.pagination-gap').forEach(gap=>gap.remove())
+  return clone
+}
+function renderFragment(fragment) {
+  const {block,kind}=fragment
+  const {element,node,pos}=block
+  if (kind==='whole') return withoutGaps(element)
+  const clone=element.cloneNode(false)
+  if (!fragment.first) clone.style.marginTop='0'
+  if (!fragment.last) clone.style.marginBottom='0'
+  if (kind==='line') {
+    const range=document.createRange()
+    const widget=offset=>element.querySelector(`.pagination-line[data-position="${pos+1+offset}"]`)
+    const start=fragment.from ? widget(fragment.from) : null
+    const end=fragment.to<node.content.size ? widget(fragment.to) : null
+    if (start) range.setStartAfter(start)
+    else range.setStart(element,0)
+    if (end) range.setEndBefore(end)
+    else range.setEnd(element,element.childNodes.length)
+    clone.append(range.cloneContents())
+  } else if (kind==='rows') {
+    const table=withoutGaps(element)
+    const rows=table.querySelectorAll(':scope > table > tbody > tr, :scope > tbody > tr')
+    rows.forEach((row,index)=>{
+      if (index<fragment.from || index>=fragment.to) row.remove()
+    })
+    const tableElement=table.matches('table') ? table : table.querySelector('table')
+    if (!fragment.first) {table.style.marginTop='0';tableElement.style.marginTop='0'}
+    if (!fragment.last) {table.style.marginBottom='0';tableElement.style.marginBottom='0'}
+    return table
+  } else {
+    let content=clone
+    if (kind==='question') {
+      if (fragment.first) clone.append(element.querySelector(':scope > .question-label').cloneNode(true))
+      content=element.querySelector(':scope > .question-content').cloneNode(false)
+      clone.append(content)
+    }
+    content.append(...fragment.children.map(renderFragment))
+  }
+  return clone
+}
+function cleanPrintClone(clone,pageIndex) {
+  const clean=node=>{
+    node.removeAttribute('contenteditable')
+    node.removeAttribute('draggable')
+    node.classList.remove('ProseMirror-selectednode','selectedCell','preview-selected')
+  }
+  clean(clone)
+  clone.querySelectorAll('[contenteditable],[draggable],.ProseMirror-selectednode,.selectedCell,.preview-selected').forEach(clean)
+  clone.querySelectorAll('.pagination-gap,.column-resize-handle').forEach(node=>node.remove())
+  clone.querySelectorAll('[id]').forEach(item=>{
+    const id=item.id
+    item.id=`print-${pageIndex}-${id}`
+    clone.querySelectorAll('[fill]').forEach(target=>{
+      if (target.getAttribute('fill')===`url(#${id})`) target.setAttribute('fill',`url(#${item.id})`)
+    })
+  })
+  return clone
+}
+
+export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
+  let frames=[], lastLayout='', frameId=0
+  let activeLayout={gaps:[],wide:[]}
+  let width=816,height=1056,bodyTop=72,bodyBottom=72
+  let running=runningSettings(getPage())
+  const root=editor.view.dom
+  const viewport=root.closest('.workspace')
+  function measureRunning(settings,page) {
+    measurement.style.width=(width-page.left-page.right)+'px'
+    const reserve=(region,distance,margin)=>{
+      const candidates=[1,2].map(number=>runningRegion(settings,region,number,getFields()))
+      measureRoot.replaceChildren(...candidates)
+      const tallest=Math.max(...candidates.map(node=>node.getBoundingClientRect().height))
+      return Math.max(margin,tallest ? distance+tallest+12 : 0)
+    }
+    const top=reserve('header',settings.headerDistance,page.top)
+    const bottom=reserve('footer',settings.footerDistance,page.bottom)
+    measureRoot.replaceChildren()
+    return {top,bottom}
+  }
+  function validateRunning(settings) {
+    const {top,bottom}=measureRunning(settings,getPage())
+    if (top+bottom>height-96) throw new Error('Leave at least one inch of printable space for the document body.')
+  }
+  function regions(number) {
+    return [runningRegion(running,'header',number,getFields()),runningRegion(running,'footer',number,getFields())]
+  }
+  function settings() {
+    const page=getPage()
+    ;[width,height]=pageSizes[page.paper]
+    if (page.orientation==='Landscape') [width,height]=[height,width]
+    running=runningSettings(page)
+    const reserved=measureRunning(running,page)
+    const factor=Math.min(1,(height-96)/(reserved.top+reserved.bottom))
+    bodyTop=reserved.top*factor
+    bodyBottom=reserved.bottom*factor
+    const style=document.documentElement.style
+    for (const [name,value] of Object.entries({pw:width,ph:height,mt:bodyTop,mr:page.right,mb:bodyBottom,ml:page.left}))
+      style.setProperty('--'+name,value+'px')
+    style.setProperty('--zoom',getZoom()/100)
+    document.querySelector('#pageHint').textContent=page.paper+' · '+page.orientation
+    root.style.tabSize=page.tab+'px'
+    measureRoot.style.tabSize=page.tab+'px'
+    printStyle.textContent=`@page { size: ${width/96}in ${height/96}in; margin: 0; }`
+    schedule()
+  }
+  function updateStatus() {
+    const {from}=editor.state.selection
+    let current=0
+    if (!editor.isEditable && viewport) {
+      const top=viewport.getBoundingClientRect().top+16
+      for (let i=1;i<sheets.children.length;i++) {
+        if (sheets.children[i].getBoundingClientRect().top<=top) current=i
+      }
+    } else {
+      for (let i=1;i<frames.length;i++) if (frames[i].start<=from) current=i
+    }
+    const status=document.querySelector('#pageStatus')
+    const label=`Page ${current+1} of ${frames.length || 1}`
+    if (status.textContent!==label) status.textContent=label
+  }
+  function dispatchLayout(layout) {
+    activeLayout=layout
+    editor.view.dispatch(editor.state.tr.setMeta(layoutKey,layout).setMeta('addToHistory',false))
+  }
+  function layout() {
+    cancelAnimationFrame(frameId)
+    const page=getPage(), pageBody=height-bodyTop-bodyBottom
+    const zoom=getZoom()/100
+    const nextFrames=[{start:0,fragments:[]}]
+    const gaps=[]
+    let used=0
+    let pendingBreak=false
+    const wrappers=[]
+    function advance(pos,kind='block',columns=0) {
+      // Move an unopened question as a unit so its label travels with its first line.
+      const unopened=wrappers.find(wrapper=>wrapper.kind==='question' && !wrapper.started && pos>wrapper.block.pos)
+      if (unopened) {
+        pos=unopened.block.pos
+        kind=unopened.breakKind
+        columns=0
+        used-=unopened.block.before
+      }
+      const current=nextFrames.at(-1)
+      current.height=Math.max(height,used+bodyTop+bodyBottom)
+      gaps.push({pos,height:Math.max(0,current.height+sheetGap-used),kind,columns})
+      nextFrames.push({start:pos,fragments:[]})
+      wrappers.forEach(wrapper=>{wrapper.fragment=null})
+      used=unopened?.block.before||0
+      pendingBreak=false
+    }
+    function append(fragment) {
+      let fragments=nextFrames.at(-1).fragments
+      for (const wrapper of wrappers) {
+        if (!wrapper.fragment) {
+          wrapper.fragment={block:wrapper.block,kind:wrapper.kind,children:[],first:!wrapper.started,last:false}
+          wrapper.started=true
+          fragments.push(wrapper.fragment)
+        }
+        fragments=wrapper.fragment.children
+      }
+      fragments.push(fragment)
+    }
+    function within(block,kind,breakKind,callback) {
+      const wrapper={block,kind,breakKind,started:false,fragment:null}
+      wrappers.push(wrapper)
+      used+=block.before
+      callback()
+      if (wrapper.fragment) wrapper.fragment.last=true
+      used+=block.after
+      wrappers.pop()
+    }
+    function readChildren(parent,parentStart) {
+      const blocks=[]
+      parent.forEach((node,offset)=>{
+        const pos=parentStart+offset
+        const element=editor.view.nodeDOM(pos)
+        if (!(element instanceof HTMLElement)) return
+        const bounds=element.getBoundingClientRect()
+        const style=getComputedStyle(element)
+        blocks.push({pos,node,element,height:bounds.height/zoom,
+          before:pixels(style.marginTop),after:pixels(style.marginBottom)})
+      })
+      return blocks
+    }
+    function measureBand(block,children) {
+      measurement.style.width=block.element.getBoundingClientRect().width/zoom+'px'
+      const band=block.element.cloneNode(false)
+      band.classList.remove('pagination-wide')
+      band.append(...children.map(child=>{
+        const clone=withoutGaps(child.element)
+        clone.classList.remove('pagination-wide')
+        return clone
+      }))
+      measureRoot.replaceChildren(band)
+      return band.getBoundingClientRect().height
+    }
+    const oldWidgets=[...root.querySelectorAll('.pagination-gap')]
+    oldWidgets.forEach(element=>{element.style.display='none'})
+    const wide=[]
+    function findWide(parent,start) {
+      for (const block of readChildren(parent,start)) {
+        if (!['columns','assessmentGroup','question'].includes(block.node.type.name)) continue
+        if (block.node.type.name==='columns') for (const child of readChildren(block.node,block.pos+1)) {
+          if (child.node.type.name!=='pageBreak' && (containsPageBreak(child.node) || measureBand(block,[child])>pageBody-.5)) {
+            wide.push({from:child.pos,to:child.pos+child.node.nodeSize})
+          }
+        }
+        findWide(block.node,block.pos+1)
+      }
+    }
+    findWide(editor.state.doc,0)
+    const oldWide=root.querySelectorAll('.pagination-wide').length
+    if (wide.length!==oldWide || JSON.stringify(wide)!==JSON.stringify(activeLayout.wide)) {
+      dispatchLayout({gaps:[],wide})
+    }
+    const widePositions=new Set(wide.map(item=>item.from))
+
+    function linePosition(block,offset) {
+      const start=editor.view.domAtPos(block.pos+1+offset)
+      const end=editor.view.domAtPos(block.pos+2+offset,-1)
+      const range=document.createRange()
+      range.setStart(start.node,start.offset)
+      range.setEnd(end.node,end.offset)
+      const rect=[...range.getClientRects()].find(box=>box.height>0)
+      return rect ? (rect.top-block.element.getBoundingClientRect().top)/zoom : null
+    }
+    function splitText(block,breakKind) {
+      const length=block.node.content.size
+      if (length<2 || !block.node.isTextblock) return false
+      const origin=linePosition(block,0)
+      if (origin===null) return false
+      const lineHeight=pixels(getComputedStyle(block.element).lineHeight)||20
+      let from=0,top=0,moved=false
+      while (used+block.height-top+(from===0 ? block.before : 0)+block.after>pageBody+.5) {
+        const before=from===0 ? block.before : 0
+        const limit=top+pageBody-used-before
+        let low=from+1,high=length
+        while (low<high) {
+          const middle=(low+high)>>1
+          const line=linePosition(block,middle)
+          if (line===null) {low=length;break}
+          if (line-origin>limit-lineHeight+.5) high=middle
+          else low=middle+1
+        }
+        const cut=low<length ? linePosition(block,low) : null
+        if (cut===null || cut-origin<=top) {
+          if (from===0 && used>0 && !moved) {
+            advance(block.pos,breakKind)
+            moved=true
+            continue
+          }
+          if (from===0) return false
+          break
+        }
+        append({block,kind:'line',from,to:low,first:from===0,last:false})
+        used+=before+cut-origin-top
+        advance(block.pos+1+low,'line')
+        from=low
+        top=cut-origin
+      }
+      if (from===0) return false
+      append({block,kind:'line',from,to:length,first:false,last:true})
+      used+=block.height-top+block.after
+      return true
+    }
+    function splitTable(block,breakKind) {
+      const rows=readChildren(block.node,block.pos+1)
+      if (rows.length<2) return false
+      const bundles=[]
+      let through=0
+      rows.forEach((row,index)=>{
+        row.node.forEach(cell=>{through=Math.max(through,index+(cell.attrs.rowspan||1)-1)})
+        if (index===through) bundles.push(index+1)
+      })
+      if (!bundles.length) return false
+      const bounds=block.element.getBoundingClientRect()
+      const head=block.before+Math.max(0,(rows[0].element.getBoundingClientRect().top-bounds.top)/zoom)
+      const tail=block.after+Math.max(0,(bounds.bottom-rows.at(-1).element.getBoundingClientRect().bottom)/zoom)
+      const columns=TableMap.get(block.node).width
+      let first=0,start=0,rowUsed=head
+      for (const end of bundles) {
+        const batch=rows.slice(start,end).reduce((sum,row)=>sum+row.height,0)
+        if (used+rowUsed+batch+tail>pageBody+.5) {
+          if (first<start) {
+            append({block,kind:'rows',from:first,to:start,first:first===0,last:false})
+            used+=rowUsed
+            advance(rows[start].pos,'row',columns)
+            first=start
+            rowUsed=0
+          } else if (first===0 && used>0) advance(block.pos,breakKind)
+        }
+        rowUsed+=batch
+        start=end
+      }
+      append({block,kind:'rows',from:first,to:rows.length,first:first===0,last:true})
+      used+=rowUsed+tail
+      return true
+    }
+    function splitColumns(block,breakKind) {
+      const children=readChildren(block.node,block.pos+1)
+      // A whole-column child is laid out as a full-width band when it cannot fit at column width.
+      within(block,'columns',breakKind,()=>{
+        let start=0
+        while (start<children.length) {
+          const child=children[start]
+          const kind=start===0 ? breakKind : 'column'
+          // An initial break belongs outside the wrapper so its first margin stays on the new page.
+          const boundary=start===0 ? block.pos : child.pos
+          if (pendingBreak) advance(boundary,kind)
+          if (child.node.type.name==='pageBreak') {
+            pendingBreak=true
+            start++
+            continue
+          }
+          if (widePositions.has(child.pos)) {
+            place(child,'column')
+            start++
+            continue
+          }
+          let end=start+1
+          while (end<children.length && !widePositions.has(children[end].pos) && children[end].node.type.name!=='pageBreak') end++
+          const limit=end
+          const room=pageBody-used
+          const heightAt=end=>measureBand(block,children.slice(start,end))
+          const firstHeight=heightAt(start+1)
+          let lo=start+1,hi=lo,bandHeight=firstHeight
+          if (firstHeight<=room+.5) {
+            // Probe outward from this page so large sections do not repeatedly clone the entire tail.
+            while (hi<limit && bandHeight<=room+.5) {
+              lo=hi
+              hi=Math.min(limit,start+2*(hi-start))
+              bandHeight=heightAt(hi)
+            }
+            if (bandHeight<=room+.5) lo=hi
+            while (lo<hi) {
+              const middle=Math.ceil((lo+hi)/2)
+              const fitted=heightAt(middle)
+              if (fitted<=room+.5) lo=middle
+              else hi=middle-1
+            }
+            bandHeight=heightAt(lo)
+          }
+          const band=children.slice(start,lo)
+          if (bandHeight>room+.5 && used>0) {
+            advance(boundary,kind)
+            // Re-evaluate the whole band against the new page's available height.
+            continue
+          }
+          for (const item of band) append({block:item,kind:'whole'})
+          used+=bandHeight
+          start=lo
+          if (start<limit) advance(children[start].pos,'column')
+        }
+      })
+    }
+    function place(block,breakKind='block') {
+      const type=block.node.type.name
+      if (pendingBreak) advance(block.pos,breakKind)
+      if (type==='pageBreak') {pendingBreak=true;return}
+      const height=size(block)
+      const oversized=height>pageBody+.5
+      if (type==='columns' && (oversized || readChildren(block.node,block.pos+1).some(child=>child.node.type.name==='pageBreak' || widePositions.has(child.pos)))) {
+        splitColumns(block,breakKind)
+        return
+      }
+      if ((type==='question' || type==='assessmentGroup') && (oversized || containsPageBreak(block.node))) {
+        within(block,type,breakKind,()=>placeChildren(readChildren(block.node,block.pos+1),'block'))
+        return
+      }
+      if (oversized && type==='table' && splitTable(block,breakKind)) return
+      if (oversized && splitText(block,breakKind)) return
+      if (used>0 && used+height>pageBody+.5) advance(block.pos,breakKind)
+      append({block,kind:'whole'})
+      used+=height
+    }
+    function placeChildren(blocks,breakKind='block') {
+      for (let i=0;i<blocks.length;i++) {
+        const block=blocks[i]
+        let groupSize=size(block),nextIndex=i
+        while (nextIndex+1<blocks.length) {
+          const current=blocks[nextIndex]
+          const next=blocks[nextIndex+1]
+          if (!current.node.attrs.keepWithNext && !(current.node.type.name==='question' &&
+              next.node.type.name==='question' && current.node.attrs.level<next.node.attrs.level)) break
+          groupSize+=size(next)
+          nextIndex++
+        }
+        if (used>0 && groupSize<=pageBody && used+groupSize>pageBody+.5) advance(block.pos,breakKind)
+        place(block,breakKind)
+      }
+    }
+    placeChildren(readChildren(editor.state.doc,0))
+    nextFrames.at(-1).height=Math.max(height,used+bodyTop+bodyBottom)
+    if (pendingBreak) nextFrames.push({start:editor.state.doc.content.size,fragments:[],height})
+    oldWidgets.forEach(element=>{element.style.display=''})
+    measureRoot.replaceChildren()
+
+    frames=nextFrames
+    const nextLayout={gaps,wide}
+    const signature=JSON.stringify(nextLayout)
+    if (signature!==lastLayout || root.querySelectorAll('.pagination-gap').length!==gaps.length) {
+      lastLayout=signature
+      dispatchLayout(nextLayout)
+    }
+    let top=0
+    sheets.replaceChildren(...frames.map(({height:sheetHeight},index)=>{
+      const sheet=document.createElement('div')
+      sheet.className='sheet'
+      sheet.dataset.start=frames[index].start
+      sheet.style.top=top+'px'
+      sheet.style.height=sheetHeight+'px'
+      sheet.append(...regions(index+1))
+      top+=sheetHeight+sheetGap
+      return sheet
+    }))
+    stage.style.minHeight=Math.max(height,top-sheetGap)+'px'
+    updateStatus()
+  }
+  function schedule() {
+    cancelAnimationFrame(frameId)
+    frameId=requestAnimationFrame(layout)
+  }
+  function renderPrint() {
+    const page=getPage()
+    printRoot.replaceChildren(...frames.map(({fragments,start},index)=>{
+      const sheet=document.createElement('section')
+      sheet.className='print-page'
+      sheet.dataset.start=start
+      const body=document.createElement('div')
+      body.className='print-content'
+      body.style.tabSize=page.tab+'px'
+      body.append(...fragments.map(fragment=>cleanPrintClone(renderFragment(fragment),index)))
+      sheet.append(...regions(index+1),body)
+      return sheet
+    }))
+  }
+  function preparePrint() {
+    if (root.getBoundingClientRect().width) layout()
+    renderPrint()
+  }
+  window.addEventListener('beforeprint',preparePrint)
+  document.fonts.ready.then(()=>{if (!editor.isDestroyed) schedule()})
+  root.addEventListener('load',schedule,true)
+  viewport?.addEventListener('scroll',updateStatus,{passive:true})
+  document.fonts.addEventListener('loadingdone',schedule)
+  return {settings,schedule,updateStatus,preparePrint,validateRunning,destroy(){
+    cancelAnimationFrame(frameId)
+    window.removeEventListener('beforeprint',preparePrint)
+    viewport?.removeEventListener('scroll',updateStatus)
+    document.fonts.removeEventListener('loadingdone',schedule)
+  }}
+}
