@@ -186,7 +186,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
     for (const node of nodes||[]) {
       const attrs=node.attrs||{}
       const next={...context,label:pendingLabel}
-      if (pendingLabel && !['paragraph','heading'].includes(node.type)) {
+      if (pendingLabel && !['paragraph','heading','question','assessmentGroup','columns','subquestionRow'].includes(node.type)) {
         blocks.push(paragraph({},next,{keepNext:true}))
         next.label=undefined
       }
@@ -194,11 +194,11 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
       switch (node.type) {
         case 'paragraph': case 'heading': blocks.push(paragraph(node,next));break
         case 'question': {
-          const label=labels[questionIndex++]||''
-          blocks.push(...await render(node.content,{...context,depth:Math.max(0,(attrs.level||1)-1),label}))
+          const label=[next.label,labels[questionIndex++]].filter(Boolean).join(' ')
+          blocks.push(...await render(node.content,{...next,depth:next.label?next.depth:Math.max(0,(attrs.level||1)-1),label}))
           break
         }
-        case 'assessmentGroup': blocks.push(...await render(node.content,context));break
+        case 'assessmentGroup': blocks.push(...await render(node.content,next));break
         case 'pageBreak': blocks.push(new Paragraph({children:[new PageBreak()]}));break
         case 'equationBlock': blocks.push(new Paragraph({alignment:AlignmentType.CENTER,children:[equation(attrs.latex)]}));break
         case 'columns': {
@@ -207,10 +207,33 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
           let offset=0
           for (let index=0;index<count;index++) {
             const length=Math.ceil((node.content.length-offset)/(count-index))
-            cells.push(await render(node.content.slice(offset,offset+length),{...context,width:context.width/count-12}))
+            cells.push(await render(node.content.slice(offset,offset+length),{...context,label:index===0?next.label:undefined,width:context.width/count-12}))
             offset+=length
           }
           if (cells.length) blocks.push(layoutTable(cells,twips(context.width)))
+          break
+        }
+        case 'subquestionRow': {
+          const weights=attrs.weights
+          const sum=weights.reduce((total,weight)=>total+weight,0)
+          const tracks=weights.map(weight=>context.width*weight/sum)
+          const cells=[]
+          let used=0
+          for (const cell of node.content) {
+            const {start,span}=cell.attrs
+            const segments=tracks.slice(start,start+span)
+            const width=segments.reduce((total,segment)=>total+segment,0)
+            const left=start>0?attrs.columnGap/2:0
+            const right=start+span<tracks.length?attrs.columnGap/2:0
+            const content=await render(cell.content,{...context,label:used===0?next.label:undefined,width:Math.max(30,width-left-right)})
+            cells.push(tableCell(content,{columnSpan:span,width:{type:WidthType.DXA,size:twips(width)},
+              verticalAlign:VerticalAlign.TOP,margins:{...transparentMargins,left:twips(left),right:twips(right)}}))
+            used+=span
+          }
+          for (const width of tracks.slice(used)) cells.push(tableCell([],{width:{type:WidthType.DXA,size:twips(width)}}))
+          blocks.push(new Table({width:{type:WidthType.DXA,size:twips(context.width)},columnWidths:tracks.map(twips),borders:borderless,
+            rows:[new TableRow({children:cells})]}))
+          if (attrs.rowGap) blocks.push(new Paragraph({spacing:{line:twips(attrs.rowGap),lineRule:'exact',after:0}}))
           break
         }
         case 'table': {

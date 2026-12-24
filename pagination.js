@@ -229,10 +229,25 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     }
     const oldWidgets=[...root.querySelectorAll('.pagination-gap')]
     oldWidgets.forEach(element=>{element.style.display='none'})
+    for (const expression of root.querySelectorAll('.subquestion-cell .ML__mathlive')) {
+      expression.style.zoom=''
+      const block=expression.closest('p,h1,h2,h3,.equation-block')
+      const space=(block?.getBoundingClientRect().width||0)-2
+      const width=expression.getBoundingClientRect().width
+      if (space>0 && width>space) expression.style.zoom=String(space/width)
+    }
     const wide=[]
     function findWide(parent,start) {
       for (const block of readChildren(parent,start)) {
-        if (!['columns','assessmentGroup','question'].includes(block.node.type.name)) continue
+        const type=block.node.type.name
+        if (!['columns','assessmentGroup','question','subquestionRow','subquestionCell'].includes(type)) continue
+        if (type==='subquestionRow') {
+          const cells=readChildren(block.node,block.pos+1)
+          // A row taller than the page cannot stay intact. Flow its cells sequentially
+          // at their assigned widths so the usual text and table break rules still apply.
+          if (Math.max(...cells.map(size))>pageBody+.5 || containsPageBreak(block.node))
+            wide.push({from:block.pos,to:block.pos+block.node.nodeSize})
+        }
         if (block.node.type.name==='columns') for (const child of readChildren(block.node,block.pos+1)) {
           if (child.node.type.name!=='pageBreak' && (containsPageBreak(child.node) || measureBand(block,[child])>pageBody-.5)) {
             wide.push({from:child.pos,to:child.pos+child.node.nodeSize})
@@ -396,7 +411,11 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
         splitColumns(block,breakKind)
         return
       }
-      if ((type==='question' || type==='assessmentGroup') && (oversized || containsPageBreak(block.node))) {
+      if (type==='subquestionRow' && widePositions.has(block.pos)) {
+        within(block,type,breakKind,()=>placeChildren(readChildren(block.node,block.pos+1),'block'))
+        return
+      }
+      if ((type==='question' || type==='assessmentGroup' || type==='subquestionCell') && (oversized || containsPageBreak(block.node))) {
         within(block,type,breakKind,()=>placeChildren(readChildren(block.node,block.pos+1),'block'))
         return
       }

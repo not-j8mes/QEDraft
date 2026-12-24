@@ -1,17 +1,65 @@
+import {cellFraction,planSubquestions} from './subquestion-layout.js'
 import {categories,emptyDoc,numberLabel} from './model.js'
 import {graphicDefaults} from './graphics.js'
 
 const copy=value=>structuredClone(value)
 export const freshQuestion=(content=emptyDoc)=>({
-  id:crypto.randomUUID(),content:copy(content),children:[],marks:null,category:'',markFormat:0,markPlacement:'right',
+  id:crypto.randomUUID(),content:copy(content),children:[],marks:null,category:'',markFormat:0,markPlacement:'right',markOverride:false,allocations:[],
   work:'None',height:96,columns:1,keep:true,breakBefore:false,answer:copy(emptyDoc),scheme:copy(emptyDoc),
 })
 export const freshSection=(title='')=>({id:crypto.randomUUID(),title,questions:[]})
 export function cloneQuestion(question) {
-  return {...copy(question),id:crypto.randomUUID(),children:question.children.map(cloneQuestion)}
+  const clone=migrateQuestionMarks({...copy(question),id:crypto.randomUUID(),children:[]})
+  clone.children=question.children.map(cloneQuestion)
+  return clone
 }
 const paragraph=(text='',attrs={})=>({type:'paragraph',attrs,...(text?{content:[{type:'text',text}]}:{})})
-const meaningful=doc=>doc?.content?.some(node=>node.type!=='paragraph'||node.content?.length)
+const printable=node=>node.type==='text' ? Boolean(node.text?.trim()) :
+  ['paragraph','heading','hardBreak'].includes(node.type) ? Boolean(node.content?.some(printable)) : true
+const meaningful=doc=>doc?.content?.some(printable)
+export function cleanMarkDisplay(rules) {
+  return Array.from({length:3},(_,index)=>{
+    const rule=rules?.[index]
+    return {enabled:rule?.enabled!==false,format:[0,1,2,3,4,5].includes(rule?.format)?rule.format:0,
+      placement:['end','right','line'].includes(rule?.placement)?rule.placement:'right'}
+  })
+}
+export function migrateQuestionMarks(question) {
+  const legacy=[]
+  function remove(nodes) {
+    return (nodes||[]).flatMap(node=>{
+      if (node.type==='assessmentMark') {legacy.push(node.attrs||{});return []}
+      return [{...node,...(node.content?{content:remove(node.content)}:{})}]
+    })
+  }
+  question.allocations ||= []
+  question.markOverride ??= question.markFormat!==0 || question.markPlacement!=='right'
+  question.content={...question.content,content:remove(question.content.content)}
+  if (!question.content.content.length) question.content=copy(emptyDoc)
+  const explicit=legacy.filter(mark=>mark.scope==='Question total').at(-1)
+  for (const mark of legacy) if (mark.scope!=='Question total') {
+    question.allocations.push({value:Math.max(0,Number(mark.value)||0),category:mark.category||''})
+  }
+  if (explicit) {
+    if (question.marks===null) question.marks=Math.max(0,Number(explicit.value)||0)
+    if (!question.category && explicit.category) question.category=explicit.category
+  }
+  if (legacy.length && !question.markOverride) {
+    const label=explicit||legacy.at(-1)
+    question.markFormat=label.format||0
+    question.markPlacement=label.align==='Right margin'?'right':'end'
+    question.markOverride=true
+  }
+  return question
+}
+export function normalizeAssessmentMarks(data) {
+  data.markDisplay=cleanMarkDisplay(data.markDisplay)
+  for (const section of data.sections) {
+    const visit=question=>{migrateQuestionMarks(question);question.children.forEach(visit)}
+    section.questions.forEach(visit)
+  }
+  return data
+}
 export function migrateAssessment(doc) {
   const section=freshSection()
   const data={sections:[section],preface:[],font:'Arial',size:12,numbering:'%1.'}
@@ -46,7 +94,7 @@ export function migrateAssessment(doc) {
     section.questions.push(freshQuestion({type:'doc',content:data.preface.length ? data.preface : copy(emptyDoc.content)}))
     data.preface=[]
   }
-  return data
+  return normalizeAssessmentMarks(data)
 }
 export function entries(data) {
   const result=[]
@@ -82,18 +130,12 @@ function add(target,source) {
 }
 export function questionMarks(question) {
   const subtotal=result()
-  let override=null
-  visitNodes(question.content.content,node=>{
-    if (node.type!=='assessmentMark') return
-    const attrs=node.attrs||{}
-    if (attrs.scope==='Question total') override=attrs
-    else add(subtotal,result(Number(attrs.value)||0,attrs.category||question.category))
-  })
+  for (const allocation of question.allocations||[])
+    add(subtotal,result(allocation.value,allocation.category||question.category))
   for (const child of question.children) add(subtotal,questionMarks(child))
-  if (question.marks===null && !override) return subtotal
-  const total=question.marks ?? (Number(override.value)||0)
-  const category=question.category || override?.category
-  if (category) return result(total,category)
+  if (question.marks===null) return subtotal
+  const total=question.marks
+  if (question.category) return result(total,question.category)
   const allocated=Object.values(subtotal.categories).reduce((a,b)=>a+b,0)
   const adjusted=result(total)
   for (const name of categories.slice(1)) adjusted.categories[name]=allocateCategory(total,subtotal.categories[name],allocated)
@@ -109,9 +151,15 @@ export function totals(data) {
   }
   return {...all,sections}
 }
-function markNode(question) {
-  return {type:'assessmentMark',attrs:{value:question.marks,format:question.markFormat,
-    align:question.markPlacement==='right'?'Right margin':'Inline',scope:'Question total',category:question.category}}
+function appendMark(blocks,value,format,placement) {
+  const last=blocks.at(-1)
+  const atEnd=placement!=='line' && ['paragraph','heading'].includes(last?.type)
+  const mark={type:'assessmentMark',attrs:{value,format,align:atEnd&&placement==='right'?'Right margin':'Inline'}}
+  if (atEnd) {
+    const content=last.content ||= []
+    if (placement==='end' && content.length) content.push({type:'text',text:' '})
+    content.push(mark)
+  } else blocks.push({type:'paragraph',attrs:{textAlign:placement==='right'?'right':'left'},content:[mark]})
 }
 export function composeAssessment(data,mode='student') {
   const blocks=copy(data.preface)
@@ -119,17 +167,31 @@ export function composeAssessment(data,mode='student') {
     if (node.type==='paragraph'||node.type==='heading') node.attrs={qePart:'title',...node.attrs}
   })
   if (mode!=='student') blocks.unshift({type:'heading',attrs:{level:1},content:[{type:'text',text:mode==='answer'?'Teacher answer key':'Detailed marking scheme'}]})
-  const render=(question,level)=>{
-    let children=copy(question.content.content)
-    if (!children.length) children=[paragraph()]
-    if (question.marks!==null) {
-      const mark=markNode(question)
-      const last=children.at(-1)
-      if (question.markPlacement!=='line' && last.type==='paragraph') (last.content ||= []).push(mark)
-      else children.push({type:'paragraph',attrs:{textAlign:question.markPlacement==='right'?'right':'left'},content:[mark]})
-    }
-    const stem={type:'question',attrs:{level,start:question.start||0,format:question.format||(level===1?data.numbering:''),qeId:question.id},content:children}
-    const own=[stem]
+  const rules=cleanMarkDisplay(data.markDisplay)
+  const render=(question,level,skipBreak=false)=>{
+    const rule=rules[level-1]
+    const format=question.markOverride?question.markFormat:rule.format
+    const placement=question.markOverride?question.markPlacement:rule.placement
+    const total=Number(questionMarks(question).total.toFixed(6))
+    const showMark=rule.enabled && format!==5 && (question.marks!==null||question.allocations.length||total>0)
+    const grouped=question.children.length>0&&!meaningful(question.content)
+    const children=grouped?[]:copy(question.content.content)
+    const own=[]
+    const layout=planSubquestions(question,data.subquestionDefaults)
+    const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout.rows[0]?.breakBefore)
+    const childLayout=layout.rows.flatMap((row,index)=>{
+      const items=row.cells.map(({question:child,start,span})=>({
+        type:'subquestionCell',attrs:{start,span,fraction:cellFraction(layout.weights,start,span)},
+        content:render(child,level+1,true),
+      }))
+      const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:layout.rowGap,alignment:layout.alignment}
+      return [...(row.breakBefore&&!(grouped&&index===0)?[{type:'pageBreak'}]:[]),
+        {type:'subquestionRow',attrs,content:items}]
+    })
+    if (grouped) children.push(...childLayout)
+    if (!children.length) children.push(paragraph())
+    if (showMark) appendMark(children,total,format,placement)
+    own.push({type:'question',attrs:{level,start:question.start||0,format:question.format||(level===1?data.numbering:''),qeId:question.id,grouped},content:children})
     if (mode==='student') {
       if (question.work==='Coordinate plane') own.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
       else if (question.work!=='None') own.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
@@ -138,11 +200,9 @@ export function composeAssessment(data,mode='student') {
         if (meaningful(doc)) own.push(paragraph(label,{keepWithNext:true}),...copy(doc.content))
       }
     }
-    const sub=question.children.flatMap(child=>render(child,level+1))
-    if (sub.length) own.push(...(question.columns>1 && !question.children.some(child=>child.breakBefore)
-      ? [{type:'columns',attrs:{count:question.columns},content:sub}] : sub))
+    if (!grouped) own.push(...childLayout)
     const body=question.keep && own.length>1 ? [{type:'assessmentGroup',content:own}] : own
-    return question.breakBefore ? [{type:'pageBreak'},...body] : body
+    return breakBefore ? [{type:'pageBreak'},...body] : body
   }
   for (const section of data.sections) {
     if (section.title) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},content:[{type:'text',text:section.title}]})

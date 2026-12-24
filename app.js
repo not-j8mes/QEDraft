@@ -1,4 +1,6 @@
-import {cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,migrateAssessment,questionMarks,totals} from './authoring.js'
+import {cleanSubquestionCell,cleanSubquestionLayout,effectiveLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
+import {Fragment,Slice} from '@tiptap/pm/model'
+import {cleanMarkDisplay,normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,migrateAssessment,questionMarks,totals} from './authoring.js'
 import {cleanRunning,createRunningEditor,runningKeys,runningPositions,runningSettings,toggleNumbers} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
@@ -15,13 +17,13 @@ import {CellSelection} from '@tiptap/pm/tables'
 import {MathfieldElement} from 'mathlive'
 import {
   createElement as lucide, Undo2, Redo2, AlignLeft, AlignCenter, AlignRight, List, ListOrdered,
-  IndentIncrease, IndentDecrease, Printer, Image as ImageIcon, Table2, ChartNoAxesCombined, Grid2X2, Triangle, MoveVertical,
+  IndentIncrease, IndentDecrease, Printer, Heading, PanelTop, PanelsTopLeft, ListChecks, CheckSquare, Calculator, SlidersHorizontal, Image as ImageIcon, Table2, ChartNoAxesCombined, Grid2X2, Triangle, MoveVertical,
   Bold, Italic, Underline, Strikethrough, Superscript as SuperscriptIcon, Subscript as SubscriptIcon,
 } from 'lucide'
 import 'mathlive/fonts.css'
 import 'mathlive/static.css'
 import fontUrl from './node_modules/mathlive/fonts/KaTeX_Main-Regular.woff2?url'
-import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
+import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {assessment,categories,markFormats,pageSizes} from './model.js'
 import {graphicDefaults,graphicKinds,validateGraphic} from './graphics.js'
 import {cleanPage,createDocument,loadLibrary,nativeFile,readNative,safeImage,saveLibrary} from './storage.js'
@@ -40,6 +42,8 @@ let preview, selectedId, editorMode='content', printMode='student', dragId, sele
 const currentEntry=()=>entries(active.assessment).find(item=>item.question.id===selectedId)
 let setupEditor=null,disposeSetup=()=>{}
 const collapsedQuestions=new Set()
+const collapsedSections=new Set()
+let advancedPropertiesOpen=false
 const runningFields=()=>({course:active.assessment.titleFields?.courseCode||'',title:active.assessment.titleFields?.assessmentTitle||active.title})
 const formatMarks=value=>Number(value.toFixed(2))
 const dialog=$('modalBackdrop')
@@ -149,7 +153,17 @@ const Keybindings=Extension.create({
       'Mod-Enter':()=>actions.pagebreak(),
       'Mod-Alt-e':()=>actions.equation(),
       'Mod-Alt-q':()=>actions.question(),
-      'Mod-Alt-m':()=>actions.mark(),
+      'Mod-Alt-m':()=>{
+        const current=currentEntry()
+        if (!current) return false
+        if (editorMode!=='content') {
+          editorMode='content'
+          mountQuestion(current.question)
+          refreshStats()
+        }
+        focusQuestionProperty('marks')
+        return true
+      },
       'Mod-Shift-l':()=>this.editor.commands.setTextAlign('left'),
       'Mod-Shift-e':()=>this.editor.commands.setTextAlign('center'),
       'Mod-Shift-r':()=>this.editor.commands.setTextAlign('right'),
@@ -175,11 +189,14 @@ function refreshStats() {
   $('selectedQuestion').textContent=current ? 'Question '+current.label : 'Select a question'
   $('questionActions').disabled=!current
   $('questionStructure').hidden=!current||editorMode!=='content'
+  $('subquestionLayout').hidden=!current?.question.children.length
+  $('subquestionSpanField').hidden=!current?.parent
+  if (current?.parent) $('subquestionSpan').value=cleanSubquestionCell(current.question.subquestionCell).span
   $('editorCommands').hidden=!current
   $('teacherEditorNote').hidden=!current||editorMode==='content'||printMode===(editorMode==='scheme'?'scheme':'answer')
   document.querySelector('.question-panel .toolbar').hidden=!current
-  $('subquestionQuick').disabled=!current||current.level>2
-  $('subSubquestionQuick').disabled=current?.level!==2&&current?.level!==3
+  $('subquestionQuick').hidden=!current||current.level>2
+  $('subSubquestionQuick').hidden=current?.level!==2&&current?.level!==3
   $('editor').dataset.placeholder={content:'Type question text…',answer:'Write the worked solution…',scheme:'Describe how marks are awarded…'}[editorMode]
   $('editorEmpty').hidden=Boolean(current) && (editorMode!=='content'||!editor.isEmpty||positions.length!==1)
   $('editorEmpty').querySelector('h2').textContent=current?'Write your first question':'Add a question to start'
@@ -204,7 +221,7 @@ function questionText(question,schema=editor.schema) {
     }
     if (!label && node.type.name==='diagram') label=node.attrs.label||node.attrs.kind
   })
-  return label.slice(0,75)||'Untitled question'
+  return label.slice(0,75)||(question.children.length?'Question group':'Untitled question')
 }
 function dropTarget(element,onDrop) {
   element.ondragover=event=>{if (dragId){event.preventDefault();element.dataset.drop='true'}}
@@ -226,10 +243,21 @@ function renderOutline(positions,summary) {
     const name=element('button','',section.title||'Main section')
     name.title='Edit section name'
     name.onclick=()=>{selectedSection=section.id;sectionDialog(section)}
-    heading.append(name,element('span','',`${formatMarks(summary.sections.get(section.id).total)} marks`))
+    const closed=collapsedSections.has(section.id)&&!filter
+    const toggle=element('button','section-toggle',closed?'▸':'▾')
+    toggle.setAttribute('aria-label',`${closed?'Expand':'Collapse'} ${section.title||'main section'}`)
+    toggle.setAttribute('aria-expanded',!closed)
+    toggle.hidden=!sectionItems.length||Boolean(filter)
+    toggle.onclick=()=>{
+      if (!collapsedSections.delete(section.id)) collapsedSections.add(section.id)
+      refreshStats()
+      list.querySelector(`[data-section-id="${CSS.escape(section.id)}"] .section-toggle`)?.focus({preventScroll:true})
+    }
+    heading.dataset.sectionId=section.id
+    heading.append(toggle,name,element('span','',`${formatMarks(summary.sections.get(section.id).total)} marks`))
     dropTarget(heading,id=>moveQuestion(id,section.questions))
     part.append(heading)
-    for (const item of sectionItems) {
+    for (const item of closed?[]:sectionItems) {
       if (!filter) {
         let ancestor=item.parent
         let hidden=false
@@ -302,11 +330,11 @@ function moveQuestion(id,destination,beforeId) {
 }
 function refreshSelectionTools() {
   const host=$('selectionTools')
-  const node=selectedAtom(['image','equationInline','equationBlock','diagram','workingSpace','assessmentMark'])
+  const node=selectedAtom(['image','equationInline','equationBlock','diagram','workingSpace'])
   const type=node?.type.name||(editor.isActive('table')?'table':'')
   host.hidden=!type||!editor.isEditable
   if (!type) {host.dataset.kind='';return}
-  const labels={image:'Image',equationInline:'Equation',equationBlock:'Equation',diagram:'Diagram',workingSpace:'Working space',assessmentMark:'Mark allocation',table:'Table'}
+  const labels={image:'Image',equationInline:'Equation',equationBlock:'Equation',diagram:'Diagram',workingSpace:'Working space',table:'Table'}
   if (host.dataset.kind!==type) {
     host.dataset.kind=type
     host.replaceChildren(element('strong','',labels[type]))
@@ -337,7 +365,7 @@ function refreshSelectionTools() {
         setting.querySelector('select').onchange=event=>editor.commands.updateAttributes(type,{[name]:event.target.value})
         host.append(size,setting)
       }
-      button(type==='image'?'Image options…':type==='diagram'?'Edit graph or diagram…':type==='workingSpace'?'Working space options…':type==='assessmentMark'?'Edit allocation…':'Edit equation…',()=>editableAtoms[type]())
+      button(type==='image'?'Image options…':type==='diagram'?'Edit graph or diagram…':type==='workingSpace'?'Working space options…':'Edit equation…',()=>editableAtoms[type]())
     }
   }
   if (node) for (const input of host.querySelectorAll('[name]')) {
@@ -371,7 +399,7 @@ function editorExtensions(editable) {
   return [
     StarterKit.configure({link:false}),TextStyleKit,Highlight.configure({multicolor:true}),
     TextAlign.configure({types:['heading','paragraph']}),Superscript,Subscript,
-    TableKit.configure({table:{resizable:editable}}),SmartImage,ParagraphFormatting,Question,AssessmentGroup,Columns,
+    TableKit.configure({table:{resizable:editable}}),SmartImage,ParagraphFormatting,Question,AssessmentGroup,Columns,SubquestionCell,SubquestionRow,
     AssessmentMark,TotalMarks,AssessmentDisplay,EquationBlock,EquationInline,PageBreak,WorkingSpace,Diagram,TabCharacter,
     ListContinuations,...(editable?[Keybindings]:[PageLayout]),
   ]
@@ -403,7 +431,7 @@ function selectQuestion(id,focus=false) {
     closeSetupEditor()
     showWorkspacePanel('editor')
     const workspace=$('assessmentWorkspace')
-    if (workspace.classList.contains('editor-closed')) toggleQuestionPanel()
+    if (workspace.dataset.mode==='review') setWorkspaceMode(compactWorkspace.matches?'write':'split',false)
     if (workspace.classList.contains('preview-expanded')) {
       previewExpanded(false)
       if (document.fullscreenElement===previewPanel) document.exitFullscreen().catch(()=>{})
@@ -420,6 +448,18 @@ function mountQuestion(question) {
     editable:Boolean(question),
     editorProps:{
       attributes:{role:'textbox','aria-multiline':'true','aria-label':'Question rich-text editor'},
+      transformPasted(slice) {
+        const clean=fragment=>{
+          const children=[]
+          fragment.forEach(node=>{
+            if (node.type.name!=='assessmentMark') children.push(node.isLeaf?node:node.copy(clean(node.content)))
+          })
+          return Fragment.fromArray(children)
+        }
+        const content=clean(slice.content)
+        const max=Slice.maxOpen(content)
+        return new Slice(content,Math.min(slice.openStart,max.openStart),Math.min(slice.openEnd,max.openEnd))
+      },
       handleDoubleClickOn(view,pos,node,nodePos,event,direct) {
         if (!direct || !editableAtoms[node.type.name]) return false
         view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc,nodePos)))
@@ -450,10 +490,12 @@ function switchDocument(next) {
   }
   closeSetupEditor()
   collapsedQuestions.clear()
+  collapsedSections.clear()
   active=next
   outlineFilter=''
   $('questionFilter').value=''
   if (!active.assessment) active.assessment=migrateAssessment(active.doc)
+  else normalizeAssessmentMarks(active.assessment)
   library.active=active.id
   $('propertyFields').dataset.question=''
   $('docName').value=active.title
@@ -1089,7 +1131,7 @@ function insertTitleTemplate() {
     if (template) insertTitleNodes(template.content)
   },'Insert')
 }
-const setupTitles={totals:'Assessment mark totals',defaults:'Assessment defaults',title:'Test title & student information',running:'Page headers & footers',layout:'Page layout & formatting',instructions:'Assessment instructions'}
+const setupTitles={markDisplay:'Mark display',totals:'Assessment mark totals',defaults:'Assessment defaults',title:'Test title & student information',running:'Page headers & footers',layout:'Page layout & formatting',instructions:'Assessment instructions'}
 function closeSetupEditor() {
   disposeSetup()
   disposeSetup=()=>{}
@@ -1107,7 +1149,7 @@ function openSetupEditor(kind,variant) {
   $('setupHeading').textContent=setupTitles[kind]
   $('setupOutlineToggle').hidden=!$('assessmentWorkspace').classList.contains('outline-closed')
   document.querySelector(`[data-assessment-editor="${kind}"]`)?.setAttribute('aria-current','page')
-  if ($('assessmentWorkspace').classList.contains('editor-closed')) toggleQuestionPanel()
+  if ($('assessmentWorkspace').dataset.mode==='review') setWorkspaceMode(compactWorkspace.matches?'write':'split',false)
   showWorkspacePanel('editor')
   const panel=element('form','setup-form')
   panel.onsubmit=event=>event.preventDefault()
@@ -1117,6 +1159,7 @@ function openSetupEditor(kind,variant) {
   else if (kind==='title') mountTitlePanel(panel)
   else if (kind==='defaults') mountDefaultsPanel(panel)
   else if (kind==='totals') panel.append(markSummary())
+  else if (kind==='markDisplay') mountMarkDisplay(panel)
   else mountInstructionsPanel(panel)
 }
 function liveFields(panel,definitions,callback) {
@@ -1127,6 +1170,30 @@ function liveFields(panel,definitions,callback) {
   }
   panel.addEventListener('input',apply)
   panel.addEventListener('change',apply)
+}
+const markPositions=[['Right margin','right'],['After question text','end'],['Separate line','line']]
+const markStyles=[...markFormats,'Hidden'].map((label,index)=>[label.replace('4','X'),String(index)])
+function mountMarkDisplay(panel) {
+  const rules=cleanMarkDisplay(active.assessment.markDisplay)
+  const tiers=['Main question totals','Subquestion allocations','Nested subquestion allocations']
+  const groups=rules.map((rule,index)=>{
+    const group=element('fieldset','settings-group mark-display-group')
+    group.append(element('legend','',tiers[index]),fields([
+      {key:'enabled',label:'Show marks',type:'checkbox',value:rule.enabled},
+      field('format','Printed format',String(rule.format),markStyles),
+      field('placement','Position',rule.placement,markPositions),
+    ],true))
+    panel.append(group)
+    return group
+  })
+  panel.onchange=()=>{
+    active.assessment.markDisplay=groups.map(group=>({
+      enabled:group.querySelector('[name=enabled]').checked,
+      format:Number(group.querySelector('[name=format]').value),
+      placement:group.querySelector('[name=placement]').value,
+    }))
+    updateAssessment()
+  }
 }
 function mountLayoutPanel(panel) {
   const page=active.page
@@ -1147,9 +1214,11 @@ function mountDefaultsPanel(panel) {
     field('font','Default font',data.font,[...$('fontFamily').options].map(item=>item.value)),
     num('size','Default text size (pt)',data.size,6,36),
     field('numbering','Question numbering',data.numbering,[['1.  2.  3.','%1.'],['1)  2)  3)','%1)'],['A.  B.  C.','%A.'],['I.  II.  III.','%I.']]),
+    field('subquestionDefaults','Default subquestion layout',cleanSubquestionLayout(data.subquestionDefaults).preset,layoutPresets.map(([key,label])=>[label,key])),
     num('tab','Tab interval (inches)',+(active.page.tab/96).toFixed(2),.125,2.39,'any'),
   ],form=>{
     data.font=form.get('font');data.size=Number(form.get('size'));data.numbering=form.get('numbering')
+    data.subquestionDefaults=cleanSubquestionLayout({preset:form.get('subquestionDefaults')})
     applyAssessmentStyle()
     pageChanged({tab:Number(form.get('tab'))*96})
     updateAssessment()
@@ -1326,7 +1395,7 @@ function sectionDialog(section) {
     updateAssessment()
   },section?'Save':'Add')
 }
-function addQuestion(level=1) {
+function addQuestion(level=1,group=false) {
   const current=currentEntry()
   const section=active.assessment.sections.find(item=>item.id===selectedSection)||active.assessment.sections[0]
   let destination=section.questions
@@ -1336,6 +1405,7 @@ function addQuestion(level=1) {
     else return notify(level===3?'Select a subquestion first':'Select a question first')
   } else if (level>1) return notify('Select a parent question first')
   const question=freshQuestion()
+  if (group) question.children.push(freshQuestion())
   const index=current && current.items===destination ? destination.indexOf(current.question)+1 : destination.length
   destination.splice(index,0,question)
   outlineFilter=''
@@ -1412,13 +1482,203 @@ function questionMenu() {
   }
   openDialog('Question actions',choices,()=>{},'Done')
 }
+function customLayout(parent,minimum=1) {
+  const previous=planSubquestions(parent,active.assessment.subquestionDefaults)
+  if (previous.preset!=='custom') {
+    previous.rows.forEach((row,index)=>row.cells.forEach(({question,span},column)=>{
+      question.subquestionCell={span:span===previous.columns&&previous.columns>1?'full':span,newRow:index>0&&column===0}
+    }))
+  }
+  const columns=Math.max(previous.columns,minimum)
+  parent.subquestionLayout=cleanSubquestionLayout({...previous,preset:'custom',columns})
+  return parent.subquestionLayout
+}
+function layoutButton(label,listener) {
+  const button=element('button','secondary',label)
+  button.type='button'
+  button.onclick=listener
+  return button
+}
+function subquestionLayoutDialog(parent) {
+  const content=element('div','subquestion-layout-editor')
+  const presets=element('div','layout-presets')
+  const detailed=element('div','layout-detail')
+  content.append(presets,detailed)
+  let dragging=null
+  function commit(next,redraw=true) {
+    parent.subquestionLayout=next?cleanSubquestionLayout(next):null
+    parent.columns=1
+    updateAssessment()
+    if (redraw) render()
+  }
+  function render() {
+    const layout=planSubquestions(parent,active.assessment.subquestionDefaults)
+    presets.replaceChildren(...layoutPresets.map(([key,label])=>{
+      const button=layoutButton(label,()=>{
+        if (key==='custom') commit(customLayout(parent,2))
+        else commit({...layout,preset:key})
+      })
+      button.setAttribute('aria-pressed',layout.preset===key)
+      const icon=element('span','layout-glyph')
+      icon.setAttribute('aria-hidden','true')
+      const lengths={stacked:[1,1],two:[2,2],three:[3,3],four:[4,4],'two-full':[2,1],'full-two':[1,2],custom:[3,1]}
+      lengths[key].forEach(count=>{
+        const row=element('span')
+        for (let i=0;i<count;i++) row.append(element('i'))
+        icon.append(row)
+      })
+      button.prepend(icon)
+      return button
+    }))
+    detailed.replaceChildren()
+    const general=fields([
+      ...(layout.preset==='custom'?[num('layoutColumns','Columns',layout.columns,1,4)]:[]),
+      num('columnGap','Column gap (px)',layout.columnGap,0,64),
+      num('rowGap','Row gap (px)',layout.rowGap,0,96),
+      field('alignment','Row height',layout.alignment,[['Independent heights, top aligned','independent'],['Equal height within each row','equal']]),
+    ],true)
+    general.onchange=event=>{
+      const input=event.target
+      if (!input.value||!input.validity.valid) return
+      const key=input.name==='layoutColumns'?'columns':input.name
+      commit({...layout,[key]:input.type==='number'?Number(input.value):input.value})
+    }
+    detailed.append(general)
+    if (layout.columns>1) {
+      const widths=element('div','layout-widths')
+      const strip=element('div','layout-width-strip')
+      const template=weights=>weights.map(weight=>`minmax(0,${weight}fr)`).join(' ')
+      strip.style.gridTemplateColumns=template(layout.weights)
+      for (let index=0;index<layout.columns;index++) {
+        const track=element('div','layout-track',String(index+1))
+        const weight=control(num('weight','Column '+(index+1)+' width',Number(layout.weights[index].toFixed(2)),.1,20,'any'))
+        weight.querySelector('input').onchange=event=>{
+          if (!event.target.value||!event.target.validity.valid) return
+          const weights=[...layout.weights];weights[index]=Number(event.target.value)
+          commit({...layout,weights})
+        }
+        if (index<layout.columns-1) {
+          const handle=element('button','layout-width-handle')
+          handle.type='button'
+          handle.setAttribute('aria-label','Resize columns '+(index+1)+' and '+(index+2))
+          handle.title='Drag or use arrow keys to resize columns'
+          const adjust=delta=>{
+            const weights=[...layout.weights]
+            const sum=weights[index]+weights[index+1]
+            weights[index]=Math.min(sum-.1,Math.max(.1,weights[index]+delta))
+            weights[index+1]=sum-weights[index]
+            return weights
+          }
+          handle.onpointerdown=event=>{
+            event.preventDefault()
+            handle.setPointerCapture(event.pointerId)
+            const start=event.clientX,scale=layout.weights.reduce((a,b)=>a+b,0)/strip.clientWidth
+            let latest=layout.weights
+            const move=pointer=>{
+              latest=adjust((pointer.clientX-start)*scale)
+              strip.style.gridTemplateColumns=template(latest)
+              commit({...layout,weights:latest},false)
+            }
+            handle.addEventListener('pointermove',move)
+            handle.addEventListener('lostpointercapture',()=>{
+              handle.removeEventListener('pointermove',move)
+              commit({...layout,weights:latest})
+            },{once:true})
+          }
+          handle.onkeydown=event=>{
+            if (!['ArrowLeft','ArrowRight'].includes(event.key)) return
+            event.preventDefault()
+            commit({...layout,weights:adjust(event.key==='ArrowLeft'?-.1:.1)})
+            detailed.querySelectorAll('.layout-width-handle')[index]?.focus()
+          }
+          track.append(handle)
+        }
+        strip.append(track)
+        widths.append(weight)
+      }
+      detailed.append(element('p','field-hint','Column widths are relative. Drag a divider or enter a width.'),strip,widths)
+    }
+    const grid=element('div','layout-live-grid')
+    const labels=entries(active.assessment)
+    function move(id,target,after=false) {
+      if (id===target) return
+      const source=parent.children.findIndex(child=>child.id===id)
+      if (source<0) return
+      const [child]=parent.children.splice(source,1)
+      const index=parent.children.findIndex(item=>item.id===target)
+      parent.children.splice(index<0?parent.children.length:index+(after?1:0),0,child)
+      updateAssessment()
+      render()
+    }
+    layout.rows.forEach(row=>{
+      const line=element('div','layout-live-row')
+      line.style.gridTemplateColumns=layout.weights.map(weight=>`minmax(0,${weight}fr)`).join(' ')
+      for (const {question,start,span} of row.cells) {
+        const item=element('div','layout-live-cell')
+        item.style.gridColumn=`${start+1} / span ${span}`
+        item.draggable=true
+        item.dataset.child=question.id
+        const label=labels.find(item=>item.question.id===question.id)?.label||''
+        const text=questionText(question)
+        const caption=element('strong','',label+' '+text)
+        caption.title=text
+        item.append(caption)
+        item.ondragstart=event=>{dragging=question.id;event.dataTransfer.setData('text/plain',dragging);event.dataTransfer.effectAllowed='move'}
+        item.ondragover=event=>{if (dragging){event.preventDefault();item.dataset.drop='true'}}
+        item.ondragleave=event=>{if (!item.contains(event.relatedTarget))delete item.dataset.drop}
+        item.ondrop=event=>{
+          event.preventDefault()
+          const box=item.getBoundingClientRect()
+          if (dragging) move(dragging,question.id,event.clientX>box.left+box.width*.65)
+          dragging=null
+        }
+        item.ondragend=()=>{dragging=null;grid.querySelectorAll('[data-drop]').forEach(node=>delete node.dataset.drop)}
+        const index=parent.children.indexOf(question)
+        const order=element('div','layout-order')
+        for (const [delta,icon,desc] of [[-1,'←','earlier'],[1,'→','later']]) {
+          const button=layoutButton(icon,()=>move(question.id,parent.children[index+(delta<0?-1:2)]?.id))
+          button.setAttribute('aria-label',`Move ${label} ${desc}`)
+          button.disabled=index+delta<0||index+delta>=parent.children.length
+          order.append(button)
+        }
+        item.append(order)
+        if (layout.preset==='custom') {
+          const config=cleanSubquestionCell(question.subquestionCell)
+          const controls=fields([
+            field('span','Span',String(config.span),[...Array.from({length:layout.columns},(_,i)=>[String(i+1),String(i+1)]),['Full width','full']]),
+            {key:'newRow',label:'New row',type:'checkbox',value:config.newRow},
+            {key:'breakBefore',label:'New page',type:'checkbox',value:question.breakBefore},
+          ])
+          controls.onchange=event=>{
+            const input=event.target
+            if (input.name==='breakBefore') question.breakBefore=input.checked
+            else question.subquestionCell={...config,[input.name]:input.type==='checkbox'?input.checked:input.value==='full'?'full':Number(input.value)}
+            updateAssessment();render()
+          }
+          item.append(controls)
+        }
+        line.append(item)
+      }
+      grid.append(line)
+    })
+    detailed.append(grid)
+    if (parent.subquestionLayout||parent.columns>1) detailed.append(layoutButton('Use assessment default',()=>commit(null)))
+  }
+  openDialog('Subquestion layout',content,()=>{},'Done')
+  render()
+}
 function renderQuestionProperties(entry) {
   const properties=$('questionProperties')
   properties.hidden=!entry||editorMode!=='content'
-  if (!entry) return
+  $('questionMarksField').hidden=!entry||editorMode!=='content'
+  if (!entry) {$('propertyTotal').hidden=true;return}
   const {question}=entry
   const total=questionMarks(question).total
-  $('propertyTotal').textContent=question.children.length?(question.marks===null?'Calculated: ':'Total: ')+formatMarks(total)+' marks':formatMarks(total)+' marks'
+  const marks=$('questionMarks')
+  if (marks!==document.activeElement) marks.value=question.marks??''
+  marks.placeholder=total ? String(formatMarks(total)) : 'Auto'
+  $('propertyTotal').hidden=editorMode!=='content'||!(question.marks===null&&(question.children.length||question.allocations.length))
+  $('propertyTotal').textContent='Calculated: '+formatMarks(total)+' marks'
   const host=$('propertyFields')
   const values=()=>{
     const result={start:0,format:'',...question,height:+(question.height/96).toFixed(2),marks:question.marks??''}
@@ -1427,36 +1687,38 @@ function renderQuestionProperties(entry) {
   if (host.dataset.question!==question.id) {
     host.dataset.question=question.id
     const data=values()
-    host.replaceChildren(fields([
-      num('marks','Question marks',data.marks,0,9999,'any'),
-      field('category','Category',data.category,categories.map(name=>[name||'None',name])),
+    const basics=fields([
       field('work','Working space',data.work,['None','Blank','Answer line','Lined','Graph paper','Coordinate plane']),
       num('height','Height (inches)',data.height,.13,8,'any'),
-      field('columns','Subquestion layout',String(data.columns),[['Full width','1'],['Two columns','2'],['Three columns','3']]),
+    ],true)
+    basics.classList.add('quick-properties')
+    host.replaceChildren(basics)
+    const additional=element('details','more-properties')
+    additional.open=advancedPropertiesOpen
+    additional.ontoggle=()=>{if (additional.isConnected) advancedPropertiesOpen=additional.open}
+    additional.append(element('summary','','Properties'),fields([
+      field('category','Category',data.category,categories.map(name=>[name||'None',name])),
       {key:'keep',label:'Keep question together',type:'checkbox',value:data.keep},
       {key:'breakBefore',label:'Start on a new page',type:'checkbox',value:data.breakBefore},
-    ],true))
-    host.querySelector('[name=marks]').placeholder='Add component marks'
-    const additional=element('details','more-properties')
-    additional.append(element('summary','','Numbering & mark display'),fields([
       num('start','Start number (0 continues)',question.start||0,0,9999),
       {...field('format','Numbering pattern',question.format||''),placeholder:'%1. or %a)'},
-      field('markFormat','Printed marks',String(question.markFormat),markFormats.map((label,index)=>[label,String(index)])),
-      field('markPlacement','Marks position',question.markPlacement,[['Right margin','right'],['End of question','end'],['Separate line','line']]),
+      {key:'markOverride',label:'Override assessment mark display',type:'checkbox',value:question.markOverride},
+      field('markFormat','Printed marks',String(question.markFormat),markStyles),
+      field('markPlacement','Marks position',question.markPlacement,markPositions),
     ],true))
     const columns=element('button','secondary','Selected text columns…')
     columns.type='button'
     columns.onclick=()=>actions.columns()
-    host.append(columns,additional)
+    additional.append(columns)
+    host.append(additional)
     const commit=event=>{
       const input=event.target
       if (!input.name) return
       input.setCustomValidity('')
       if (!input.validity.valid) return
       const {name,value}=input
-      if (name==='marks') question.marks=value===''?null:Number(value)
-      else if (name==='height') question.height=Math.round(Number(value)*96)
-      else if (['columns','start','markFormat'].includes(name)) question[name]=Number(value)
+      if (name==='height'&&value) question.height=Math.round(Number(value)*96)
+      else if (['start','markFormat'].includes(name)) question[name]=Number(value)
       else if (name==='format') {
         if (value&&!/%[1aAiI]/.test(value)) {input.setCustomValidity('Enter a numbering placeholder such as %1 or %a.');input.reportValidity();return}
         question.format=value.trim().slice(0,40)
@@ -1470,15 +1732,18 @@ function renderQuestionProperties(entry) {
   }
   const data=values()
   host.querySelectorAll('[name]').forEach(input=>{
-    if (input.name==='height') input.disabled=question.work==='None'
+    if (input.name==='height') {input.disabled=question.work==='None';input.closest('label').hidden=input.disabled}
+    if (['markFormat','markPlacement'].includes(input.name)) input.disabled=!question.markOverride
     if (input===document.activeElement) return
     if (input.type==='checkbox') input.checked=data[input.name]
     else input.value=data[input.name]
   })
 }
 function focusQuestionProperty(key) {
-  $('questionProperties').open=true
-  $('propertyFields').querySelector(`[name="${key}"]`)?.focus()
+  const input=key==='marks'?$('questionMarks'):$('propertyFields').querySelector(`[name="${key}"]`)
+  const group=input?.closest('details')
+  if (group) group.open=true
+  input?.focus()
 }
 function questionBankDialog() {
   const bank=library.questionBank||[]
@@ -1548,7 +1813,7 @@ const actions={
   find:findDialog,
   selectall:()=>editor.chain().focus().selectAll().run(),
   zoomout:()=>setZoom(zoom-10),zoomin:()=>setZoom(zoom+10),zoomreset:()=>setZoom(100),
-  outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;fitPreferredPreview()},
+  outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;rememberWorkspace({showOutline:!closed});fitPreferredPreview()},
   equation:()=>equationDialog(),
   image:()=>chooseFile('image'),
   imageOptions:()=>{
@@ -1620,23 +1885,6 @@ const actions={
   indent:()=>indent(1),outdent:()=>indent(-1),
   question:()=>addQuestion(),subquestion:()=>addQuestion(2),roman:()=>addQuestion(3),
   numbering:()=>numberingDialog(),
-  mark:()=>{
-    const selected=selectedAtom('assessmentMark')
-    const attrs=selected?.attrs || {value:1,format:0,align:'Inline',scope:'Add to total',category:''}
-    openDialog(selected?'Edit mark allocation':'Insert mark allocation',fields([
-      num('value','Marks',attrs.value,0,9999,'any'),
-      field('format','Display format',String(attrs.format),markFormats.map((name,index)=>[name,String(index)])),
-      field('align','Alignment',attrs.align,['Inline','Right margin']),
-      field('scope','Counting',attrs.scope,['Add to total','Question total']),
-      field('category','Ontario category',attrs.category,categories.map(value=>[value||'None',value])),
-    ],true),form=>{
-      const data=Object.fromEntries(form)
-      data.value=Number(data.value)
-      data.format=Number(data.format)
-      insert({type:'assessmentMark',attrs:data},Boolean(selected))
-    },selected?'Update':'Insert')
-    return true
-  },
   total:()=>insert({type:'totalMarks'}),
   choices:multipleChoice,working:()=>workingDialog(),workingEdit:()=>workingDialog(true),
   answerline:()=>insert({type:'workingSpace',attrs:{kind:'Answer line',height:28}}),
@@ -1650,7 +1898,7 @@ const actions={
 }
 const editableAtoms={
   equationInline:actions.equation,equationBlock:actions.equation,
-  assessmentMark:actions.mark,workingSpace:actions.workingEdit,diagram:actions.graphicEdit,image:actions.imageOptions,
+  workingSpace:actions.workingEdit,diagram:actions.graphicEdit,image:actions.imageOptions,
 }
 const commandMarks={bold:'bold',italic:'italic',underline:'underline',strikeThrough:'strike',superscript:'superscript',subscript:'subscript',insertUnorderedList:'bulletList',insertOrderedList:'orderedList'}
 const alignCommands={justifyLeft:'left',justifyRight:'right',justifyCenter:'center',justifyFull:'justify'}
@@ -1771,20 +2019,41 @@ for (const [id,icon] of Object.entries({printBtn:Printer})) {
   if (button.firstChild?.nodeType===Node.TEXT_NODE && id!=='printBtn') button.firstChild.remove()
   button.prepend(lucide(icon,{width:15,height:15,'aria-hidden':'true'}))
 }
+for (const [key,icon] of Object.entries({title:Heading,running:PanelTop,layout:PanelsTopLeft,instructions:ListChecks,markDisplay:CheckSquare,totals:Calculator,defaults:SlidersHorizontal})) {
+  document.querySelector(`[data-assessment-editor="${key}"]`).prepend(lucide(icon,{width:14,height:14,'aria-hidden':'true'}))
+}
 document.querySelectorAll('[data-assessment-editor]').forEach(button=>button.onclick=()=>openSetupEditor(button.dataset.assessmentEditor))
 $('backToQuestion').onclick=()=>{closeSetupEditor();if (currentEntry()) editor.view.focus()}
 const workspacePanels=document.querySelectorAll('[data-workspace-panel]')
+const workspaceModes=document.querySelectorAll('[data-workspace-mode]')
 const compactWorkspace=matchMedia('(max-width: 950px)')
-function showWorkspacePanel(panel) {
-  if (!compactWorkspace.matches) return
-  $('assessmentWorkspace').dataset.panel=panel
-  workspacePanels.forEach(button=>button.setAttribute('aria-pressed',button.dataset.workspacePanel===panel))
-  if (panel==='preview' && paginator) fitPreview()
+function rememberWorkspace(changes) {
+  library.preferences={...library.preferences,...changes}
+  persist()
 }
+function showWorkspacePanel(panel) {
+  const workspace=$('assessmentWorkspace')
+  if (!compactWorkspace.matches) {
+    if (panel==='preview'&&workspace.dataset.mode==='write') setWorkspaceMode('review',false)
+    return
+  }
+  workspace.dataset.panel=panel
+  workspacePanels.forEach(button=>button.setAttribute('aria-pressed',button.dataset.workspacePanel===panel))
+  if (panel==='preview' && paginator) fitPreferredPreview()
+}
+function setWorkspaceMode(mode,remember=true) {
+  const workspace=$('assessmentWorkspace')
+  workspace.dataset.mode=mode
+  workspaceModes.forEach(button=>button.setAttribute('aria-pressed',button.dataset.workspaceMode===mode))
+  if (compactWorkspace.matches) showWorkspacePanel(mode==='review'?'preview':'editor')
+  else if (paginator && mode!=='write') fitPreferredPreview()
+  if (remember) rememberWorkspace({workspaceMode:mode})
+}
+workspaceModes.forEach(button=>button.onclick=()=>setWorkspaceMode(button.dataset.workspaceMode))
 workspacePanels.forEach(button=>button.onclick=()=>showWorkspacePanel(button.dataset.workspacePanel))
 compactWorkspace.addEventListener('change',()=>{
-  if (compactWorkspace.matches) showWorkspacePanel('editor')
-  else if (paginator) fitPreview()
+  const mode=$('assessmentWorkspace').dataset.mode||'split'
+  setWorkspaceMode(mode,false)
 })
 function toggleInsertMenu(open) {
   $('questionInsertMenu').hidden=!open
@@ -1817,6 +2086,15 @@ $('moreMath').onclick=()=>{
   $('moreMath').setAttribute('aria-expanded',opening)
 }
 $('subquestionQuick').onclick=()=>addQuestion(2)
+$('subquestionLayout').onclick=()=>{const entry=currentEntry();if (entry?.question.children.length) subquestionLayoutDialog(entry.question)}
+$('subquestionSpan').onchange=event=>{
+  const entry=currentEntry()
+  if (!entry?.parent) return
+  const span=event.target.value==='full'?'full':Number(event.target.value)
+  customLayout(entry.parent,typeof span==='number'?span:1)
+  entry.question.subquestionCell={...cleanSubquestionCell(entry.question.subquestionCell),span}
+  updateAssessment()
+}
 $('subSubquestionQuick').onclick=()=>addQuestion(3)
 $('questionFilter').oninput=event=>{outlineFilter=event.target.value;refreshStats()}
 $('outlineItems').addEventListener('keydown',event=>{
@@ -1845,11 +2123,18 @@ $('guideButton').onclick=()=>{
   content.append(sample)
   openDialog('Using QEDraft',content,()=>{},'Done')
 }
+$('questionMarks').oninput=event=>{
+  const question=currentEntry()?.question
+  if (!question||!event.target.validity.valid) return
+  const value=event.target.value
+  question.marks=value===''?null:Number(value)
+  if (value==='') question.allocations=[]
+  updateAssessment()
+}
 $('addQuestion').onclick=()=>addQuestion()
+$('addQuestionGroup').onclick=()=>addQuestion(1,true)
 $('addSection').onclick=()=>sectionDialog()
 $('questionActions').onclick=questionMenu
-$('duplicateQuestion').onclick=()=>{const current=currentEntry();if (current) duplicateQuestion(current)}
-$('deleteQuestion').onclick=()=>{const current=currentEntry();if (current) deleteQuestion(current)}
 $('openBank').onclick=questionBankDialog
 function fitPreferredPreview() {
   const mode=library.preferences?.previewFit
@@ -1860,7 +2145,11 @@ function applyPreferences() {
   const closed=library.preferences?.showOutline===false
   $('assessmentWorkspace').classList.toggle('outline-closed',closed)
   $('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed
-  fitPreferredPreview()
+  const workspace=$('assessmentWorkspace')
+  const {outlineWidth,editorShare,workspaceMode}=library.preferences||{}
+  if (Number.isFinite(outlineWidth)) workspace.style.setProperty('--outline-width',Math.max(160,Math.min(380,outlineWidth))+'px')
+  if (Number.isFinite(editorShare)) workspace.style.setProperty('--editor-width',Math.max(25,Math.min(55,editorShare))+'%')
+  setWorkspaceMode(['write','split','review'].includes(workspaceMode)?workspaceMode:'split',false)
 }
 $('preferencesButton').onclick=()=>openDialog('Application preferences',fields([
   field('previewFit','Default preview zoom',library.preferences?.previewFit||'width',[
@@ -1868,7 +2157,7 @@ $('preferencesButton').onclick=()=>openDialog('Application preferences',fields([
   ]),
   {key:'showOutline',label:'Show assessment outline on desktop',type:'checkbox',value:library.preferences?.showOutline!==false},
 ]),form=>{
-  library.preferences={previewFit:form.get('previewFit'),showOutline:form.has('showOutline')}
+  library.preferences={...library.preferences,previewFit:form.get('previewFit'),showOutline:form.has('showOutline')}
   applyPreferences()
   persist()
 },'Save preferences')
@@ -1895,11 +2184,6 @@ new MutationObserver(syncPreviewPage).observe($('pageStatus'),{childList:true,su
 syncPreviewPage()
 $('fitPreview').onclick=()=>fitPreview()
 $('fitPage').onclick=()=>fitPreview(true)
-$('collapsePreview').onclick=$('openPreview').onclick=()=>{
-  const closed=$('assessmentWorkspace').classList.toggle('preview-closed')
-  $('openPreview').hidden=!closed
-  if (!closed) fitPreview()
-}
 function previewContext() {
   $('previewContext').textContent={
     student:'Click a question on the page to edit it.',
@@ -1934,13 +2218,6 @@ $('expandPreview').onclick=()=>{
 document.addEventListener('fullscreenchange',()=>{
   previewExpanded(document.fullscreenElement===previewPanel)
 })
-function toggleQuestionPanel() {
-  const closed=$('assessmentWorkspace').classList.toggle('editor-closed')
-  $('openEditor').hidden=!closed
-  fitPreview()
-}
-$('collapseEditor').onclick=toggleQuestionPanel
-$('openEditor').onclick=toggleQuestionPanel
 for (const button of document.querySelectorAll('[data-editor-mode]')) button.onclick=()=>{
   editorMode=button.dataset.editorMode
   mountQuestion(currentEntry()?.question)
@@ -1978,8 +2255,7 @@ $('printEditor').addEventListener('click',event=>{
   selectQuestion(id,true)
   if (!atom) return
   if (atom.classList.contains('mark')) {
-    if (previewAtom(atom,'assessmentMark')) actions.mark()
-    else focusQuestionProperty('marks')
+    focusQuestionProperty('marks')
   } else if (generated) focusQuestionProperty('height')
   else if (atom.classList.contains('diagram') && previewAtom(atom,'diagram')) actions.graphicEdit()
   else if (atom.classList.contains('working-space') && previewAtom(atom,'workingSpace')) actions.workingEdit()
@@ -2042,20 +2318,30 @@ $('printEditor').addEventListener('pointerdown',event=>{
 for (const divider of document.querySelectorAll('.panel-resize')) {
   const isOutline=divider.dataset.panel==='outline'
   const key=isOutline?'--outline-width':'--editor-width'
-  const panel=isOutline?$('outlinePanel'):(setupEditor?$('setupPanel'):$('questionPanel'))
-  const size=value=>$('assessmentWorkspace').style.setProperty(key,Math.max(115,Math.min(value,innerWidth*(isOutline?.32:.68)))+'px')
+  const workspace=$('assessmentWorkspace')
+  const panel=()=>isOutline?$('outlinePanel'):(setupEditor?$('setupPanel'):$('questionPanel'))
+  const size=value=>{
+    const result=isOutline?Math.max(160,Math.min(value,380)):
+      Math.max(25,Math.min(value/workspace.clientWidth*100,55))
+    workspace.style.setProperty(key,result+(isOutline?'px':'%'))
+    return result
+  }
+  const finish=value=>{
+    if (value!==undefined) rememberWorkspace({[isOutline?'outlineWidth':'editorShare']:value})
+    if (workspace.dataset.mode!=='write') fitPreferredPreview()
+  }
   divider.onpointerdown=event=>{
     divider.setPointerCapture(event.pointerId)
-    const start=event.clientX,width=panel.offsetWidth
-    const move=pointer=>size(width+pointer.clientX-start)
+    const start=event.clientX,width=panel().offsetWidth
+    let value
+    const move=pointer=>{value=size(width+pointer.clientX-start)}
     divider.addEventListener('pointermove',move)
-    divider.addEventListener('lostpointercapture',()=>{divider.removeEventListener('pointermove',move);fitPreview()},{once:true})
+    divider.addEventListener('lostpointercapture',()=>{divider.removeEventListener('pointermove',move);finish(value)},{once:true})
   }
   divider.onkeydown=event=>{
     if (!['ArrowLeft','ArrowRight'].includes(event.key)) return
     event.preventDefault()
-    size(panel.offsetWidth+(event.key==='ArrowLeft'?-16:16))
-    fitPreview()
+    finish(size(panel().offsetWidth+(event.key==='ArrowLeft'?-16:16)))
   }
 }
 window.addEventListener('pagehide',persist)

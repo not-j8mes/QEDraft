@@ -1,4 +1,5 @@
-import {freshQuestion,freshSection} from './authoring.js'
+import {cleanSubquestionCell,cleanSubquestionLayout} from './subquestion-layout.js'
+import {cleanMarkDisplay,freshQuestion,freshSection,normalizeAssessmentMarks} from './authoring.js'
 import {cleanRunning} from './running.js'
 import {defaultPage,emptyDoc,pageSizes} from './model.js'
 const storageKey='qedraft.library.v1'
@@ -36,7 +37,7 @@ export function readNative(source,schema) {
   if (data.format!=='qedraft' || data.version!==1 || data.doc?.type!=='doc') throw new Error('Choose a QEDraft version 1 document.')
   const content=validateDocument(data.doc,schema)
   const imported=createDocument(String(data.title || 'Imported assessment').slice(0,120),content,cleanPage(data.page))
-  if (data.assessment) imported.assessment=validateAssessment(data.assessment,schema)
+  if (data.assessment) imported.assessment=normalizeAssessmentMarks(validateAssessment(data.assessment,schema))
   return imported
 }
 function validateDocument(value,schema) {
@@ -77,10 +78,14 @@ function validateAssessment(value,schema) {
       answer:validateDocument(raw.answer,schema),scheme:validateDocument(raw.scheme,schema),
       marks:numeric(raw.marks,0,9999,null),category:choose(raw.category,[
         'Knowledge and Understanding','Thinking','Communication','Application',
-      ],''),markFormat:choose(raw.markFormat,[0,1,2,3,4],0),
+      ],''),markFormat:choose(raw.markFormat,[0,1,2,3,4,5],0),
+      markOverride:raw.markOverride ?? (Boolean(raw.markFormat)||Boolean(raw.markPlacement&&raw.markPlacement!=='right')),
+      allocations:Array.isArray(raw.allocations)?raw.allocations.filter(item=>Number.isFinite(item?.value)&&item.value>=0).map(item=>({value:item.value,category:text(item.category,60)})):[],
       markPlacement:choose(raw.markPlacement,['right','end','line'],'right'),
       work:choose(raw.work,['None','Blank','Answer line','Lined','Graph paper','Coordinate plane'],'None'),
-      height:numeric(raw.height,16,768,96),columns:choose(raw.columns,[1,2,3],1),
+      height:numeric(raw.height,16,768,96),columns:choose(raw.columns,[1,2,3,4],1),
+      subquestionLayout:raw.subquestionLayout?cleanSubquestionLayout(raw.subquestionLayout):null,
+      subquestionCell:cleanSubquestionCell(raw.subquestionCell),
       keep:raw.keep!==false,breakBefore:raw.breakBefore===true,
       start:Math.trunc(numeric(raw.start,0,9999,0)),format:text(raw.format,40),
     }
@@ -90,6 +95,8 @@ function validateAssessment(value,schema) {
       if (!Array.isArray(raw?.questions)) throw new Error('The assessment section is invalid.')
       return {...freshSection(text(raw.title,100)),questions:raw.questions.map(question=>readQuestion(question,1))}
     }),
+    markDisplay:cleanMarkDisplay(value.markDisplay),
+    subquestionDefaults:cleanSubquestionLayout(value.subquestionDefaults),
     preface:value.preface.length ? validateDocument({type:'doc',content:value.preface},schema).content : [],
     font:choose(value.font,['Arial','Times New Roman','Calibri','Georgia','Cambria'],'Arial'),
     size:numeric(value.size,6,36,12),numbering:choose(value.numbering,['%1.','%1)','%A.','%I.'],'%1.'),

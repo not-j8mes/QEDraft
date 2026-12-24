@@ -80,7 +80,7 @@ export const TabCharacter=Node.create({
 })
 export const Question=Node.create({
   name:'question',group:'block',content:'block+',defining:true,
-  addAttributes:()=>storedAttrs({level:1,start:0,format:'',qeId:''}),
+  addAttributes:()=>storedAttrs({level:1,start:0,format:'',qeId:'',grouped:false}),
   parseHTML:()=>[{tag:'div[data-qe=question]',contentElement:'.question-content'}],
   addNodeView() {
     return ({node})=>{
@@ -97,6 +97,7 @@ export const Question=Node.create({
         if (next.type.name!=='question') return false
         dom.dataset.level=next.attrs.level
         dom.dataset.questionId=next.attrs.qeId
+        dom.classList.toggle('question-grouped',next.attrs.grouped)
         return true
       }
       update(node)
@@ -119,6 +120,27 @@ export const Columns=Node.create({
   renderHTML:({HTMLAttributes,node})=>['div',mergeAttributes(HTMLAttributes,{
     'data-qe':'columns',class:'column-layout',style:`column-count:${node.attrs.count===3 ? 3 : 2}`,
   }),0],
+})
+export const SubquestionRow=Node.create({
+  name:'subquestionRow',group:'block',content:'subquestionCell+',
+  addAttributes:()=>storedAttrs({weights:[1],columnGap:20,rowGap:8,alignment:'independent'}),
+  parseHTML:()=>[{tag:'div.subquestion-row'}],
+  renderHTML:({node,HTMLAttributes})=>{
+    const {weights,columnGap,rowGap,alignment}=node.attrs
+    const template=(Array.isArray(weights)?weights:[1]).slice(0,4).map(value=>`minmax(0,${Number(value)||1}fr)`).join(' ')
+    return ['div',mergeAttributes(HTMLAttributes,{class:'subquestion-row','data-row-alignment':alignment,
+      style:`grid-template-columns:${template};column-gap:${Number(columnGap)||0}px;--layout-column-gap:${Number(columnGap)||0}px;--layout-columns:${Array.isArray(weights)?weights.length:1};margin-bottom:${Number(rowGap)||0}px`}),0]
+  },
+})
+export const SubquestionCell=Node.create({
+  name:'subquestionCell',content:'block+',
+  addAttributes:()=>storedAttrs({start:0,span:1,fraction:1}),
+  parseHTML:()=>[{tag:'div.subquestion-cell'}],
+  renderHTML:({node,HTMLAttributes})=>{
+    const {start,span,fraction}=node.attrs
+    return ['div',mergeAttributes(HTMLAttributes,{class:'subquestion-cell',
+      style:`grid-column:${Number(start)+1} / span ${Number(span)||1};--column-fraction:${Number(fraction)||1};--layout-span:${Number(span)||1}`}),0]
+  },
 })
 export const layoutKey=new PluginKey('qe-page-layout')
 export const PageLayout=Extension.create({
