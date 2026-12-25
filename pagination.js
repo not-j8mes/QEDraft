@@ -499,11 +499,14 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
   window.addEventListener('beforeprint',preparePrint)
   document.fonts.ready.then(()=>{if (!editor.isDestroyed) schedule()})
   root.addEventListener('load',schedule,true)
+  root.addEventListener('asset-ready',schedule)
   viewport?.addEventListener('scroll',updateStatus,{passive:true})
   document.fonts.addEventListener('loadingdone',schedule)
   return {settings,schedule,updateStatus,preparePrint,validateRunning,destroy(){
     cancelAnimationFrame(frameId)
     window.removeEventListener('beforeprint',preparePrint)
+    root.removeEventListener('load',schedule,true)
+    root.removeEventListener('asset-ready',schedule)
     viewport?.removeEventListener('scroll',updateStatus)
     document.fonts.removeEventListener('loadingdone',schedule)
   }}

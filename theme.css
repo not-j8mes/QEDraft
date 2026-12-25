@@ -1,0 +1,145 @@
+/* ==========================================================================
+   QEDraft Design System — Apple HIG–Inspired Application Chrome
+   Note: Printable assessment document styles are intentionally decoupled
+   from application chrome tokens so printed output remains exact.
+   ========================================================================== */
+
+:root {
+  /* Print & pagination variables (updated dynamically by JS) */
+  --pw: 816px;
+  --ph: 1056px;
+  --mt: 72px;
+  --mr: 72px;
+  --mb: 72px;
+  --ml: 72px;
+  --gap: 24px;
+  --zoom: 1;
+
+  /* Typography */
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+
+  /* Restrained Neutral Palette */
+  --bg-canvas: #f5f5f7;
+  --bg-sidebar: #f5f5f7;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #efeff4;
+  --bg-hover: rgba(0, 0, 0, 0.045);
+  --bg-active: rgba(0, 0, 0, 0.08);
+  --bg-preview-canvas: #e5e5ea;
+  --bg-controls: #fafafa;
+  --border-hover: #b8b8be;
+  --layout-handle: #8cbcf2;
+  --selection-fill: rgba(0, 0, 0, .13);
+
+  --text-primary: #1d1d1f;
+  --text-secondary: #636366;
+  --text-tertiary: #6e6e73;
+
+  --border: #d2d2d7;
+  --border-subtle: #e5e5ea;
+  --divider: rgba(60, 60, 67, 0.14);
+
+  /* Single Accent (Apple HIG Blue — WCAG AA verified) */
+  --accent: #0066cc;
+  --accent-hover: #0052a3;
+  --accent-active: #00448a;
+  --accent-soft: #e8f2ff;
+  --accent-soft-hover: #d8e9ff;
+  --accent-ink: #0055b3;
+  --focus-ring: 0 0 0 3px rgba(0, 102, 204, 0.28);
+
+  /* Semantic Colors (status & destructive only) */
+  --danger: #c92a2a;
+  --danger-hover: #a61e1e;
+  --danger-soft: #fff0f0;
+  --success: #1e7e34;
+  --success-soft: #edf7ef;
+  --warning: #a05a00;
+
+  /* Spacing Scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08);
+  --shadow-page: 0 2px 8px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+
+  /* Transitions */
+  --ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+
+  /* Control Targets */
+  --control-h: 34px;
+  --control-h-lg: 40px;
+
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg-canvas: #1c1c20;
+    --bg-sidebar: #202024;
+    --bg-surface: #27272c;
+    --bg-elevated: #2d2d33;
+    --bg-subtle: #323239;
+    --bg-controls: #2a2a30;
+    --bg-hover: rgba(255, 255, 255, .07);
+    --bg-active: rgba(255, 255, 255, .13);
+    --bg-preview-canvas: #16161a;
+    --text-primary: #f2f2f5;
+    --text-secondary: #b7b7c1;
+    --text-tertiary: #a6a6af;
+    --border: #4d4d56;
+    --border-subtle: #3b3b44;
+    --border-hover: #666673;
+    --divider: rgba(255, 255, 255, .15);
+    --accent-soft: #183657;
+    --accent-soft-hover: #1e426a;
+    --accent-ink: #9bcbff;
+    --focus-ring: 0 0 0 3px rgba(110, 174, 255, .45);
+    --layout-handle: #6191c2;
+    --selection-fill: rgba(255, 255, 255, .19);
+    --danger: #ff9c9c;
+    --danger-hover: #b32b2b;
+    --danger-soft: #472629;
+    --success: #80d49a;
+    --success-soft: #234132;
+    --warning: #ffbc70;
+    --shadow-card: 0 1px 4px #0005, 0 0 0 1px #ffffff14;
+  }
+}
+
+/* The on-screen sheet and printed document use a light paper palette. */
+.page-stage, #printRoot {
+  color-scheme: light;
+  color: #000;
+}

@@ -1,7 +1,15 @@
-import { ComputeEngine } from '@cortex-js/compute-engine'
-
 const ns = 'http://www.w3.org/2000/svg'
-const engine = new ComputeEngine()
+let engine, loading
+
+export function prepareGraphic(spec) {
+  if (spec.kind!=='Function graph' || engine) return null
+  return loading ??= import('@cortex-js/compute-engine').then(({ComputeEngine})=>{
+    engine=new ComputeEngine()
+  }).catch(error=>{
+    loading=undefined
+    throw error
+  })
+}
 const parseFunction=source=>engine.parse(source.slice(0,180).replace(/(?<![a-zA-Z\\])(sin|cos|tan|log|ln|sqrt|exp)(?=\s*\()/g,'\\$1'))
 export const graphicKinds = ['Coordinate plane', 'Function graph', 'Graph paper', 'Number line', 'Triangle', 'Circle', 'Rectangle', 'Polygon', 'Angle', 'Arrow', 'Dashed line']
 export const graphicDefaults = {

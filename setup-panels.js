@@ -1,0 +1,109 @@
+import {$,element,control,fields,field,num} from './dom.js'
+import {cleanMarkDisplay} from './authoring.js'
+import {cleanSubquestionLayout} from './subquestion-layout.js'
+import {markFormats,pageSizes} from './model.js'
+
+export const markPositions=[['Right margin','right'],['After question text','end'],['Separate line','line']]
+export const markStyles=[...markFormats,'Hidden'].map((label,index)=>[label.replace('4','X'),String(index)])
+
+export function createSetupPanels({
+  getDocument,getSchema,updateAssessment,pageChanged,fitAutomaticPreview,applyAssessmentStyle,layoutChoices,
+}) {
+  function liveFields(panel,definitions,callback) {
+    panel.append(fields(definitions,true))
+    const apply=()=>{
+      if (!panel.checkValidity()) return
+      callback(new FormData(panel))
+    }
+    panel.addEventListener('input',apply)
+    panel.addEventListener('change',apply)
+  }
+  function mountMarkDisplay(panel) {
+    const data=getDocument().assessment
+    const rules=cleanMarkDisplay(data.markDisplay)
+    const tiers=['Main question totals','Subquestion allocations','Nested subquestion allocations']
+    const groups=rules.map((rule,index)=>{
+      const group=element('fieldset','settings-group mark-display-group')
+      group.append(element('legend','',tiers[index]),fields([
+        {key:'enabled',label:'Show marks',type:'checkbox',value:rule.enabled},
+        field('format','Printed format',String(rule.format),markStyles),
+        field('placement','Position',rule.placement,markPositions),
+      ],true))
+      panel.append(group)
+      return group
+    })
+    panel.onchange=()=>{
+      data.markDisplay=groups.map(group=>({
+        enabled:group.querySelector('[name=enabled]').checked,
+        format:Number(group.querySelector('[name=format]').value),
+        placement:group.querySelector('[name=placement]').value,
+      }))
+      updateAssessment()
+    }
+  }
+  function mountLayoutPanel(panel) {
+    const page=getDocument().page
+    liveFields(panel,[
+      field('paper','Paper size',page.paper,Object.keys(pageSizes)),
+      field('orientation','Orientation',page.orientation,['Portrait','Landscape']),
+      ...['top','bottom','left','right'].map(key=>num(key,`${key[0].toUpperCase()+key.slice(1)} margin (inches)`,+(page[key]/96).toFixed(2),.125,2.39,'any')),
+    ],form=>{
+      const next={paper:form.get('paper'),orientation:form.get('orientation')}
+      for (const key of ['top','bottom','left','right']) next[key]=Number(form.get(key))*96
+      pageChanged(next)
+      fitAutomaticPreview()
+    })
+  }
+  function mountTypographyPanel(panel) {
+    const data=getDocument().assessment
+    liveFields(panel,[
+      field('font','Default font',data.font,[...$('fontFamily').options].map(item=>item.value)),
+      num('size','Default text size (pt)',data.size,6,36),
+      num('tab','Tab interval (inches)',+(getDocument().page.tab/96).toFixed(2),.125,2.39,'any'),
+    ],form=>{
+      data.font=form.get('font')
+      data.size=Number(form.get('size'))
+      applyAssessmentStyle()
+      pageChanged({tab:Number(form.get('tab'))*96})
+      updateAssessment()
+    })
+  }
+  function mountNumberingPanel(panel) {
+    const data=getDocument().assessment
+    const numbering=control(field('numbering','Question numbering',data.numbering,[
+      ['1.  2.  3.','%1.'],['1)  2)  3)','%1)'],['A.  B.  C.','%A.'],['I.  II.  III.','%I.'],
+    ]))
+    numbering.querySelector('select').onchange=event=>{
+      data.numbering=event.target.value
+      updateAssessment()
+    }
+    panel.append(numbering)
+  }
+  function mountDefaultsPanel(panel) {
+    const data=getDocument().assessment
+    const current=cleanSubquestionLayout(data.subquestionDefaults).preset
+    const presets=layoutChoices(current,preset=>{
+      data.subquestionDefaults=cleanSubquestionLayout({preset})
+      for (const button of presets.children) button.setAttribute('aria-pressed',button.dataset.preset===preset)
+      updateAssessment()
+    })
+    panel.append(element('h3','','Default subquestion layout'),presets)
+  }
+  function mountInstructionsPanel(panel) {
+    const data=getDocument().assessment
+    const current=data.titleFields?.instructions ?? data.preface.filter(item=>item.attrs?.qePart==='instructions')
+      .map(item=>getSchema().nodeFromJSON(item).textContent).join('\n')
+    liveFields(panel,[{key:'assessmentInstructions',label:'Instructions printed before the questions',type:'textarea',value:current}],form=>{
+      const value=form.get('assessmentInstructions')
+      data.titleFields ||= {}
+      data.titleFields.instructions=value
+      data.preface=data.preface.filter(node=>node.attrs?.qePart!=='instructions')
+      for (const line of value.trim().split('\n')) {
+        if (line) data.preface.push({type:'paragraph',attrs:{qePart:'instructions'},content:[{type:'text',text:line}]})
+        else if (value.trim()) data.preface.push({type:'paragraph',attrs:{qePart:'instructions'}})
+      }
+      updateAssessment()
+    })
+  }
+  return {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
+}

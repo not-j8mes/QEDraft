@@ -1,0 +1,181 @@
+import {$,element} from './dom.js'
+import {questionMarks} from './authoring.js'
+import {renderMath,mathRuntime,loadMath} from './math-runtime.js'
+import {ChevronDown,ChevronRight,GripVertical,MoreHorizontal} from 'lucide'
+
+const formatMarks=value=>Number(value.toFixed(2))
+export function questionText(question,schema) {
+  const doc=schema.nodeFromJSON(question.content)
+  const text=doc.textContent.trim().replace(/\s+/g,' ')
+  if (text) return text.slice(0,75)
+  let label=''
+  doc.descendants(node=>{
+    if (!label && ['equationInline','equationBlock'].includes(node.type.name)) {
+      const expression=node.attrs.latex.replace(/\\(left|right)\b/g,'').replace(/\\times/g,'×').replace(/\\theta/g,'θ')
+      label='Equation: '+expression
+    }
+    if (!label && node.type.name==='diagram') label=node.attrs.label||node.attrs.kind
+  })
+  return label.slice(0,75)||(question.children.length?'Question group':'Untitled question')
+}
+export function presentQuestion(container,question,schema) {
+  const doc=schema.nodeFromJSON(question.content)
+  let remaining=75, hasText=false, firstExpression=''
+  const pieces=[]
+  doc.descendants(node=>{
+    if (remaining<=0) return false
+    if (node.isText) {
+      const text=node.text.replace(/\s+/g,' ').slice(0,remaining)
+      if (text.trim()) hasText=true
+      const equation=pieces.at(-1)
+      const punctuation=equation?.classList?.contains('outline-equation-unit') && text.match(/^[)\]}.,;:!?]+/)
+      if (punctuation) equation.append(document.createTextNode(punctuation[0]))
+      pieces.push(document.createTextNode(punctuation ? text.slice(punctuation[0].length) : text))
+      remaining-=text.length
+    } else if (['equationInline','equationBlock'].includes(node.type.name)&&node.attrs.latex) {
+      firstExpression ||= node.attrs.latex
+      remaining-=Math.min(30,node.attrs.latex.length)
+      const math=element('span','outline-equation')
+      math.setAttribute('aria-hidden','true')
+      renderMath(math,node.attrs.latex)
+      const unit=element('span','outline-equation-unit')
+      const previous=pieces.at(-1)
+      const opening=previous?.nodeType===Node.TEXT_NODE && previous.data.match(/[(\[{]+$/)
+      if (opening) {
+        previous.deleteData(opening.index,opening[0].length)
+        unit.append(document.createTextNode(opening[0]))
+      }
+      unit.append(math)
+      pieces.push(unit)
+    }
+  })
+  if (!firstExpression) {container.textContent=questionText(question,schema);return}
+  if (!hasText) {
+    const accessible=element('span','sr-only','Equation: '+firstExpression)
+    const describe=runtime=>{
+      try {accessible.textContent='Equation: '+runtime.convertLatexToSpeakableText(firstExpression).slice(0,150)} catch {}
+    }
+    if (mathRuntime) describe(mathRuntime)
+    else loadMath().then(describe).catch(()=>{})
+    pieces.unshift(accessible)
+  }
+  container.replaceChildren(...pieces)
+}
+let dragId
+function dropTarget(element,onDrop) {
+  element.ondragover=event=>{if (dragId){event.preventDefault();element.dataset.drop='true'}}
+  element.ondragleave=event=>{if(!element.contains(event.relatedTarget))delete element.dataset.drop}
+  element.ondrop=event=>{event.preventDefault();event.stopPropagation();delete element.dataset.drop;if (dragId) onDrop(dragId)}
+}
+export function renderOutline({
+  positions,summary,sections:documentSections,schema,selectedId,outlineFilter,
+  collapsedSections,collapsedQuestions,interfaceIcon,refreshStats,moveQuestion,
+  editSection,openQuestion,showQuestionContext,clearSearch,
+}) {
+  const list=$('outlineItems')
+  const scroll=list.scrollTop
+  const filter=outlineFilter.trim().toLowerCase()
+  const activeRow=document.activeElement?.closest('[data-question]')?.dataset.question
+  const sections=documentSections.flatMap(section=>{
+    const sectionItems=positions.filter(item=>item.section===section &&
+      (!filter||`${item.label} ${questionText(item.question,schema)} ${section.title}`.toLowerCase().includes(filter)))
+    if (filter && !sectionItems.length) return []
+
+    const part=element('div')
+    const heading=element('div','outline-section')
+    const name=element('button','',section.title||'Main section')
+    name.title='Edit section name'
+    name.onclick=()=>editSection(section)
+    const closed=collapsedSections.has(section.id)&&!filter
+    const toggle=element('button','section-toggle')
+    toggle.append(interfaceIcon(closed?ChevronRight:ChevronDown,14))
+    toggle.setAttribute('aria-label',`${closed?'Expand':'Collapse'} ${section.title||'main section'}`)
+    toggle.setAttribute('aria-expanded',!closed)
+    toggle.hidden=!sectionItems.length||Boolean(filter)
+    toggle.onclick=()=>{
+      if (!collapsedSections.delete(section.id)) collapsedSections.add(section.id)
+      refreshStats()
+      list.querySelector(`[data-section-id="${CSS.escape(section.id)}"] .section-toggle`)?.focus({preventScroll:true})
+    }
+    heading.dataset.sectionId=section.id
+    heading.append(toggle,name,element('span','',`${formatMarks(summary.sections.get(section.id).total)} marks`))
+    dropTarget(heading,id=>moveQuestion(id,section.questions))
+    part.append(heading)
+    for (const item of closed?[]:sectionItems) {
+      if (!filter) {
+        let ancestor=item.parent
+        let hidden=false
+        while (ancestor) {
+          if (collapsedQuestions.has(ancestor.id)) {hidden=true;break}
+          ancestor=positions.find(row=>row.question===ancestor)?.parent
+        }
+        if (hidden) continue
+      }
+      const {question,label,level,items}=item
+      const row=element('div','outline-row')
+      row.draggable=true
+      row.style.paddingLeft=(level-1)*12+'px'
+      row.setAttribute('aria-current',question.id===selectedId)
+      row.dataset.question=question.id
+      row.dataset.level=level
+      const number=element('span','outline-number',label)
+      const button=element('button','outline-select')
+      button.title=questionText(question,schema)
+      const labelText=element('span','outline-label')
+      presentQuestion(labelText,question,schema)
+      button.append(labelText)
+      button.onclick=()=>openQuestion(question.id)
+      const grip=element('span','outline-grip')
+      grip.append(interfaceIcon(GripVertical,14))
+      grip.setAttribute('aria-hidden','true')
+      grip.title='Drag to reorder'
+      const marks=element('small','',String(formatMarks(questionMarks(question).total)))
+      marks.title=marks.textContent+' marks'
+      const expand=element('button','outline-expand')
+      expand.append(interfaceIcon(collapsedQuestions.has(question.id)?ChevronRight:ChevronDown,14))
+      expand.type='button'
+      expand.setAttribute('aria-label',collapsedQuestions.has(question.id)?'Expand subquestions':'Collapse subquestions')
+      expand.setAttribute('aria-expanded',!collapsedQuestions.has(question.id))
+      expand.onclick=()=>{
+        if (!collapsedQuestions.delete(question.id)) collapsedQuestions.add(question.id)
+        refreshStats()
+      }
+      if (!question.children.length) expand.hidden=true
+      const more=element('button','outline-more')
+      more.append(interfaceIcon(MoreHorizontal,16))
+      more.setAttribute('aria-label','Actions for question '+label)
+      more.title='Duplicate, move, or delete'
+      more.onclick=()=>{
+        const box=more.getBoundingClientRect()
+        showQuestionContext(item,box.left,box.bottom)
+      }
+      row.append(grip,number,button,marks,expand,more)
+      row.addEventListener('contextmenu',event=>{
+        event.preventDefault()
+        showQuestionContext(item,event.clientX,event.clientY)
+      })
+      row.addEventListener('keydown',event=>{
+        if (event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')) {
+          event.preventDefault()
+          const box=row.getBoundingClientRect()
+          showQuestionContext(item,box.left,box.bottom)
+        }
+      })
+      row.ondragstart=event=>{dragId=question.id;event.dataTransfer.setData('text/plain',question.id);event.dataTransfer.effectAllowed='move'}
+      row.ondragend=()=>{dragId=null;list.querySelectorAll('[data-drop]').forEach(node=>delete node.dataset.drop)}
+      dropTarget(row,id=>moveQuestion(id,items,question.id))
+      part.append(row)
+    }
+    return part
+  })
+  if (sections.length) list.replaceChildren(...sections)
+  else {
+    const empty=element('div','outline-no-results')
+    const clear=element('button','secondary','Clear search')
+    clear.onclick=clearSearch
+    empty.append(element('p','','No matching questions.'),clear)
+    list.replaceChildren(empty)
+  }
+  list.scrollTop=scroll
+  if (activeRow) list.querySelector(`[data-question="${CSS.escape(activeRow)}"] button`)?.focus({preventScroll:true})
+}

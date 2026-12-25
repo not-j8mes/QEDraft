@@ -2,7 +2,7 @@ import {Extension} from '@tiptap/core'
 import {NodeSelection,Plugin,PluginKey,Selection} from '@tiptap/pm/state'
 import {Decoration,DecorationSet} from '@tiptap/pm/view'
 import {closeHistory} from '@tiptap/pm/history'
-import {MathfieldElement,convertLatexToMarkup} from 'mathlive'
+import {loadMath,mathRuntime,renderMath} from './math-runtime.js'
 import {mathShortcuts,quickMath,structureGroups,symbolGroups} from './math-catalog.js'
 import {stripMathPlaceholders} from './math-notation.js'
 
@@ -57,7 +57,10 @@ function mathTile(item) {
   control.setAttribute('aria-label',item.label)
   const notation=document.createElement('span')
   notation.setAttribute('aria-hidden','true')
-  notation.innerHTML=convertLatexToMarkup(item.preview||item.code.replace(/#[?@]/g,'\\square '),{defaultMode:'inline-math'})
+  const fallback={fraction:'½',power:'xⁿ',sqrt:'√',subscript:'xₙ',brackets:'( )',absolute:'|x|'}[item.id]
+  const latex=item.preview||item.code.replace(/#[?@]/g,'\\square ')
+  if (!mathRuntime && fallback) notation.textContent=fallback
+  else renderMath(notation,latex,{defaultMode:'inline-math'})
   control.append(notation)
   return control
 }
@@ -82,7 +85,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
   const allSymbols=Object.values(symbolGroups).flat()
   const items=new Map([...quickMath,...allSymbols,...Object.values(structureGroups).flat()].map(item=>[item.id,item]))
   const history=readHistory()
-  let draft=null, paletteTrigger=null, mode='symbols', group='Favourites', projectionFrame=0, leaving=0
+  let draft=null, paletteTrigger=null, mode='symbols', group='Favourites', projectionFrame=0, leaving=0, pendingOpen=0
 
   get('quickMath').replaceChildren(...quickMath.map(mathTile))
   const onMac=/Mac|iPhone|iPad/.test(navigator.platform)
@@ -151,6 +154,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
   }
 
   function schedulePreview() {
+    if (draft) draft.widget.toggleAttribute('data-empty',!draft.math.value)
     if (!projectionFrame) projectionFrame=requestAnimationFrame(()=>{
       projectionFrame=0
       onPreviewChange()
@@ -200,7 +204,11 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
   }
 
   function finish({cancel=false,focus=false,before=false,remove=false,mapPosition}={}) {
-    if (!draft) return true
+    if (!draft) {
+      pendingOpen++
+      commands.removeAttribute('aria-busy')
+      return true
+    }
     const session=draft
     const {target,originalType,originalLatex}=session
     const range=draftKey.getState(target.state)
@@ -261,6 +269,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
       source.hidden=!show
     }
     sourceButton.setAttribute('aria-pressed',show)
+    schedulePreview()
     focusDraft()
   }
 
@@ -279,6 +288,23 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     const target=getEditor()
     if (!target || !getQuestionId()) return false
     closePopovers()
+    if (!mathRuntime) {
+      const request=++pendingOpen
+      commands.setAttribute('aria-busy','true')
+      const questionId=getQuestionId()
+      const selection=target.state.selection
+      loadMath().then(()=>{
+        if (request!==pendingOpen) return
+        commands.removeAttribute('aria-busy')
+        if (target===getEditor() && questionId===getQuestionId() &&
+            (nodeElement ? nodeElement.isConnected : selection.eq(target.state.selection))) open(item,nodeElement,point)
+      }).catch(()=>{
+        if (request!==pendingOpen) return
+        commands.removeAttribute('aria-busy')
+        notify('Unable to load the equation editor. Try again.')
+      })
+      return true
+    }
     if (draft?.target===target && !nodeElement) {
       if (item) insertTemplate(item)
       else focusDraft()
@@ -311,7 +337,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     }
     const widget=document.createElement('span')
     widget.className='inline-equation-editor'
-    const math=new MathfieldElement()
+    const math=new mathRuntime.MathfieldElement()
     math.setAttribute('aria-label','Equation editor')
     math.mathVirtualKeyboardPolicy='manual'
     const source=document.createElement('textarea')
@@ -338,6 +364,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     math.inlineShortcuts={...math.inlineShortcuts,...mathShortcuts}
     setPlacement(existing?.type.name==='equationBlock')
     math.value=originalLatex
+    widget.toggleAttribute('data-empty',!math.value)
     draft.originalMath=math.value
     math.focus()
     const session=draft

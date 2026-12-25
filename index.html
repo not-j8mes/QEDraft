@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:,">
   <meta name="description" content="A printable mathematics document editor for teachers.">
@@ -17,7 +18,7 @@
         <div class="menu-wrap"><button class="menu-trigger" id="fileBtn">File</button><div class="menu-pop"><button data-action="new">New assessment</button><button data-action="open">Open assessment…</button><button data-action="import">Import .qedraft…</button><hr><button data-action="openTemplate">Open assessment template…</button><button data-action="saveTemplate">Save as template…</button><button data-action="sample">Open sample assessment</button><hr><button data-action="rename">Rename…</button><button data-action="duplicate">Make a copy…</button><button class="menu-danger" data-action="delete">Delete assessment…</button></div></div>
         <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Export</button><div class="menu-pop"><button data-action="export">Download editable file (.qedraft)</button><button data-action="exportWord">Download as Word (.docx)</button></div></div>
         <button class="print-button" id="printBtn">Print / PDF</button>
-        <div class="menu-wrap"><button class="menu-trigger" aria-label="Settings and help" title="Settings and help">⚙</button><div class="menu-pop"><button id="preferencesButton">Application preferences</button><button id="guideButton">Help</button></div></div>
+        <div class="menu-wrap"><button class="menu-trigger" aria-label="Settings and help" title="Application preferences and help">Settings &amp; Help</button><div class="menu-pop"><button id="preferencesButton">Application preferences</button><button id="guideButton">Help</button></div></div>
       </div>
       <div class="workspace-actions" aria-label="Assessment workspace">
         <button id="assessmentSettings" aria-controls="setupPanel" aria-pressed="false">Assessment settings</button>
@@ -82,7 +83,7 @@
           </div>
           <div class="command-group content-commands" role="group" aria-label="Insert objects">
           <button class="insert-icon" data-action="image" title="Insert image" aria-label="Insert image">Image</button><button class="insert-icon" data-action="table" title="Insert table" aria-label="Insert table">Table</button>
-          <button class="insert-icon" data-action="graph" title="Insert graph" aria-label="Insert graph">Graph</button><button class="insert-icon" data-action="plane" title="Coordinate plane" aria-label="Coordinate plane">Plane</button><button class="insert-icon" data-action="geometry" title="Geometry diagram" aria-label="Geometry diagram">Geometry</button>
+          <button class="insert-icon" data-action="graph" title="Insert graph" aria-label="Insert graph">Graph</button><button class="insert-icon" data-action="plane" title="Coordinate plane" aria-label="Coordinate plane">Coordinate plane</button><button class="insert-icon" data-action="geometry" title="Geometry diagram" aria-label="Geometry diagram">Geometry diagram</button>
           <button id="insertMenuToggle" aria-controls="questionInsertMenu" aria-expanded="false">Insert <span aria-hidden="true">⌄</span></button>
           <div id="questionInsertMenu" class="menu-pop" hidden>
             <div class="compact-inserts"><button data-action="image" data-compact-insert>Image</button><button data-action="table" data-compact-insert>Table</button><button data-action="graph" data-compact-insert>Graph</button><button data-action="plane" data-compact-insert>Coordinate plane</button><button data-action="geometry" data-compact-insert>Geometry diagram</button><hr></div>

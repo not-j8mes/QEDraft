@@ -30,7 +30,7 @@ try {
   await editor.fill('Find the exact value of ')
   await page.locator('#questionEditorSurface [data-action=equation]').click()
   assert.equal(await page.locator('#modalBackdrop').isVisible(),false)
-  assert(await editor.locator('math-field').isVisible())
+  await editor.locator('math-field').waitFor()
   await page.getByRole('button',{name:'Equation options',exact:true}).click()
   await page.getByRole('button',{name:'LaTeX source',exact:true}).click()
   await editor.getByRole('textbox',{name:'LaTeX expression'}).fill(String.raw`\sin\left(\frac{\pi}{6}\right)`)

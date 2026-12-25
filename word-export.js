@@ -5,9 +5,9 @@ import {
   PageNumber, PageOrientation, Paragraph, Tab, Table, TableCell, TableRow, TextRun,
   VerticalAlign, WidthType, XmlComponent,
 } from 'docx'
-import {convertLatexToMathMl} from 'mathlive'
+import {loadMath} from './math-runtime.js'
 import {stripMathPlaceholders} from './math-notation.js'
-import {drawGraphic,drawWork} from './graphics.js'
+import {drawGraphic,drawWork,prepareGraphic} from './graphics.js'
 import {assessment,markText,pageSizes} from './model.js'
 import {runningSettings} from './running.js'
 
@@ -56,7 +56,7 @@ function mathParts(node) {
     default: return children().length?children():node.textContent?[new MathRun(node.textContent)]:[]
   }
 }
-function equation(value) {
+function equation(value,convertLatexToMathMl) {
   const latex=stripMathPlaceholders(value)
   try {
     const parser=new DOMParser()
@@ -133,6 +133,9 @@ function layoutTable(cells,width) {
   })
 }
 export async function exportWordFile({doc,title,page,font='Arial',size=12,margins,fields={}}) {
+  let hasEquations=false
+  doc.descendants(node=>{if (node.type.name==='equationInline'||node.type.name==='equationBlock') hasEquations=true})
+  const convertLatexToMathMl=hasEquations ? (await loadMath()).convertLatexToMathMl : null
   const data=doc.toJSON()
   const {labels,total}=assessment(doc)
   const running=runningSettings(page)
@@ -146,7 +149,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
       const attrs=node.attrs||{}
       switch (node.type) {
         case 'text': return [new TextRun({children:node.text.split(/(\t)/).filter(Boolean).map(piece=>piece==='\t'?new Tab():piece),size:context.runSize,...formatRun(node)})]
-        case 'equationInline': return [equation(attrs.latex)]
+        case 'equationInline': return [equation(attrs.latex,convertLatexToMathMl)]
         case 'assessmentMark': return [
           ...(attrs.align==='Right margin'&&context.markAtRight?[wordTab()]:[]),
           new TextRun(markText(attrs)),
@@ -202,7 +205,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
         }
         case 'assessmentGroup': blocks.push(...await render(node.content,next));break
         case 'pageBreak': blocks.push(new Paragraph({children:[new PageBreak()]}));break
-        case 'equationBlock': blocks.push(new Paragraph({alignment:AlignmentType.CENTER,children:[equation(attrs.latex)]}));break
+        case 'equationBlock': blocks.push(new Paragraph({alignment:AlignmentType.CENTER,children:[equation(attrs.latex,convertLatexToMathMl)]}));break
         case 'columns': {
           const count=Math.min(attrs.count===3?3:2,node.content.length)
           const cells=[]
@@ -282,6 +285,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
         }
         case 'diagram': {
           const width=Math.min(context.width,attrs.width)
+          await prepareGraphic(attrs)
           const drawing=await graphic(drawGraphic(attrs),attrs.width,attrs.height,width,attrs.label||attrs.kind)
           blocks.push(new Paragraph({children:[drawing]}))
           break

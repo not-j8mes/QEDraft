@@ -1,10 +1,10 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { convertLatexToMarkup } from 'mathlive'
+import {renderMath} from './math-runtime.js'
 import { stripMathPlaceholders } from './math-notation.js'
 import { assessment, markText } from './model.js'
-import { drawGraphic, drawWork, graphicDefaults, validateGraphic } from './graphics.js'
+import { drawGraphic, drawWork, graphicDefaults, prepareGraphic, validateGraphic } from './graphics.js'
 
 function storedAttrs(defaults) {
   return Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,{
@@ -47,8 +47,7 @@ function equation(dom,{latex}) {
   if (typeof latex!=='string' || latex.length>10000) {dom.textContent='Invalid equation';return}
   dom.dataset.renderedLatex=latex
   dom.setAttribute('aria-label', 'Equation: '+latex)
-  try { dom.innerHTML=convertLatexToMarkup(stripMathPlaceholders(latex),{defaultMode:dom.dataset.qe==='equationInline'?'inline-math':'math'}) }
-  catch { dom.textContent=latex }
+  renderMath(dom,stripMathPlaceholders(latex),{defaultMode:dom.dataset.qe==='equationInline'?'inline-math':'math'},latex)
 }
 export const EquationInline=atom('equationInline','equation-inline',{latex:''},true,equation,({latex})=>latex)
 export const EquationBlock=atom('equationBlock','equation-block',{latex:''},false,equation,({latex})=>latex)
@@ -59,11 +58,26 @@ export const AssessmentMark=atom('assessmentMark','mark',{value:1,format:0,align
 },markText)
 export const TotalMarks=atom('totalMarks','total',{value:null},true,(dom,attrs)=>{dom.textContent=attrs.value??0})
 export const Diagram=atom('diagram','diagram',{...graphicDefaults,qeId:''},false,(dom,attrs)=>{
-  try {
-    validateGraphic(attrs)
-    dom.style.width=attrs.width+'px'
-    dom.replaceChildren(drawGraphic(attrs))
-  } catch { dom.textContent='Invalid diagram' }
+  const signature=JSON.stringify(attrs)
+  dom.dataset.graphRevision=signature
+  dom.style.width=attrs.width+'px'
+  const render=()=>{
+    if (dom.dataset.graphRevision!==signature) return
+    try {
+      validateGraphic(attrs)
+      dom.replaceChildren(drawGraphic(attrs))
+    } catch { dom.textContent='Invalid diagram' }
+  }
+  const ready=prepareGraphic(attrs)
+  if (ready) {
+    const placeholder=document.createElement('div')
+    placeholder.style.aspectRatio=attrs.width+'/'+attrs.height
+    dom.replaceChildren(placeholder)
+    ready.then(()=>{
+      render()
+      dom.dispatchEvent(new Event('asset-ready',{bubbles:true}))
+    }).catch(()=>{if (dom.dataset.graphRevision===signature) dom.textContent='Unable to load the graph.'})
+  } else render()
 })
 export const WorkingSpace=atom('workingSpace','working-space',{kind:'Blank',height:96,qeId:''},false,(dom,attrs)=>{
   const height=Math.min(800,Math.max(12,Number(attrs.height)||96))
