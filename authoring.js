@@ -161,12 +161,11 @@ function appendMark(blocks,value,format,placement) {
     content.push(mark)
   } else blocks.push({type:'paragraph',attrs:{textAlign:placement==='right'?'right':'left'},content:[mark]})
 }
-export function composeAssessment(data,mode='student') {
+export function composeAssessment(data,draft) {
   const blocks=copy(data.preface)
   visitNodes(blocks,node=>{
     if (node.type==='paragraph'||node.type==='heading') node.attrs={qePart:'title',...node.attrs}
   })
-  if (mode!=='student') blocks.unshift({type:'heading',attrs:{level:1},content:[{type:'text',text:mode==='answer'?'Teacher answer key':'Detailed marking scheme'}]})
   const rules=cleanMarkDisplay(data.markDisplay)
   const render=(question,level,skipBreak=false)=>{
     const rule=rules[level-1]
@@ -174,8 +173,9 @@ export function composeAssessment(data,mode='student') {
     const placement=question.markOverride?question.markPlacement:rule.placement
     const total=Number(questionMarks(question).total.toFixed(6))
     const showMark=rule.enabled && format!==5 && (question.marks!==null||question.allocations.length||total>0)
-    const grouped=question.children.length>0&&!meaningful(question.content)
-    const children=grouped?[]:copy(question.content.content)
+    const content=draft?.questionId===question.id ? draft.content : question.content
+    const grouped=question.children.length>0&&!meaningful(content)
+    const children=grouped?[]:copy(content.content)
     const own=[]
     const layout=planSubquestions(question,data.subquestionDefaults)
     const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout.rows[0]?.breakBefore)
@@ -184,7 +184,7 @@ export function composeAssessment(data,mode='student') {
         type:'subquestionCell',attrs:{start,span,fraction:cellFraction(layout.weights,start,span)},
         content:render(child,level+1,true),
       }))
-      const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:layout.rowGap,alignment:layout.alignment}
+      const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:layout.rowGap,alignment:layout.alignment,borders:layout.borders,separators:layout.separators}
       return [...(row.breakBefore&&!(grouped&&index===0)?[{type:'pageBreak'}]:[]),
         {type:'subquestionRow',attrs,content:items}]
     })
@@ -192,14 +192,8 @@ export function composeAssessment(data,mode='student') {
     if (!children.length) children.push(paragraph())
     if (showMark) appendMark(children,total,format,placement)
     own.push({type:'question',attrs:{level,start:question.start||0,format:question.format||(level===1?data.numbering:''),qeId:question.id,grouped},content:children})
-    if (mode==='student') {
-      if (question.work==='Coordinate plane') own.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
-      else if (question.work!=='None') own.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
-    } else {
-      for (const [label,doc] of [['Solution',question.answer],['Marking scheme',mode==='scheme'?question.scheme:null]]) {
-        if (meaningful(doc)) own.push(paragraph(label,{keepWithNext:true}),...copy(doc.content))
-      }
-    }
+    if (question.work==='Coordinate plane') own.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
+    else if (question.work!=='None') own.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
     if (!grouped) own.push(...childLayout)
     const body=question.keep && own.length>1 ? [{type:'assessmentGroup',content:own}] : own
     return breakBefore ? [{type:'pageBreak'},...body] : body

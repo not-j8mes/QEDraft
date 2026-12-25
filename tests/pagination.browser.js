@@ -51,6 +51,7 @@ try {
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto(origin)
+  await page.locator('#previewToggle').click()
   await page.locator('#printEditor .ProseMirror').waitFor()
   for (const {name,content,page:settings,keepTogether} of scenarios) {
     await page.evaluate(({name,content,settings})=>{

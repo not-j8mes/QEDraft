@@ -6,65 +6,88 @@
   <link rel="icon" href="data:,">
   <meta name="description" content="A printable mathematics document editor for teachers.">
   <title>QEDraft · Mathematics document editor</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <main class="app-shell">
     <header class="topbar">
       <div class="brand-mark" aria-label="QEDraft">Q<span>.</span></div>
-      <div class="doc-heading"><input id="docName" value="Untitled assessment" aria-label="Document name"><span id="saveState" class="save-state"><i></i> Saved locally</span></div>
-      <nav class="workspace-modes" aria-label="Workspace mode">
-        <button data-workspace-mode="write" title="Focus on the question editor">Write</button>
-        <button data-workspace-mode="split" title="Show the editor and preview together" aria-pressed="true">Split</button>
-        <button data-workspace-mode="review" title="Focus on the print preview">Review</button>
-      </nav>
+      <div class="doc-heading"><input id="docName" value="Untitled assessment" aria-label="Document name"><span id="saveState" class="save-state" title="Saved locally"><i></i> Saved locally</span></div>
       <div class="top-actions" aria-label="Assessment actions">
-        <div class="menu-wrap"><button class="menu-trigger">File</button><div class="menu-pop"><button data-action="new">New assessment</button><button data-action="open">Open assessment…</button><button data-action="import">Import .qedraft…</button><hr><button data-action="openTemplate">Open assessment template…</button><button data-action="saveTemplate">Save as template…</button><button data-action="sample">Open sample assessment</button><hr><button data-action="rename">Rename…</button><button data-action="duplicate">Make a copy…</button><button data-action="delete">Delete assessment…</button></div></div>
+        <div class="menu-wrap"><button class="menu-trigger" id="fileBtn">File</button><div class="menu-pop"><button data-action="new">New assessment</button><button data-action="open">Open assessment…</button><button data-action="import">Import .qedraft…</button><hr><button data-action="openTemplate">Open assessment template…</button><button data-action="saveTemplate">Save as template…</button><button data-action="sample">Open sample assessment</button><hr><button data-action="rename">Rename…</button><button data-action="duplicate">Make a copy…</button><button class="menu-danger" data-action="delete">Delete assessment…</button></div></div>
         <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Export</button><div class="menu-pop"><button data-action="export">Download editable file (.qedraft)</button><button data-action="exportWord">Download as Word (.docx)</button></div></div>
         <button class="print-button" id="printBtn">Print / PDF</button>
         <div class="menu-wrap"><button class="menu-trigger" aria-label="Settings and help" title="Settings and help">⚙</button><div class="menu-pop"><button id="preferencesButton">Application preferences</button><button id="guideButton">Help</button></div></div>
       </div>
+      <div class="workspace-actions" aria-label="Assessment workspace">
+        <button id="assessmentSettings" aria-controls="setupPanel" aria-pressed="false">Assessment settings</button>
+      </div>
     </header>
-    <nav class="assessment-ribbon" aria-label="Assessment settings">
-      <button data-assessment-editor="title" title="Test title and student information">Test title</button>
-      <button data-assessment-editor="running" title="Page headers and footers">Headers &amp; footers</button>
-      <button data-assessment-editor="layout" title="Page layout and formatting">Page layout</button>
-      <button data-assessment-editor="instructions" title="Assessment instructions">Instructions</button>
-      <button data-assessment-editor="markDisplay">Mark display</button>
-      <button data-assessment-editor="totals">Mark totals</button>
-      <button data-assessment-editor="defaults" title="Assessment defaults">Defaults</button>
-    </nav>
-    <nav class="workspace-switcher" aria-label="Workspace panels">
-      <button data-workspace-panel="outline">Questions</button><button data-workspace-panel="editor" aria-pressed="true">Write</button><button data-workspace-panel="preview">Preview</button>
+    <nav class="workspace-switcher" aria-label="Editing panels">
+      <button data-workspace-panel="outline">Questions</button><button data-workspace-panel="editor" aria-pressed="true">Edit</button>
     </nav>
     <div class="assessment-workspace" id="assessmentWorkspace">
+      <aside class="setup-navigation" aria-label="Set up assessment">
+        <h2>Set up the assessment</h2>
+        <nav aria-label="Assessment settings">
+          <div class="setup-nav-group"><span>Test details</span><button data-assessment-editor="title">Test title</button><button data-assessment-editor="instructions">Student instructions</button><button data-assessment-editor="running">Headers &amp; footers</button></div>
+          <div class="setup-nav-group"><span>Printed assessment</span><button data-assessment-editor="layout">Paper &amp; margins</button><button data-assessment-editor="typography">Typography</button><button data-assessment-editor="markDisplay">Marks &amp; numbering</button><button data-assessment-editor="defaults">Question defaults</button></div>
+          <div class="setup-nav-group"><span>Reuse</span><button data-assessment-editor="templates">Templates</button></div>
+        </nav>
+        <button id="setupDone" class="secondary">Back to questions</button>
+      </aside>
       <aside class="assessment-outline" id="outlinePanel">
-        <div class="panel-heading"><strong>Assessment outline</strong><button id="closeOutline" aria-label="Collapse assessment outline">×</button></div>
-        <div class="outline-actions"><button id="addQuestion" class="primary">+ Add question</button><button id="addQuestionGroup" title="Add a question with subquestions only">+ Group</button><button id="addSection">+ Section</button></div>
+        <div class="panel-heading"><strong>Questions</strong><button id="closeOutline" title="Hide questions" aria-label="Collapse assessment outline">Hide</button></div>
+        <div class="outline-actions outline-create">
+          <button id="addQuestion" class="primary">Add question</button>
+          <div class="menu-wrap"><button class="menu-trigger" title="Add a question group or section" aria-label="Add a group or section">⌄</button><div class="menu-pop"><button id="addQuestionGroup" title="Add a parent with subquestions">Add question group</button><button id="addSection">Add section</button></div></div>
+        </div>
         <div class="outline-search" id="outlineSearch" hidden><input id="questionFilter" type="search" placeholder="Find a question…" aria-label="Find a question"></div>
         <div id="outlineItems" class="outline-items" aria-label="Assessment questions"></div>
         <div class="outline-actions outline-bottom"><button id="openBank">Question bank</button></div>
       </aside>
-      <div class="panel-resize" data-panel="outline" role="separator" aria-label="Resize question outline" tabindex="0"></div>
+      <div class="panel-resize" data-panel="outline" role="separator" aria-orientation="vertical" aria-label="Resize question outline" tabindex="0"></div>
       <section class="question-panel" id="questionPanel">
-        <div class="panel-heading"><div class="question-heading"><strong id="selectedQuestion">Question</strong><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" placeholder="Auto"></label><span id="propertyTotal"></span></div><div><button id="outlineToggle" hidden>Show outline</button><button id="questionActions" aria-label="Question actions">•••</button></div></div>
-        <nav class="question-tabs" aria-label="Question editor mode"><button data-editor-mode="content">Question text</button><button data-editor-mode="answer">Solution</button><button data-editor-mode="scheme">Marking scheme</button></nav>
-        <div id="teacherEditorNote" class="teacher-editor-note" hidden><span>Teacher content is hidden in the student version.</span><button id="showTeacherPreview">Preview teacher version</button></div>
+        <div class="panel-heading"><div class="question-heading"><div class="question-heading-text"><span id="questionTrail"></span><strong id="selectedQuestion">Question</strong></div><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" title="Leave blank to calculate the total from subquestions" placeholder="Auto"></label><span id="propertyTotal"></span></div><div class="question-header-actions"><button id="outlineToggle" hidden>Show outline</button>
+          <button id="locateQuestion" aria-label="Locate in preview" title="Locate this question in the PDF preview"><span class="header-action-label">Locate in preview</span></button><button id="expandQuestion" aria-label="Expand editor" aria-pressed="false" title="Expand question editor"><span class="header-action-label">Expand editor</span></button>
+          <div class="question-navigation" aria-label="Navigate questions"><button id="previousQuestion" title="Previous question" aria-label="Previous question">‹</button><span id="questionPosition"></span><button id="nextQuestion" title="Next question" aria-label="Next question">›</button></div>
+          <button id="questionActions" title="Question actions" aria-label="Question actions">•••</button></div></div>
+        <div id="questionScroll" class="question-scroll">
+          <div id="primaryEditorSlot"><div id="questionEditorSurface">
         <div class="editor-command-bar" id="editorCommands" role="toolbar" aria-label="Insert content">
-          <button class="command-main" data-action="equation" title="Insert editable equation">∑ Equation</button>
-          <span class="quick-math" aria-label="Common math templates">
-            <button data-math="fraction" title="Fraction" aria-label="Fraction">½</button><button data-math="power" title="Exponent" aria-label="Exponent">xⁿ</button><button data-math="sqrt" title="Radical" aria-label="Radical">√</button>
-          </span>
-          <button id="moreMath" aria-controls="mathPalette" aria-expanded="false">Symbols</button>
-          <span class="divider"></span>
+          <div class="command-group math-commands" role="group" aria-label="Mathematical expressions">
+            <button class="command-main" id="startEquation" data-action="equation">Equation</button>
+            <span class="quick-math" id="quickMath" aria-label="Common math templates"></span>
+            <button type="button" class="math-palette-trigger" data-math-palette="greek" aria-label="Greek letters" title="Greek letters" aria-controls="mathPalette" aria-expanded="false">π</button>
+            <button type="button" class="math-palette-trigger" data-math-palette="operators" aria-label="Common operators" title="Common operators" aria-controls="mathPalette" aria-expanded="false">±</button>
+            <button type="button" id="moreMath" data-math-palette="more" aria-controls="mathPalette" aria-expanded="false">Symbols</button>
+            <button type="button" id="equationOptions" aria-label="Equation options" title="Equation options" aria-controls="equationMenu" aria-expanded="false">···</button>
+          </div>
+          <section id="mathPalette" class="math-popover" aria-label="Mathematics templates" hidden>
+            <div id="mathPaletteModes" class="math-palette-modes">
+              <button type="button" data-math-mode="symbols" aria-pressed="true">Symbols</button>
+              <button type="button" data-math-mode="structures" aria-pressed="false">Structures</button>
+            </div>
+            <div class="math-palette-body">
+              <div id="mathCategories" class="math-categories" role="group" aria-label="Categories"></div>
+              <div id="mathTools" class="math-tiles" role="group" aria-label="Mathematical notation"></div>
+            </div>
+          </section>
+          <div id="equationMenu" class="math-popover equation-menu" aria-label="Equation options" role="group" hidden>
+            <button type="button" data-equation-placement="inline" aria-pressed="true">Inline</button>
+            <button type="button" data-equation-placement="block" aria-pressed="false">Standalone</button>
+            <button type="button" id="equationKeyboard" aria-pressed="false">On-screen keyboard</button>
+            <button type="button" id="equationSource" aria-pressed="false">LaTeX source</button>
+            <button type="button" id="equationRemove">Remove equation</button>
+          </div>
+          <div class="command-group content-commands" role="group" aria-label="Insert objects">
           <button class="insert-icon" data-action="image" title="Insert image" aria-label="Insert image">Image</button><button class="insert-icon" data-action="table" title="Insert table" aria-label="Insert table">Table</button>
           <button class="insert-icon" data-action="graph" title="Insert graph" aria-label="Insert graph">Graph</button><button class="insert-icon" data-action="plane" title="Coordinate plane" aria-label="Coordinate plane">Plane</button><button class="insert-icon" data-action="geometry" title="Geometry diagram" aria-label="Geometry diagram">Geometry</button>
-          <button id="insertMenuToggle" aria-controls="questionInsertMenu" aria-expanded="false">More <span aria-hidden="true">⌄</span></button>
+          <button id="insertMenuToggle" aria-controls="questionInsertMenu" aria-expanded="false">Insert <span aria-hidden="true">⌄</span></button>
           <div id="questionInsertMenu" class="menu-pop" hidden>
-            <button data-action="choices">Multiple-choice options…</button><button data-action="total">Insert assessment total</button><button data-action="pagebreak">Page break</button>
+            <div class="compact-inserts"><button data-action="image" data-compact-insert>Image</button><button data-action="table" data-compact-insert>Table</button><button data-action="graph" data-compact-insert>Graph</button><button data-action="plane" data-compact-insert>Coordinate plane</button><button data-action="geometry" data-compact-insert>Geometry diagram</button><hr></div>
+            <button data-action="choices">Multiple-choice options…</button><button data-action="total">Assessment mark total</button><button data-action="pagebreak">Page break</button><button data-action="working">Custom working-space block…</button>
+          </div>
           </div>
         </div>
         <section class="toolbar" aria-label="Formatting toolbar">
@@ -73,43 +96,50 @@
           <select id="fontSize" class="size-select" aria-label="Font size"><option>10</option><option>11</option><option selected>12</option><option>14</option><option>16</option><option>18</option><option>24</option><option>36</option></select>
           <div class="tool-group"><button class="tool-icon" data-cmd="bold" title="Bold">B</button><button class="tool-icon" data-cmd="italic" title="Italic">I</button><button class="tool-icon" data-cmd="underline" title="Underline">U</button></div>
           <div class="tool-group"><button class="tool-icon" data-cmd="insertUnorderedList" title="Bulleted list">•≡</button><button class="tool-icon" data-cmd="insertOrderedList" title="Numbered list">1≡</button></div>
-          <div class="menu-wrap format-more"><button class="menu-trigger" aria-label="More formatting options" title="More formatting options">⋯</button><div class="menu-pop">
+          <div class="menu-wrap format-more"><button class="menu-trigger" aria-label="Text and paragraph styles" title="Text and paragraph styles">Style ⌄</button><div class="menu-pop">
             <div class="format-palette" aria-label="Text appearance"><button class="tool-icon" data-cmd="strikeThrough" title="Strikethrough">S</button><button class="tool-icon" data-cmd="superscript" title="Superscript">x²</button><button class="tool-icon" data-cmd="subscript" title="Subscript">x₂</button><label class="color-tool" title="Text colour">A<input type="color" id="textColor" aria-label="Text colour" value="#222222"></label><label class="color-tool" title="Highlight">▰<input type="color" id="highlightColor" aria-label="Highlight colour" value="#fff1a6"></label></div>
             <div class="format-palette" aria-label="Paragraph formatting"><button class="tool-icon" data-cmd="justifyLeft" title="Align left">☰</button><button class="tool-icon" data-cmd="justifyCenter" title="Centre">≡</button><button class="tool-icon" data-cmd="justifyRight" title="Align right">☷</button><button class="tool-icon" data-action="indent" title="Indent">⇥</button><button class="tool-icon" data-action="outdent" title="Outdent">⇤</button><button class="tool-icon" data-action="line" title="Line spacing">↕</button></div>
             <hr><button data-action="font">Custom font size…</button><button data-action="heading">Paragraph style…</button><button data-action="keep">Toggle keep with next</button><button data-cmd="justifyFull">Justify</button><button data-action="find">Find and replace… <kbd>⌘ F</kbd></button><button data-action="selectall">Select all <kbd>⌘ A</kbd></button>
           </div></div>
         </section>
-        <section id="mathPalette" class="context-toolbar" aria-label="Mathematics templates" hidden><div id="mathTools"></div></section>
         <div id="selectionTools" class="selection-tools" hidden></div>
-        <article id="editor" class="question-document" spellcheck="true" aria-label="Selected question editor"></article>
+        <div id="questionEditors"></div>
         <div class="question-structure" id="questionStructure" role="toolbar" aria-label="Question structure">
           <button id="subquestionQuick">+ Subquestion</button><button id="subSubquestionQuick">+ Sub-subquestion</button>
           <button id="subquestionLayout" hidden>Subquestion layout…</button><label id="subquestionSpanField" hidden>Width <select id="subquestionSpan" aria-label="Subquestion column span"><option value="1">1 column</option><option value="2">2 columns</option><option value="3">3 columns</option><option value="4">4 columns</option><option value="full">Full width</option></select></label>
-          <button data-action="working">Working space…</button><button data-action="answerline">Answer lines</button><button data-action="graphpaper">Graph paper</button>
+          <div class="work-inserts" role="group" aria-label="Insert working space"><button data-action="answerline" title="Insert answer lines at the cursor">Answer lines</button><button data-action="graphpaper" title="Insert graph paper at the cursor">Graph paper</button></div>
 
         </div>
         <div class="question-properties" id="questionProperties"><div id="propertyFields"></div></div>
         <div id="editorEmpty" class="editor-empty" hidden>
           <h2>Write your first question</h2>
-          <p>Type in the editor above, or insert an equation, graph, or table.</p>
-          <button data-action="sample">Open a sample assessment</button>
+          <p>Start with a prompt, or set up the title and student fields first.</p>
+          <div class="start-actions"><button id="startWriting" class="primary">Start writing</button><button id="startTitle" class="secondary">Set up the test title</button></div>
+          <div class="start-links"><button data-action="sample">Open a sample assessment</button><button data-action="open">Open a saved assessment</button></div>
+        </div>
+          </div></div>
         </div>
       </section>
       <section class="question-panel setup-panel" id="setupPanel" hidden>
         <div class="panel-heading"><strong id="setupHeading"></strong><div><button id="setupOutlineToggle" hidden>Show outline</button><button id="backToQuestion">Back to question</button></div></div>
-        <div id="setupContent" class="setup-content"></div>
+        <div id="setupContent" class="setup-content"><p id="setupHint" class="setup-hint"></p></div>
       </section>
-      <div class="panel-resize" data-panel="editor" role="separator" aria-label="Resize question editor" tabindex="0"></div>
-      <section class="preview-panel">
-        <div class="panel-heading preview-heading"><strong>Print preview</strong><div><select id="previewMode" aria-label="Print version"><option value="student">Student assessment</option><option value="answer">Teacher answer key</option><option value="scheme">Detailed marking scheme</option></select><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button></div></div>
+      <div class="panel-resize" data-panel="editor" role="separator" aria-orientation="vertical" aria-label="Resize PDF preview" tabindex="0"></div>
+      <button id="previewToggle" type="button" aria-label="Show PDF preview" title="Show PDF preview" aria-controls="pdfPreview" aria-expanded="false"></button>
+      <div id="previewDrawer" class="preview-drawer">
+      <section class="preview-panel" id="pdfPreview" aria-label="PDF preview" inert>
+        <div class="panel-heading preview-heading"><strong>PDF preview</strong><div><button id="printFromPreview" hidden>Print / PDF</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
         <div class="preview-controls" aria-label="Preview navigation"><span id="pageStatus" class="sr-only" role="status">Page 1 of 1</span>
           <div class="tool-group"><button id="previousPage" title="Previous page" aria-label="Previous page">‹</button><label class="page-picker">Page <select id="previewPage" aria-label="Preview page"><option>1</option></select></label><span id="pageCount">of 1</span><button id="nextPage" title="Next page" aria-label="Next page">›</button></div>
           <div class="tool-group"><button id="zoomMinus" aria-label="Zoom out">−</button><input id="zoomSlider" type="range" min="20" max="160" value="100" aria-label="Preview zoom"><button id="zoomPlus" aria-label="Zoom in">+</button><button id="zoomValue" title="Reset zoom" aria-label="Reset zoom">100%</button></div>
           <div class="tool-group"><button id="fitPreview" title="Fit width">Fit width</button><button id="fitPage" title="Fit entire page">Fit page</button></div>
         </div>
-        <div class="preview-context" id="previewContext"><span>Click a question on the page to edit it.</span></div><div class="workspace"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Assessment print preview"></article></div></div>
+        <details class="preview-review"><summary>Marks and layout checks</summary><div id="reviewSummary"></div><button data-assessment-editor="totals">Mark breakdown</button></details>
+        <div class="preview-context" id="previewContext">Click a question or the title on the page to edit it.</div><div class="workspace"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Assessment print preview"></article></div></div>
       </section>
+      </div>
     </div>
+    <div id="appNotice" class="app-notice" role="status"></div>
     <footer class="statusbar"><div class="status-left"><span id="questionStatus">0 questions</span><span class="status-sep"></span><span id="marksStatus">0 marks</span></div><span id="pageHint">Letter · Portrait</span></footer>
   </main>
   <input type="file" id="fileInput" accept=".qedraft,application/json,image/*" hidden>

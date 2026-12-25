@@ -2,6 +2,7 @@ import { Extension, Node, mergeAttributes } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { convertLatexToMarkup } from 'mathlive'
+import { stripMathPlaceholders } from './math-notation.js'
 import { assessment, markText } from './model.js'
 import { drawGraphic, drawWork, graphicDefaults, validateGraphic } from './graphics.js'
 
@@ -46,7 +47,7 @@ function equation(dom,{latex}) {
   if (typeof latex!=='string' || latex.length>10000) {dom.textContent='Invalid equation';return}
   dom.dataset.renderedLatex=latex
   dom.setAttribute('aria-label', 'Equation: '+latex)
-  try { dom.innerHTML=convertLatexToMarkup(latex) }
+  try { dom.innerHTML=convertLatexToMarkup(stripMathPlaceholders(latex),{defaultMode:dom.dataset.qe==='equationInline'?'inline-math':'math'}) }
   catch { dom.textContent=latex }
 }
 export const EquationInline=atom('equationInline','equation-inline',{latex:''},true,equation,({latex})=>latex)
@@ -123,12 +124,12 @@ export const Columns=Node.create({
 })
 export const SubquestionRow=Node.create({
   name:'subquestionRow',group:'block',content:'subquestionCell+',
-  addAttributes:()=>storedAttrs({weights:[1],columnGap:20,rowGap:8,alignment:'independent'}),
+  addAttributes:()=>storedAttrs({weights:[1],columnGap:20,rowGap:8,alignment:'independent',borders:false,separators:false}),
   parseHTML:()=>[{tag:'div.subquestion-row'}],
   renderHTML:({node,HTMLAttributes})=>{
     const {weights,columnGap,rowGap,alignment}=node.attrs
     const template=(Array.isArray(weights)?weights:[1]).slice(0,4).map(value=>`minmax(0,${Number(value)||1}fr)`).join(' ')
-    return ['div',mergeAttributes(HTMLAttributes,{class:'subquestion-row','data-row-alignment':alignment,
+    return ['div',mergeAttributes(HTMLAttributes,{class:'subquestion-row','data-row-alignment':alignment,'data-grid-borders':node.attrs.borders,'data-grid-separators':node.attrs.separators,
       style:`grid-template-columns:${template};column-gap:${Number(columnGap)||0}px;--layout-column-gap:${Number(columnGap)||0}px;--layout-columns:${Array.isArray(weights)?weights.length:1};margin-bottom:${Number(rowGap)||0}px`}),0]
   },
 })

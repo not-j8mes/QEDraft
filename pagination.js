@@ -229,13 +229,18 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     }
     const oldWidgets=[...root.querySelectorAll('.pagination-gap')]
     oldWidgets.forEach(element=>{element.style.display='none'})
-    for (const expression of root.querySelectorAll('.subquestion-cell .ML__mathlive')) {
-      expression.style.zoom=''
-      const block=expression.closest('p,h1,h2,h3,.equation-block')
-      const space=(block?.getBoundingClientRect().width||0)-2
-      const width=expression.getBoundingClientRect().width
-      if (space>0 && width>space) expression.style.zoom=String(space/width)
+    function fitEquations() {
+      const widths=[...root.querySelectorAll('.equation-inline > .ML__latex,.equation-block > .ML__latex')].map(expression=>{
+        const line=expression.closest('p,h1,h2,h3,.equation-block')
+        const mark=line?.querySelector('.mark-right')
+        const reserve=mark ? mark.getBoundingClientRect().width+8*zoom : 0
+        const space=(line?.getBoundingClientRect().width||0)-reserve-2*zoom
+        const width=expression.getBoundingClientRect().width/(Number(expression.style.zoom)||1)
+        return {expression,scale:space>0 && width>space ? String(space/width) : ''}
+      })
+      for (const {expression,scale} of widths) expression.style.zoom=scale
     }
+    fitEquations()
     const wide=[]
     function findWide(parent,start) {
       for (const block of readChildren(parent,start)) {
@@ -260,6 +265,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     const oldWide=root.querySelectorAll('.pagination-wide').length
     if (wide.length!==oldWide || JSON.stringify(wide)!==JSON.stringify(activeLayout.wide)) {
       dispatchLayout({gaps:[],wide})
+      fitEquations()
     }
     const widePositions=new Set(wide.map(item=>item.from))
 

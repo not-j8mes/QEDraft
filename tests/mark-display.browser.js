@@ -9,6 +9,8 @@ try {
   page.setDefaultTimeout(9000)
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'})
+  await page.locator('#previewToggle').click()
+
   const editor=page.locator('#editor .ProseMirror')
   const outline=page.locator('#outlineItems')
   const preview=page.locator('#printEditor')
@@ -40,6 +42,7 @@ try {
   assert.equal(await editor.locator('.mark').count(),0)
   assert.equal(await marks.getAttribute('placeholder'),'3')
   assert.equal(await page.locator('#outlinePanel [data-assessment-editor]').count(),0)
+  await page.getByRole('button',{name:'Add a group or section'}).click()
   await page.locator('#addQuestionGroup').click()
   const second=preview.locator('.question-grouped').first()
   await second.waitFor()
@@ -58,7 +61,9 @@ try {
   await marks.fill('2')
   assert.equal(await page.locator('#marksStatus').textContent(),'13 marks')
   const ribbon=page.getByRole('navigation',{name:'Assessment settings'})
-  await ribbon.getByRole('button',{name:'Mark display',exact:true}).click()
+  await page.locator('#assessmentSettings').click()
+
+  await ribbon.getByRole('button',{name:'Marks & numbering',exact:true}).click()
   const main=page.getByRole('group',{name:'Main question totals',exact:true})
   const sub=page.getByRole('group',{name:'Subquestion allocations',exact:true})
   await sub.locator('[name=format]').selectOption('1')

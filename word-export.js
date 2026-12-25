@@ -6,6 +6,7 @@ import {
   VerticalAlign, WidthType, XmlComponent,
 } from 'docx'
 import {convertLatexToMathMl} from 'mathlive'
+import {stripMathPlaceholders} from './math-notation.js'
 import {drawGraphic,drawWork} from './graphics.js'
 import {assessment,markText,pageSizes} from './model.js'
 import {runningSettings} from './running.js'
@@ -55,7 +56,8 @@ function mathParts(node) {
     default: return children().length?children():node.textContent?[new MathRun(node.textContent)]:[]
   }
 }
-function equation(latex) {
+function equation(value) {
+  const latex=stripMathPlaceholders(value)
   try {
     const parser=new DOMParser()
     const source=parser.parseFromString('<math>'+convertLatexToMathMl(latex)+'</math>','application/xml')
@@ -231,7 +233,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
             used+=span
           }
           for (const width of tracks.slice(used)) cells.push(tableCell([],{width:{type:WidthType.DXA,size:twips(width)}}))
-          blocks.push(new Table({width:{type:WidthType.DXA,size:twips(context.width)},columnWidths:tracks.map(twips),borders:borderless,
+          blocks.push(new Table({width:{type:WidthType.DXA,size:twips(context.width)},columnWidths:tracks.map(twips),borders:attrs.borders ? undefined : attrs.separators ? {...borderless,insideVertical:{style:BorderStyle.SINGLE,size:4,color:'D5DAE3'}} : borderless,
             rows:[new TableRow({children:cells})]}))
           if (attrs.rowGap) blocks.push(new Paragraph({spacing:{line:twips(attrs.rowGap),lineRule:'exact',after:0}}))
           break

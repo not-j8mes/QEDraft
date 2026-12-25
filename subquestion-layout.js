@@ -10,7 +10,7 @@ export function cleanSubquestionLayout(value) {
   const columns=counts[preset]||Math.trunc(clamp(raw.columns,1,4,2))
   const weights=Array.from({length:columns},(_,index)=>clamp(raw.weights?.[index],.1,20,1))
   return {preset,columns,weights,columnGap:clamp(raw.columnGap,0,64,20),rowGap:clamp(raw.rowGap,0,96,8),
-    alignment:raw.alignment==='equal'?'equal':'independent'}
+    alignment:raw.alignment==='equal'?'equal':'independent',borders:raw.borders===true,separators:raw.separators===true}
 }
 export function cleanSubquestionCell(value) {
   return {span:value?.span==='full'?'full':Math.trunc(clamp(value?.span,1,4,1)),newRow:value?.newRow===true}
