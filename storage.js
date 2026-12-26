@@ -3,6 +3,25 @@ import {cleanMarkDisplay,freshQuestion,freshSection,normalizeAssessmentMarks} fr
 import {cleanRunning} from './running.js'
 import {cleanPrintStyle,defaultPage,emptyDoc,pageSizes} from './model.js'
 export const storageKey='qedraft.library.v1'
+export const preferencesKey='qedraft.preferences.v1'
+const settings=value=>value && typeof value==='object' && !Array.isArray(value) ? value : null
+function readPreferences(storage) {
+  try {return settings(JSON.parse(storage.getItem(preferencesKey)))} catch {return null}
+}
+// Workspace choices have their own key, so changing one never touches saved tests.
+// Older versions kept them inside the library.
+export function loadPreferences(library,storage) {
+  try {storage ||= globalThis.localStorage} catch {return settings(library.preferences) || {}}
+  return readPreferences(storage) || settings(library.preferences) || {}
+}
+export function savePreferences(preferences,changes,storage) {
+  Object.assign(preferences,changes)
+  try {
+    storage ||= globalThis.localStorage
+    // Start from what is stored, so a choice made in another tab is kept.
+    storage.setItem(preferencesKey,JSON.stringify({...preferences,...readPreferences(storage),...changes}))
+  } catch {}
+}
 export function cleanPage(raw) {
   const page={...defaultPage}
   if (!raw || typeof raw!=='object') return page

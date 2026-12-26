@@ -33,13 +33,14 @@ import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {categories,cleanPrintStyle,pageSizes} from './model.js'
 import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
-import {cleanPage,createDocument,loadLibrary,libraryRecovery,storageKey,nativeFile,readNative,safeImage,saveLibrary} from './storage.js'
+import {cleanPage,createDocument,loadLibrary,loadPreferences,libraryRecovery,storageKey,nativeFile,readNative,safeImage,saveLibrary,savePreferences} from './storage.js'
 import {createPaginator} from './pagination.js'
 import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
 import {createHistory} from './history.js'
 import {sample} from './sample.js'
 
 const library=loadLibrary()
+const preferences=loadPreferences(library)
 const transientDrafts=new WeakSet()
 function newDraft() {
   const title='Untitled test · '+new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'}).format(new Date())
@@ -3185,10 +3186,9 @@ function leaveSetup() {
 $('backToQuestion').onclick=leaveSetup
 const workspacePanels=document.querySelectorAll('[data-workspace-panel]')
 const compactWorkspace=matchMedia('(max-width: 950px)')
-let previewRequested=library.preferences?.previewVisible ?? false
+let previewRequested=preferences.previewVisible ?? false
 function rememberWorkspace(changes) {
-  library.preferences={...library.preferences,...changes}
-  saveLibraryChange()
+  savePreferences(preferences,changes)
 }
 function capturePreviewPosition() {
   const viewport=$('pdfPreview').querySelector('.workspace')
@@ -3414,7 +3414,7 @@ $('addSection').onclick=()=>{closeMenus();sectionDialog()}
 $('questionActions').onclick=questionMenu
 $('openBank').onclick=questionBankDialog
 function fitPreferredPreview() {
-  const mode=library.preferences?.previewFit
+  const mode=preferences.previewFit
   if (mode==='actual') setZoom(100,false)
   else fitPreview(mode==='page')
 }
@@ -3425,12 +3425,12 @@ function fitAutomaticPreview() {
   else if (previewSizing==='width'||previewSizing==='page') fitPreview(previewSizing==='page')
 }
 function themeIsDark() {
-  const theme=library.preferences?.theme
+  const theme=preferences.theme
   if (theme==='dark' || theme==='light') return theme==='dark'
   return matchMedia('(prefers-color-scheme: dark)').matches
 }
 function applyTheme() {
-  const choice=library.preferences?.theme
+  const choice=preferences.theme
   if (choice==='dark' || choice==='light') document.documentElement.dataset.theme=choice
   else delete document.documentElement.dataset.theme
   const dark=themeIsDark()
@@ -3444,14 +3444,14 @@ $('themeToggle').onclick=()=>{
   closeMenus()
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
-  if (library.preferences?.theme!=='light' && library.preferences?.theme!=='dark') applyTheme()
+  if (preferences.theme!=='light' && preferences.theme!=='dark') applyTheme()
 })
 function applyPreferences() {
-  const closed=library.preferences?.showOutline===false
+  const closed=preferences.showOutline===false
   $('assessmentWorkspace').classList.toggle('outline-closed',closed)
   $('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed
   const workspace=$('assessmentWorkspace')
-  const {outlineWidth,editorShare,previewShare}=library.preferences||{}
+  const {outlineWidth,editorShare,previewShare}=preferences
   if (Number.isFinite(outlineWidth)) workspace.style.setProperty('--outline-width',Math.max(160,Math.min(380,outlineWidth))+'px')
   const previousShare=Number.isFinite(editorShare)?100-editorShare-(closed?6:(outlineWidth||254)+12)/workspace.clientWidth*100:undefined
   const width=previewShare??previousShare
@@ -3465,22 +3465,21 @@ $('resetWorkspace').onclick=()=>{
   workspace.style.removeProperty('--outline-width')
   workspace.style.removeProperty('--preview-width')
   setPreviewVisibility(false,false)
-  library.preferences={theme:library.preferences?.theme}
+  rememberWorkspace({previewVisible:undefined,previewFit:undefined,showOutline:undefined,cleanPreview:undefined,
+    outlineWidth:undefined,previewShare:undefined,editorShare:undefined})
   applyPreferences()
-  saveLibraryChange()
   notify('Workspace reset.')
 }
 $('preferencesButton').onclick=()=>openDialog('Application preferences',fields([
-  field('previewFit','Default preview zoom',library.preferences?.previewFit||'width',[
+  field('previewFit','Default preview zoom',preferences.previewFit||'width',[
     ['Fit width','width'],['Fit page','page'],['Actual size','actual'],
   ]),
-  {key:'showOutline',label:'Show assessment outline on desktop',type:'checkbox',value:library.preferences?.showOutline!==false},
+  {key:'showOutline',label:'Show assessment outline on desktop',type:'checkbox',value:preferences.showOutline!==false},
 ]),form=>{
-  library.preferences={...library.preferences,previewFit:form.get('previewFit'),showOutline:form.has('showOutline')}
+  rememberWorkspace({previewFit:form.get('previewFit'),showOutline:form.has('showOutline')})
   applyPreferences()
   previewSizing='default'
   if (previewRequested) fitAutomaticPreview()
-  saveLibraryChange()
 },'Save preferences')
 const cleanPreview=$('cleanPreview')
 function setCleanPreview(clean) {
@@ -3488,7 +3487,7 @@ function setCleanPreview(clean) {
   cleanPreview.setAttribute('aria-pressed',String(clean))
   $('previewContext').hidden=clean
 }
-setCleanPreview(library.preferences?.cleanPreview===true)
+setCleanPreview(preferences.cleanPreview===true)
 cleanPreview.onclick=()=>{
   const clean=cleanPreview.getAttribute('aria-pressed')!=='true'
   setCleanPreview(clean)

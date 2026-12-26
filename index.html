@@ -9,8 +9,8 @@
   <title>QEDraft · Mathematics document editor</title>
   <script>
     (() => {
-      let theme
-      try { theme = JSON.parse(localStorage.getItem('qedraft.library.v1'))?.preferences?.theme } catch {}
+      const read = key => { try { return JSON.parse(localStorage.getItem(key)) } catch {} }
+      const theme = (read('qedraft.preferences.v1') || read('qedraft.library.v1')?.preferences)?.theme
       if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme
     })()
   </script>

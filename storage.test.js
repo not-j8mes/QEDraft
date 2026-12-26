@@ -1,0 +1,38 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as store from './storage.js'
+import {freshQuestion,freshSection} from './authoring.js'
+
+const text=value=>({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:value}]}]})
+function fakeStorage(initial={}) {
+  const values=new Map(Object.entries(initial))
+  return {limit:Infinity,getItem:key=>values.get(key)??null,setItem(key,value){
+    if (value.length>this.limit) throw new Error('Full')
+    values.set(key,String(value))
+  },read:key=>JSON.parse(values.get(key)),remove:key=>values.delete(key),set:(key,value)=>values.set(key,value)}
+}
+let clock=1000
+function testNamed(title,prompt=title) {
+  const item=store.createDocument(title,text(prompt))
+  const section=freshSection()
+  section.questions.push(freshQuestion(text(prompt)))
+  item.assessment={sections:[section],preface:[],font:'Arial',size:12,numbering:'%1.'}
+  item.updated=clock++
+  return item
+}
+const edit=(item,prompt)=>{item.assessment.sections[0].questions[0].content=text(prompt);item.updated=clock++}
+const prompt=item=>item.assessment.sections[0].questions[0].content.content[0].content[0].text
+const saved=storage=>storage.read(store.storageKey)
+
+test('preferences move to their own key and fall back to the old place',()=>{
+  const storage=fakeStorage()
+  assert.deepEqual(store.loadPreferences({preferences:{theme:'dark'}},storage),{theme:'dark'})
+  const mine=store.loadPreferences({preferences:{theme:'dark'}},storage)
+  const other=store.loadPreferences({preferences:{theme:'dark'}},storage)
+  store.savePreferences(mine,{showOutline:false},storage)
+  store.savePreferences(other,{theme:'light'},storage)
+  assert.deepEqual(storage.read(store.preferencesKey),{theme:'light',showOutline:false})
+  assert.equal(storage.getItem(store.storageKey),null)
+  store.savePreferences(mine,{showOutline:undefined},storage)
+  assert.deepEqual(store.loadPreferences({},storage),{theme:'light'})
+})
