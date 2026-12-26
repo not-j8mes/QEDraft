@@ -30,8 +30,14 @@ export function createHistory(read, restore) {
     selection(document,selection) {
       const history=state(document)
       if (read(document).content!==history.current.content) return
-      history.current={...history.current,selection}
+      const cursor=history.current.selection===selection ? history.current.cursor : null
+      history.current={...history.current,selection,cursor}
       history.group=null
+    },
+    // Remember where the cursor sits before the next edit, so undo can return there.
+    cursor(document,selection,cursor) {
+      const history=state(document)
+      if (history.current.selection===selection) history.current={...history.current,cursor}
     },
     can(document,direction) {return Boolean(state(document)[direction].length)},
     step(document,direction) {

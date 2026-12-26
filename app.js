@@ -53,6 +53,7 @@ const selectionByTest=new WeakMap()
 const history=createHistory(item=>({
   content:JSON.stringify({title:item.title,page:item.page,assessment:item.assessment}),
   selection:selectedId,
+  cursor:[...questionEditors].find(([question])=>question?.id===selectedId)?.[1].editor.state.selection.toJSON()??null,
 }),snapshot=>{
   Object.assign(active,JSON.parse(snapshot.content))
   selectedId=snapshot.selection
@@ -64,6 +65,8 @@ const history=createHistory(item=>({
   applyAssessmentStyle()
   paginator.settings()
   updateAssessment(null,false)
+  if (snapshot.cursor && selectedId===snapshot.selection) selectionByQuestion.set(selectedId,snapshot.cursor)
+  else selectionByQuestion.delete(selectedId)
   selectQuestion(selectedId,true)
 })
 
@@ -754,7 +757,11 @@ function createQuestionEditor(question,surface) {
     onFocus:()=>{
       if (question && selectedId!==question.id) selectQuestion(question.id)
     },
-    onSelectionUpdate:({editor:changed,transaction})=>{if (changed===editor) refreshToolbar()},
+    onSelectionUpdate:({editor:changed,transaction})=>{
+      if (changed!==editor) return
+      if (question && !transaction.docChanged) history.cursor(active,question.id,changed.state.selection.toJSON())
+      refreshToolbar()
+    },
   })
 }
 function applyAssessmentStyle() {
