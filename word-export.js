@@ -132,6 +132,22 @@ function layoutTable(cells,width) {
     rows:[new TableRow({children:cells.map((children,index)=>tableCell(children,{width:{size:widths[index],type:WidthType.DXA},verticalAlign:VerticalAlign.TOP}))})],
   })
 }
+export async function wordEquationFallbacks(doc) {
+  const equations=[]
+  doc.descendants((node,pos)=>{
+    if (!['equationInline','equationBlock'].includes(node.type.name)) return
+    const inside=doc.resolve(pos)
+    let id
+    for (let depth=inside.depth;depth>0;depth--) {
+      const parent=inside.node(depth)
+      if (parent.type.name==='question') {id=parent.attrs.qeId;break}
+    }
+    equations.push({id,latex:node.attrs.latex})
+  })
+  if (!equations.length) return new Set()
+  const {convertLatexToMathMl}=await loadMath()
+  return new Set(equations.filter(({latex})=>equation(latex,convertLatexToMathMl) instanceof TextRun).map(({id})=>id))
+}
 export async function exportWordFile({doc,title,page,font='Arial',size=12,margins,fields={}}) {
   let hasEquations=false
   doc.descendants(node=>{if (node.type.name==='equationInline'||node.type.name==='equationBlock') hasEquations=true})

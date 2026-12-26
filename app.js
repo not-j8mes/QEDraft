@@ -4,7 +4,7 @@ import {createDialogs} from './dialogs.js'
 import {renderOutline,questionText as outlineQuestionText,presentQuestion as renderOutlineLabel} from './outline.js'
 import {cleanSubquestionCell,cleanSubquestionLayout,effectiveLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
 import {Fragment,Slice} from '@tiptap/pm/model'
-import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,migrateAssessment,markIssue,questionMarks,totals} from './authoring.js'
+import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,migrateAssessment,markSignature,markIssue,questionMarks,totals} from './authoring.js'
 import {cleanRunning,createRunningEditor,runningKeys,runningPositions,runningSettings,runningRegion,withNumbers,toggleNumbers,customRunningCells} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
@@ -32,13 +32,41 @@ import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {categories,cleanPrintStyle,pageSizes} from './model.js'
 import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
-import {cleanPage,createDocument,loadLibrary,nativeFile,readNative,safeImage,saveLibrary} from './storage.js'
+import {cleanPage,createDocument,loadLibrary,libraryRecovery,storageKey,nativeFile,readNative,safeImage,saveLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
+import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
+import {createHistory} from './history.js'
 import {sample} from './sample.js'
 
 const library=loadLibrary()
-let active=library.documents.find(item=>item.id===library.active) || library.documents[0]
-let welcomeDismissed=false
+const transientDrafts=new WeakSet()
+function newDraft() {
+  const title='Untitled test · '+new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'}).format(new Date())
+  const draft=createDocument(title)
+  transientDrafts.add(draft)
+  return draft
+}
+let active=library.documents.find(item=>item.id===library.active) || library.documents.find(item=>!item.template) || newDraft()
+let activeDirty=false, libraryDirty=false
+const selectionByQuestion=new Map()
+const selectionByTest=new WeakMap()
+const history=createHistory(item=>({
+  content:JSON.stringify({title:item.title,page:item.page,assessment:item.assessment}),
+  selection:selectedId,
+}),snapshot=>{
+  Object.assign(active,JSON.parse(snapshot.content))
+  selectedId=snapshot.selection
+  const entry=currentEntry()||entries(active.assessment)[0]
+  selectedId=entry?.question.id
+  selectedSection=entry?.section.id||active.assessment.sections[0]?.id
+  $('docName').value=active.title
+  $('propertyFields').dataset.question=''
+  applyAssessmentStyle()
+  paginator.settings()
+  updateAssessment(null,false)
+  selectQuestion(selectedId,true)
+})
+
 const numberingPresets=['','%1.','%a)','(%i)']
 let editor, paginator, zoom=100, saveTimer, fileMode
 let lastMatch=0
@@ -51,7 +79,7 @@ function questionRoot(entry,positions) {
   while (entry?.parent) entry=positions.find(item=>item.question===entry.parent)
   return entry
 }
-let setupEditor=null,disposeSetup=()=>{}
+let setupEditor=null,disposeSetup=()=>{},setupSnapshot=null,setupSession=0
 const collapsedQuestions=new Set()
 const collapsedSections=new Set()
 let advancedPropertiesOpen=false
@@ -82,28 +110,71 @@ function notify(message,undo) {
   }
   noticeTimer=setTimeout(clearNotice,undo?8000:5000)
 }
-function saveStatus(message) {
-  const state=$('saveState')
-  state.dataset.state=message.includes('unavailable')?'error':message.includes('Saving')?'saving':'saved'
-  state.replaceChildren(element('i'),document.createTextNode(' '+message))
-  state.title=message
+function saveStatus(message,state='saved') {
+  const status=$('saveState')
+  status.dataset.state=state
+  status.replaceChildren(element('i'),document.createTextNode(' '+message))
+  status.title=message
 }
 function persist() {
   clearTimeout(saveTimer)
+  if (!activeDirty && !libraryDirty) return !libraryRecovery(library).error
   try {
     saveLibrary(library)
-    saveStatus('Saved locally')
-  } catch {
-    saveStatus('Save unavailable')
-    notify('Storage full or unavailable · export a copy')
+    activeDirty=libraryDirty=false
+    saveStatus('Saved in this browser')
+    $('saveProblem').hidden=true
+    return true
+  } catch (error) {
+    saveStatus('Changes unsaved','error')
+    $('saveProblem').hidden=false
+    $('retrySave').hidden=false
+    $('saveSeparateCopy').hidden=!error.message.includes('another tab')
+    $('saveProblemMessage').textContent=libraryRecovery(library).error
+      ? 'Saved tests could not be read. Automatic saving is paused.'
+      : error.message.includes('another tab')
+        ? 'Another tab changed the saved tests. Download this test as a separate backup.'
+        : 'Your latest changes haven’t been saved. Keep this tab open.'
+    return false
   }
 }
-function saveSoon() {
+function saveSoon(group=null,record=true) {
+  if (record) history.record(active,setupEditor?'setup:'+setupSession:group)
+  if (transientDrafts.has(active)) {
+    transientDrafts.delete(active)
+    library.documents.push(active)
+    library.active=active.id
+  }
   active.updated=Date.now()
-  saveStatus('Saving…')
+  activeDirty=true
+  saveStatus('Saving…','saving')
   clearTimeout(saveTimer)
   saveTimer=setTimeout(persist,220)
 }
+function saveLibraryChange() {
+  libraryDirty=true
+  return persist()
+}
+function canSwitchTest() {
+  if (activeDirty && !persist()) {
+    $('saveProblem').scrollIntoView({block:'nearest'})
+    return false
+  }
+  return true
+}
+window.addEventListener('beforeprint',()=>mathEditor.finish())
+window.addEventListener('beforeunload',event=>{
+  if (!activeDirty && !libraryDirty && !mathEditor.project()) return
+  event.preventDefault()
+  event.returnValue=''
+})
+window.addEventListener('storage',event=>{
+  if (event.key!==storageKey && event.key!==null || event.newValue===libraryRecovery(library).raw) return
+  saveStatus('Saved tests changed in another tab','error')
+  $('saveProblem').hidden=false
+  $('saveSeparateCopy').hidden=false
+  $('saveProblemMessage').textContent='Another tab changed the saved tests. Download this test as a separate backup before reloading.'
+})
 const SmartImage=Image.extend({
   addAttributes() {
     return {
@@ -119,15 +190,18 @@ const Keybindings=Extension.create({
   priority:1000,
   addKeyboardShortcuts() {
     return {
+      'Mod-z':()=>{changeHistory('undo');return true},
+      'Mod-Shift-z':()=>{changeHistory('redo');return true},
+      'Mod-y':()=>{changeHistory('redo');return true},
       Tab:()=>{
         if (this.editor.isActive('table')) return this.editor.commands.goToNextCell() || this.editor.chain().addRowAfter().goToNextCell().run()
         if (this.editor.isActive('listItem') && this.editor.commands.sinkListItem('listItem')) return true
-        return this.editor.commands.insertContent({type:'tabCharacter'})
+        return false
       },
       'Shift-Tab':()=>{
         if (this.editor.isActive('table')) return this.editor.commands.goToPreviousCell()
         if (this.editor.isActive('listItem')) return this.editor.commands.liftListItem('listItem')
-        return indent(-1)
+        return false
       },
       'Mod-Enter':()=>actions.pagebreak(),
       'Mod-Alt-e':()=>actions.equation(),
@@ -178,11 +252,11 @@ function refreshStats() {
   const current=positions.find(item=>item.question.id===selectedId)
   const root=questionRoot(current,positions)
   renderQuestionEditors(positions,root)
-  $('selectedQuestion').textContent=root ? 'Question '+root.label.replace(/[.)]$/,'') : 'Select a question'
+  $('selectedQuestion').textContent=root ? 'Question '+root.label.replace(/[.)]$/,'')+(current.parent?', part '+current.label.replace(/[.)]$/,''):'') : 'Select a question'
   const index=questions.indexOf(root)
   $('questionTrail').textContent=root ? root.section.title||'Main section' : ''
   $('questionTrail').title=$('questionTrail').textContent
-  $('questionFooter').hidden=!current
+  $('questionFooter').hidden=false
   $('questionFooterScope').textContent=current ? (current.parent?'Part '+current.label:'Question '+root.label.replace(/[.)]$/,'')) : ''
   $('questionPosition').textContent=index>=0?`${index+1} of ${count}`:''
   $('previousQuestion').disabled=index<=0
@@ -196,14 +270,13 @@ function refreshStats() {
   $('editorCommands').hidden=!current
   document.querySelector('.question-panel .toolbar').hidden=!current
   $('subquestionQuick').hidden=!current||current.level>2
-  $('subSubquestionQuick').hidden=current?.level!==2&&current?.level!==3
-  const showWelcome=!welcomeDismissed && (!current || (editor.isEmpty && positions.length===1))
+  $('subSubquestionQuick').hidden=current?.level!==2
+  const showWelcome=(!current || (editor.isEmpty && positions.length===1))
   $('editorEmpty').hidden=!showWelcome
   $('editorEmpty').querySelector('h2').textContent=current?'Write your first question':'Add a question to start'
-  $('editorEmpty').querySelector('p').textContent=current
-    ? 'Start with a prompt, or set up the title and student fields first.'
-    : 'Add a question, or open the sample to see how a finished assessment fits together.'
-  $('startWriting').textContent=current?'Start writing':'Add a question'
+  $('docName').title=active.title
+  $('startTitle').textContent=active.assessment.titleFields?.assessmentTitle?'Edit title':'Add a title'
+  $('startTitle').setAttribute('aria-label',$('startTitle').textContent)
   $('outlineSearch').hidden=positions.length<3 && !outlineFilter
   renderOutline({
     positions,summary,sections:active.assessment.sections,schema:editor.schema,selectedId,outlineFilter,
@@ -219,7 +292,7 @@ function refreshStats() {
   })
   renderQuestionProperties(current)
   $('bankEmpty').hidden=Boolean(library.questionBank?.length)
-  updateCheckStatus(positions)
+  updateCheckStatus()
   if (previewRequested) renderReviewSummary()
 }
 const questionText=question=>outlineQuestionText(question,editor.schema)
@@ -254,7 +327,10 @@ function renderQuestionEditors(positions,root) {
       surface.spellcheck=true
       heading.append(number,marks)
       row.append(heading,surface)
-      view={row,heading,number,marks,surface,editor:createQuestionEditor(question,surface)}
+      const space=element('button','part-answer-space')
+      space.type='button'
+      heading.append(space)
+      view={row,heading,number,marks,surface,space,editor:createQuestionEditor(question,surface)}
       questionEditors.set(question,view)
     }
     const {row,heading,number,marks,surface}=view
@@ -265,11 +341,16 @@ function renderQuestionEditors(positions,root) {
     row.style.setProperty('--part-indent',level-1)
     heading.hidden=!part
     if (part) {
-      number.textContent=label
+      number.textContent='Part '+label
+      view.space.textContent='Answer space · '+answerSpaces.find(([,key])=>key===question.work)?.[0]
+      view.space.onclick=()=>{
+        selectQuestion(question.id)
+        focusQuestionProperty('work')
+      }
       const editing=marks.querySelector('input')
       if (!editing || document.activeElement!==editing) {
         marks.classList.remove('editing')
-        marks.replaceChildren(document.createTextNode(partMarkText(questionMarks(question).total)))
+        marks.replaceChildren(document.createTextNode(markLabel(question)))
         marks.role='button'
         marks.tabIndex=0
         marks.setAttribute('aria-label',`Edit marks for part ${label}`)
@@ -286,11 +367,18 @@ function renderQuestionEditors(positions,root) {
         editPartMarks(question,label)
       }
     }
+    const prompt=question?.children.length?'Shared directions (optional)':index===0&&positions.length===1?'Type your first question here.':'Type the prompt here.'
+    view.editor.view.dom.dataset.placeholder=view.editor.isEmpty?prompt:''
+    view.editor.view.dom.setAttribute('aria-placeholder',prompt)
     view.editor.view.dom.setAttribute('aria-label',part?'Part '+label+' rich-text editor':'Question rich-text editor')
     surface.id=selected?'editor':''
     if (selected) editor=view.editor
     if (host.children[index]!==row) host.insertBefore(row,host.children[index]??null)
   })
+}
+function markLabel(question) {
+  const marks=questionMarks(question)
+  return marks.assigned?partMarkText(marks.total):question.unmarked?'No marks':question.children.length?'Total from parts':'Marks needed'
 }
 function editPartMarks(question,label) {
   if (selectedId!==question.id) selectQuestion(question.id)
@@ -308,6 +396,8 @@ function editPartMarks(question,label) {
   input.setAttribute('aria-label',`Marks for part ${label}`)
   input.value=question.marks==null ? String(formatMarks(total)) : String(formatMarks(question.marks))
   const original=question.marks
+  const originalUnmarked=question.unmarked
+  const originalAccepted=question.acceptedMarks
   const allocations=(question.allocations||[]).map(item=>({...item}))
   let reverted=false
   marks.classList.add('editing')
@@ -328,6 +418,8 @@ function editPartMarks(question,label) {
     event.preventDefault()
     reverted=true
     question.marks=original
+    question.unmarked=originalUnmarked
+    question.acceptedMarks=originalAccepted
     question.allocations=allocations
     updateAssessment()
     input.blur()
@@ -335,61 +427,79 @@ function editPartMarks(question,label) {
   input.onblur=()=>{
     marks.classList.remove('editing')
     if (!marks.isConnected || !marks.querySelector('input')) return
-    marks.replaceChildren(document.createTextNode(partMarkText(questionMarks(question).total)))
+    marks.replaceChildren(document.createTextNode(markLabel(question)))
     marks.role='button'
     marks.tabIndex=0
     marks.setAttribute('aria-label',`Edit marks for part ${label}`)
   }
 }
-function questionIsEmpty(question) {
-  return !question.children.length && !question.content.content.some(node=>
-    node.type!=='paragraph'||node.content?.some(part=>part.type!=='text'||part.text.trim()))
-}
-function updateCheckStatus(items) {
+function updateCheckStatus() {
   const button=$('checkStatus')
-  const empty=items.filter(({question})=>question.id!==selectedId && questionIsEmpty(question))
-  const marks=items.filter(({question})=>question.id!==selectedId && !questionIsEmpty(question) && markIssue(question))
-  if (!$('editorEmpty').hidden || (!empty.length && !marks.length)) {
-    button.hidden=true
-    return
-  }
-  const parts=[]
-  if (empty.length) parts.push(`${empty.length} empty question${empty.length===1?'':'s'}`)
-  if (marks.length) parts.push(`${marks.length} mark ${marks.length===1?'issue':'issues'}`)
-  button.hidden=false
-  button.textContent=parts.join(' · ')
-  button.onclick=()=>selectQuestion((empty[0]||marks[0]).question.id,true)
+  const issues=testIssues(active.assessment).filter(({question})=>question.id!==selectedId)
+  button.hidden=!issues.length || !$('editorEmpty').hidden
+  button.textContent=issues.length+' '+(issues.length===1?'item':'items')+' to check'
+  button.onclick=()=>issues.length&&selectQuestion(issues[0].question.id,true)
 }
 function renderReviewSummary() {
   const host=$('reviewSummary')
   const assessment=active.assessment
   if (!host||!assessment) return
-  const items=entries(assessment)
-  const totalsText=$('marksStatus').textContent
   const pageCount=$('pageCount').textContent.replace('of ','')
-  const empty=items.filter(({question})=>questionIsEmpty(question))
-  const markChecks=items.filter(({question})=>markIssue(question))
-  const oversized=$('printEditor').querySelectorAll('.subquestion-row.pagination-wide').length
-  host.replaceChildren(element('div','review-overview',`${pageCount} page${pageCount==='1'?'':'s'} · ${totalsText}`))
   const validation=element('div','review-checks')
-  validation.append(element('h3','','Layout checks'))
-  if (!empty.length&&!oversized) validation.append(element('p','','No empty questions or split grid rows detected.'))
-  if (empty.length) {
-    const button=element('button','secondary',`${empty.length} empty question${empty.length===1?'':'s'} · Review first`)
-    button.onclick=()=>selectQuestion(empty[0].question.id,true)
-    validation.append(button)
+  host.replaceChildren(element('div','review-overview',`${pageCount} page${pageCount==='1'?'':'s'} · ${$('marksStatus').textContent}`),validation)
+  const issues=testIssues(assessment)
+  const broken=new Set()
+  for (const image of $('printEditor').querySelectorAll('img[src]:not(.ProseMirror-separator)')) {
+    if (image.complete && !image.naturalWidth) broken.add(image.closest('[data-question-id]')?.dataset.questionId)
   }
-  if (oversized) validation.append(element('p','',`${oversized} grid row${oversized===1?' continues':'s continue'} across pages.`))
-  if (markChecks.length) {
-    validation.append(element('h3','','Mark allocation checks'))
-    for (const {question,label,parent} of markChecks) {
-      const reference=parent?items.find(item=>item.question===parent).label+' '+label:label
-      const button=element('button','secondary',`${reference} ${markIssue(question)}`)
-      button.onclick=()=>selectQuestion(question.id,true)
-      validation.append(button)
+  const positions=entries(assessment)
+  for (const id of broken) {
+    const entry=positions.find(item=>item.question.id===id)
+    if (entry) issues.push({question:entry.question,reference:'Question '+entry.label,kind:'image',message:'A picture could not be loaded.'})
+  }
+  issues.sort((a,b)=>positions.findIndex(item=>item.question===a.question)-positions.findIndex(item=>item.question===b.question))
+  if (issues.length) validation.append(element('h3','','Items to check'))
+  for (const {question,reference,kind,message} of issues) {
+    const row=element('div','review-row')
+    const fix=element('button','secondary','Fix')
+    fix.setAttribute('aria-label','Fix '+reference+' '+kind)
+    fix.onclick=()=>{
+      selectQuestion(question.id,true)
+      if (kind==='marks') focusQuestionProperty('marks')
     }
+    row.append(element('span','',reference+' · '+message),fix)
+    validation.append(row)
   }
-  host.append(validation)
+  if (reviewAssetIssue) validation.append(element('p','',reviewAssetIssue))
+  const splitRows=$('printEditor').querySelectorAll('.subquestion-row.pagination-wide').length
+  if (splitRows) {
+    validation.append(element('h3','','Layout suggestions'),
+      element('p','',`${splitRows} row${splitRows===1?' continues':'s continue'} across pages.`))
+  }
+  const pagePositions=new Map()
+  if (reviewing) [...$('sheets').children].forEach((sheet,index)=>{
+    const ids=new Set([...sheet.querySelectorAll('[data-question-id]')].map(node=>node.dataset.questionId))
+    for (const id of ids) {
+      if (!pagePositions.has(id)) pagePositions.set(id,[])
+      pagePositions.get(id).push(index+1)
+    }
+  })
+  const continues=positions.filter(({question,parent})=>!parent && pagePositions.get(question.id)?.length>1)
+  if (continues.length && !splitRows) validation.append(element('h3','','Layout suggestions'))
+  for (const {label,question} of continues) {
+    const page=pagePositions.get(question.id)[1]
+    const row=element('div','review-row')
+    const see=element('button','secondary','See page '+page)
+    see.onclick=()=>navigatePreviewPage(page)
+    row.append(element('span','',`Question ${label.replace(/[.)]$/,'')} continues on page ${page}.`),see)
+    validation.append(row)
+  }
+  const overflowing=reviewing?[...$('sheets').children].flatMap((sheet,index)=>{
+    const content=sheet.querySelector('.print-content')
+    return content && content.scrollWidth>content.clientWidth+2?[index+1]:[]
+  }):[]
+  if (overflowing.length) validation.append(element('p','','Check content width on page '+overflowing.join(', ')+'.'))
+  if (!issues.length&&!splitRows&&!continues.length&&!overflowing.length&&!reviewAssetIssue) validation.append(element('p','','No issues found.'))
 }
 function moveQuestion(id,destination,beforeId) {
   const source=entries(active.assessment).find(item=>item.question.id===id)
@@ -474,7 +584,7 @@ function refreshToolbar() {
 }
 function editorExtensions(editable) {
   return [
-    StarterKit.configure({link:false}),TextStyleKit,Highlight.configure({multicolor:true}),
+    StarterKit.configure({link:false,...(editable?{undoRedo:false}:{})}),TextStyleKit,Highlight.configure({multicolor:true}),
     TextAlign.configure({types:['heading','paragraph']}),Superscript,Subscript,
     TableKit.configure({table:{resizable:editable}}),SmartImage,ParagraphFormatting,Question,AssessmentGroup,Columns,SubquestionCell,SubquestionRow,
     AssessmentMark,TotalMarks,AssessmentDisplay,EquationBlock,EquationInline,PageBreak,WorkingSpace,Diagram,TabCharacter,
@@ -492,19 +602,34 @@ function paintSelection() {
     node.classList.toggle('preview-selected',node.dataset.questionId===selectedId)
   })
 }
-function updateAssessment() {
+function updateAssessment(group=null,record=true) {
   active.doc=composeAssessment(active.assessment)
   renderPreview()
   refreshStats()
-  saveSoon()
+  saveSoon(group,record)
 }
 function selectQuestion(id,focus=false) {
   const entry=entries(active.assessment).find(item=>item.question.id===id)
   if (!entry) return
   if (selectedId!==id && !mathEditor.finish()) return
+  if (selectedId!==id) {
+    if (selectedId && editor) selectionByQuestion.set(selectedId,editor.state.selection.toJSON())
+    if (outlineFilter && !`${entry.label} ${questionText(entry.question)} ${entry.section.title}`.toLowerCase().includes(outlineFilter.toLowerCase())) {
+      outlineFilter=''
+      $('questionFilter').value=''
+    }
+  }
   selectedId=id
   selectedSection=entry.section.id
+  history.selection(active,id)
   if (focus) {
+    collapsedSections.delete(entry.section.id)
+    let parent=entry.parent
+    while (parent) {
+      collapsedQuestions.delete(parent.id)
+      parent=entries(active.assessment).find(item=>item.question===parent)?.parent
+    }
+    leaveReview()
     closeSetupEditor()
     setWorkspaceMode('build')
     showWorkspacePanel('editor')
@@ -515,6 +640,10 @@ function selectQuestion(id,focus=false) {
   refreshStats()
   refreshToolbar()
   if (focus) {
+    const selection=selectionByQuestion.get(id)
+    if (selection) {
+      try {editor.view.dispatch(editor.state.tr.setSelection(Selection.fromJSON(editor.state.doc,selection)))} catch {}
+    }
     editor.view.focus()
     editor.view.dom.scrollIntoView({block:'nearest'})
   }
@@ -537,10 +666,67 @@ function createQuestionEditor(question,surface) {
         const max=Slice.maxOpen(content)
         return new Slice(content,Math.min(slice.openStart,max.openStart),Math.min(slice.openEnd,max.openEnd))
       },
+      handlePaste(view,event,slice) {
+        const html=event.clipboardData?.getData('text/html')||''
+        if (/<(?:object|embed|iframe|svg|canvas|math|video|audio|v:shape)\b/i.test(html)) {
+          openDialog('Check pasted content',element('p','','The clipboard contains an object QEDraft cannot paste. You can paste the readable content, or cancel and keep the original on the clipboard.'),()=>{
+            if (!view.isDestroyed) view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView())
+          },'Paste readable content')
+          return true
+        }
+        const paragraphs=[]
+        slice.content.forEach(node=>paragraphs.push(node))
+        const prefix=/^\s*\d+[.)]\s+/
+        if (!question || paragraphs.length<2 || !paragraphs.every(node=>
+          node.type.name==='paragraph' && prefix.test(node.textContent))) return false
+        const prompts=paragraphs.map(node=>node.cut(node.textContent.match(prefix)[0].length))
+        if (prompts.some(node=>!node.textContent.trim())) return false
+        if (selectedId!==question.id) selectQuestion(question.id)
+        const target=active
+        const selection=view.state.selection
+        const body=element('div','dialog-fields')
+        const list=element('ol')
+        list.append(...prompts.map(node=>element('li','',node.textContent)))
+        const keep=element('button','secondary','Keep together')
+        keep.type='button'
+        keep.onclick=()=>{
+          closeDialog()
+          if (active===target && !view.isDestroyed)
+            view.dispatch(view.state.tr.setSelection(selection).replaceSelection(slice).scrollIntoView())
+        }
+        body.append(element('p','','The pasted text has numbered items.'),list,keep)
+        openDialog('Split into questions?',body,()=>{
+          if (target!==active) return
+          const root=questionRoot(currentEntry(),entries(active.assessment))
+          if (!root) return
+          const inserted=prompts.map(node=>freshQuestion({type:'doc',content:[node.toJSON()]}))
+          const replace=question===root.question&&questionIsEmpty(question)&&question.marks==null&&question.work==='None'
+          const index=root.items.indexOf(root.question)
+          root.items.splice(index+(replace?0:1),replace?1:0,...inserted)
+          selectQuestion(inserted[0].id,true)
+          updateAssessment()
+        },'Split into questions')
+        return true
+      },
       handleDOMEvents:{
         click(view,event) {
           const equation=event.target.closest('.equation-inline,.equation-block')
-          if (!equation || !view.dom.contains(equation) || !question) return false
+          if (!question) return false
+          if (!equation || !view.dom.contains(equation)) {
+            const object=event.target.closest('img[src],.diagram,.working-space')
+            if (!object || !view.dom.contains(object)) return false
+            requestAnimationFrame(()=>{
+              if (!object.isConnected) return
+              if (selectedId!==question.id) selectQuestion(question.id)
+              if (editor.view!==view) return
+              view.state.doc.descendants((node,pos)=>{
+                if (!editableAtoms[node.type.name] || view.nodeDOM(pos)!==object) return
+                view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc,pos)))
+                return false
+              })
+            })
+            return false
+          }
           const point={x:event.clientX,y:event.clientY}
           requestAnimationFrame(()=>{
             if (!equation.isConnected) return
@@ -558,16 +744,17 @@ function createQuestionEditor(question,surface) {
         return true
       },
     },
-    onUpdate:({editor:changed})=>{
+    onUpdate:({editor:changed,transaction})=>{
       if (!question) return
       question.content=changed.getJSON()
-      updateAssessment()
+      updateAssessment(transaction.getMeta('qedraftEquation')||transaction.getMeta('pointer')||transaction.getMeta('paste')||
+        transaction.steps.some(step=>step.toJSON().stepType!=='replace')?null:'typing:'+question.id)
       refreshToolbar()
     },
     onFocus:()=>{
       if (question && selectedId!==question.id) selectQuestion(question.id)
     },
-    onSelectionUpdate:({editor:changed})=>{if (changed===editor) refreshToolbar()},
+    onSelectionUpdate:({editor:changed,transaction})=>{if (changed===editor) refreshToolbar()},
   })
 }
 function applyAssessmentStyle() {
@@ -580,20 +767,21 @@ function applyAssessmentStyle() {
     style.setProperty('--'+name,key==='mathScale'?value/100+'em':value+(key.endsWith('Gap')?'pt':'em'))
   }
 }
-function switchDocument(next) {
-  if (!mathEditor.finish()) return
+function switchDocument(next,saveSelection=true) {
+  if (!mathEditor.finish() || !canSwitchTest()) return false
+  leaveReview()
+  dismissExpandedPreview()
   if (preview) {
-    persist()
+    selectionByTest.set(active,selectedId)
+    if (selectedId && editor) selectionByQuestion.set(selectedId,editor.state.selection.toJSON())
     paginator.destroy()
     preview.destroy()
   }
   closeSetupEditor()
-  welcomeDismissed=false
   collapsedQuestions.clear()
   collapsedSections.clear()
   clearNotice()
   active=next
-  dismissExpandedPreview()
   drawerPosition=null
   expandedView=null
   previewSizing='default'
@@ -601,10 +789,19 @@ function switchDocument(next) {
   $('questionFilter').value=''
   if (!active.assessment) active.assessment=migrateAssessment(active.doc)
   else normalizeAssessmentMarks(active.assessment)
-  library.active=active.id
+  library.active=transientDrafts.has(active)?null:active.id
   $('propertyFields').dataset.question=''
   $('docName').value=active.title
-  selectedId=entries(active.assessment)[0]?.question.id
+  if (transientDrafts.has(active) && !active.assessment.titleDesign) {
+    const items=titleSpecs.map(([key,,value])=>({
+      key,value:key==='assessmentTitle'?'':value,enabled:key==='student'||key==='marks',
+      alignment:'auto',linked:key==='marks',bold:key==='assessmentTitle',size:'',
+    }))
+    active.assessment.titleDesign={layout:'Classic',studentDateSameRow:true,items}
+    active.assessment.preface=items.map(item=>titleNode(item,'Classic')).filter(Boolean)
+  }
+  selectedId=selectionByTest.get(active)||entries(active.assessment)[0]?.question.id
+  history.open(active)
   selectedSection=active.assessment.sections[0]?.id
   applyAssessmentStyle()
   active.doc=composeAssessment(active.assessment)
@@ -617,18 +814,36 @@ function switchDocument(next) {
   paintSelection()
   refreshStats()
   refreshToolbar()
-  persist()
+  if (saveSelection && library.documents.includes(active) && !libraryRecovery(library).error && libraryRecovery(library).raw!==null && library.active!==JSON.parse(libraryRecovery(library).raw).active) saveLibraryChange()
   document.querySelector('.workspace').scrollTop=0
   setWorkspaceMode('build')
+  if (libraryRecovery(library).error) {
+    $('saveProblem').hidden=false
+    $('saveProblemMessage').textContent='Saved tests could not be read. Automatic saving is paused.'
+    saveStatus('Saved tests unavailable','error')
+  } else if (transientDrafts.has(active)) saveStatus('New test','pending')
+  else if (!libraryDirty && library.documents.includes(active)) saveStatus('Saved in this browser')
+  return true
 }
 function copyDocument(source,title,template=false) {
-  const next=createDocument(title,source.doc,source.page,template)
-  if (source.assessment) next.assessment=structuredClone(source.assessment)
+  const next=createDocument(title,source.doc,structuredClone(source.page),template)
+  if (source.assessment) {
+    next.assessment=structuredClone(source.assessment)
+    for (const section of next.assessment.sections) {
+      section.id=crypto.randomUUID()
+      section.questions=section.questions.map(cloneQuestion)
+    }
+  }
   return next
 }
 function addDocument(document) {
-  library.documents.push(document)
-  switchDocument(document)
+  if (!switchDocument(document)) return false
+  if (!transientDrafts.has(document)) {
+    library.documents.push(document)
+    activeDirty=true
+    persist()
+  }
+  return true
 }
 function pageChanged(attrs) {
   active.page=cleanPage({...active.page,...attrs})
@@ -750,8 +965,21 @@ numberingMenu.addEventListener('keydown',event=>{
     items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
   }
 })
-async function print() {
-  if (!mathEditor.finish()) return
+let reviewing=false, preparingReview=false, reviewAssetIssue=''
+let previewBeforeReview=false, cleanBeforeReview=false
+function leaveReview() {
+  if (!reviewing) return
+  reviewing=false
+  $('reviewActions').hidden=true
+  $('previewHeading').textContent='Printed page'
+  reviewAssetIssue=''
+  $('pdfPreview').querySelector('.preview-review').open=false
+  setCleanPreview(cleanBeforeReview)
+  setPreviewVisibility(previewBeforeReview,false)
+  dismissExpandedPreview()
+}
+async function prepareReview() {
+  const target=active
   const pending=[]
   preview.state.doc.descendants(node=>{
     if (!mathRuntime && ['equationInline','equationBlock'].includes(node.type.name)) pending.push(loadMath())
@@ -760,15 +988,64 @@ async function print() {
       if (ready) pending.push(ready)
     }
   })
-  try {
-    await Promise.all(pending)
-    await Promise.all([...$('printEditor').querySelectorAll('img')].map(image=>image.decode().catch(()=>{})))
-    await document.fonts.ready
-    paginator.preparePrint()
-    window.print()
-  } catch {
-    notify('Unable to load assessment graphics for printing.')
+  const assets=await Promise.allSettled([
+    ...pending,
+    ...[...$('printEditor').querySelectorAll('img[src]:not(.ProseMirror-separator)')].map(image=>image.decode()),
+    document.fonts.ready,
+  ])
+  if (active!==target) return
+  reviewAssetIssue=assets.some(result=>result.status==='rejected')?
+    'Some images, equations or diagrams could not load. Check the printed pages before continuing.':''
+  paginator.preparePrint()
+  renderReviewSummary()
+}
+async function openReview() {
+  if (preparingReview || !mathEditor.finish()) return
+  if (!reviewing) {
+    previewBeforeReview=previewRequested
+    cleanBeforeReview=$('cleanPreview').getAttribute('aria-pressed')==='true'
   }
+  reviewing=true
+  setPreviewVisibility(true,false)
+  previewExpanded(true)
+  setCleanPreview(true)
+  $('previewHeading').textContent='Review & print'
+  $('printFromPreview').hidden=true
+  $('reviewActions').hidden=false
+  $('pdfPreview').querySelector('.preview-review').open=true
+  $('backToWriting').focus()
+  preparingReview=true
+  $('reviewPrint').disabled=$('reviewPdf').disabled=true
+  $('reviewActions').setAttribute('aria-busy','true')
+  try {
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    await prepareReview()
+  }
+  catch {notify('The printed pages could not be prepared. Return to writing and try again.')}
+  finally {
+    preparingReview=false
+    $('reviewPrint').disabled=$('reviewPdf').disabled=false
+    $('reviewActions').removeAttribute('aria-busy')
+  }
+}
+async function print() {
+  if (preparingReview || !mathEditor.finish()) return
+  preparingReview=true
+  try {
+    await prepareReview()
+    window.print()
+  } catch {notify('The printed pages could not be prepared. Try again or download a backup.')}
+  finally {preparingReview=false}
+}
+function printWithInstructions(pdf) {
+  const message=pdf
+    ? 'In the print window, select Save as PDF as the destination or choose Save as PDF from the system PDF menu.'
+    : 'In the print window, choose your printer and confirm. You can continue with any issues listed in review.'
+  openDialog(pdf?'Save as PDF via Print':'Print test',element('p','',message),async()=>{
+    closeDialog()
+    await print()
+    $('backToWriting').focus()
+  },'Open print window')
 }
 function setZoom(value,manual=true) {
   if (manual) previewSizing='manual'
@@ -928,26 +1205,111 @@ function titleDialog(title,defaultTitle,callback,button='Save') {
   },button)
 }
 function chooseDocument(templatesOnly=false) {
-  const items=library.documents.filter(item=>Boolean(item.template)===templatesOnly).sort((a,b)=>b.updated-a.updated)
-  if (!items.length) return openDialog('Assessment templates',element('p','','Save an assessment as a template from the Templates menu to reuse it here.'),()=>{},'Done')
-  openDialog(templatesOnly?'Open assessment template':'Open assessment',fields([field('document',templatesOnly?'Template':'Assessment',templatesOnly?items[0].id:active.id,
-    items.map(item=>[item.title+(item.template?' (template)':''),item.id]))]),form=>{
-    const next=items.find(item=>item.id===form.get('document'))
-    if (next.template) addDocument(copyDocument(next,next.title))
-    else if (next!==active) switchDocument(next)
-  },'Open')
+  const content=element('div','test-library')
+  const search=element('input')
+  search.type='search'
+  search.placeholder='Search by test name'
+  search.setAttribute('aria-label','Search tests')
+  const list=element('div','test-library-list')
+  const current=library.documents.filter(item=>Boolean(item.template)===templatesOnly).sort((a,b)=>b.updated-a.updated)
+  function render() {
+    list.replaceChildren()
+    const matches=current.filter(item=>item.title.toLowerCase().includes(search.value.trim().toLowerCase()))
+    for (const item of matches) {
+      const assessment=item.assessment||migrateAssessment(item.doc)
+      const questions=assessment.sections.flatMap(section=>section.questions)
+      const row=element('button','test-library-row')
+      row.type='button'
+      const verb=item.template?'Copy ':item===active?'Continue ':'Open '
+      row.append(element('strong','',verb+item.title),element('span','',
+        new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.updated||0))+
+        ' · '+questions.length+' questions · '+partMarkText(totals(assessment).total)))
+      if (questions.length) row.append(element('span','',questionText(questions[0])))
+      row.onclick=()=>{
+        if (item.template ? addDocument(copyDocument(item,item.title)) : item===active||switchDocument(item)) closeDialog()
+      }
+      list.append(row)
+    }
+    if (!matches.length) list.append(element('p','','No tests found.'))
+  }
+  search.oninput=render
+  content.append(search,list)
+  render()
+  openDialog(templatesOnly?'Start from a test':'My tests',content,()=>{},'Done')
 }
-function downloadEditable() {
-  const filename=active.title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Assessment'
+function downloadFile(data,filename) {
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([nativeFile(active)],{type:'application/json'}))
-  link.download=filename+'.qedraft'
+  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}))
+  link.download=filename
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
+function downloadEditable() {
+  if (!mathEditor.finish()) return
+  const filename=active.title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Test'
+  downloadFile(nativeFile(active),filename+'.qedraft')
+}
+function recentlyDeleted() {
+  const host=element('div','test-library-list')
+  host.append(element('p','','Recently deleted tests still use browser storage.'))
+  for (const item of library.deleted||[]) {
+    const row=element('div','test-library-row')
+    const name=element('strong','',item.title)
+    const restore=element('button','','Restore '+item.title)
+    restore.type='button'
+    restore.onclick=()=>{
+      library.deleted=library.deleted.filter(test=>test!==item)
+      library.documents.push(item)
+      saveLibraryChange()
+      row.remove()
+      notify('Test restored to My tests.')
+    }
+    const remove=element('button','','Permanently remove…')
+    remove.type='button'
+    remove.onclick=()=>{
+      closeDialog()
+      openDialog('Permanently remove test',element('p','',`Permanently remove “${item.title}”?`),()=>{
+        library.deleted=library.deleted.filter(test=>test!==item)
+        saveLibraryChange()
+      },'Delete')
+    }
+    row.append(name,restore,remove)
+    host.append(row)
+  }
+  openDialog('Recently deleted',host,()=>{},'Done')
+}
+$('saveState').onclick=()=>{
+  const body=element('div','dialog-fields')
+  body.append(element('p','','Use this browser on this computer to find your tests. Clearing browser data can remove them. A backup contains this test and can be opened again in QEDraft.'))
+  const backup=element('button','','Download a backup')
+  backup.type='button'
+  backup.onclick=downloadEditable
+  body.append(backup)
+  openDialog('Where your test is saved',body,()=>{},'Done')
+}
+$('retrySave').onclick=()=>persist()
+$('saveSeparateCopy').onclick=()=>{
+  if (!mathEditor.finish()) return
+  try {
+    const latest=loadLibrary()
+    const copy=copyDocument(active,active.title+' copy')
+    latest.documents.push(copy)
+    latest.active=copy.id
+    saveLibrary(latest)
+    activeDirty=libraryDirty=false
+    saveStatus('Copy saved in this browser')
+    $('saveProblemMessage').textContent='A separate copy is saved. Reload this tab to open it.'
+    $('saveSeparateCopy').hidden=true
+    $('retrySave').hidden=true
+  } catch {
+    notify('The separate copy could not be saved. Download a backup to keep your changes.')
+  }
+}
+$('downloadLibrary').hidden=libraryRecovery(library).raw===null || !libraryRecovery(library).error
+$('downloadLibrary').onclick=()=>downloadFile(libraryRecovery(library).raw,'qedraft-library-recovery.json')
 let wordExportInProgress=false
 async function downloadWord() {
-  if (wordExportInProgress) return
+  if (wordExportInProgress || !mathEditor.finish()) return
   wordExportInProgress=true
   const title=active.title
   const page=structuredClone(active.page)
@@ -959,19 +1321,37 @@ async function downloadWord() {
     bottom:parseFloat(style.getPropertyValue('--mb'))||page.bottom}
   notify('Preparing Word file…')
   try {
-    const {exportWordFile}=await import('./word-export.js')
-    const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata})
-    const name=title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Assessment'
-    const link=document.createElement('a')
-    link.href=URL.createObjectURL(blob)
-    link.download=name+'.docx'
-    link.click()
-    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-    persist()
-    notify('Word file ready')
+    const {exportWordFile,wordEquationFallbacks}=await import('./word-export.js')
+    const fallback=await wordEquationFallbacks(doc)
+    if (fallback.size) {
+      const labels=[...fallback].map(id=>{
+        const item=entries(active.assessment).find(({question})=>question.id===id)
+        return item?'Question '+item.label:'Title or instructions'
+      })
+      const body=element('div','dialog-fields')
+      body.append(element('p','','Word will show some equations as editable source text. Page breaks may change. Use Review & print to preserve the printed appearance.'),
+        element('p','',[...new Set(labels)].join(', ')))
+      openDialog('Check Word download',body,()=>saveWord(),'Download for Word')
+    } else await saveWord()
+    async function saveWord() {
+      const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata})
+      const name=title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Test'
+      const link=document.createElement('a')
+      link.href=URL.createObjectURL(blob)
+      link.download=name+'.docx'
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+      persist()
+      notify('Word file ready')
+    }
   } catch (error) {
     console.error(error)
-    notify(error.message||'Word export failed.')
+    const body=element('div','dialog-fields')
+    const backup=element('button','','Download a backup')
+    backup.type='button'
+    backup.onclick=downloadEditable
+    body.append(element('p','','The Word file could not be prepared. Your test is still open.'),backup)
+    openDialog('Word download failed',body,()=>{closeDialog();downloadWord()},'Try again')
   } finally {
     wordExportInProgress=false
   }
@@ -988,7 +1368,11 @@ $('fileInput').onchange=async event=>{
   try {
     if (fileMode==='import') {
       if (file.size>12_000_000) throw new Error('Choose a QEDraft file smaller than 12 MB.')
-      addDocument(readNative(await file.text(),editor.schema))
+      if (!/\.qedraft$/i.test(file.name)) throw new Error('Choose the file ending in .qedraft that you downloaded from QEDraft.')
+      let imported
+      try {imported=readNative(await file.text(),editor.schema)}
+      catch {throw new Error('This backup could not be read. Your current test is still open. Choose another backup.')}
+      if (!addDocument(imported)) return
       editor.commands.focus()
       return
     }
@@ -1447,16 +1831,16 @@ function saveTitleTemplate() {
     const template={id:crypto.randomUUID(),title,content:structuredClone(content)}
     if (existing<0) library.titleTemplates.push(template)
     else library.titleTemplates[existing]=template
-    persist()
+    saveLibraryChange()
   })
 }
 function insertTitleTemplate() {
-  const templates=library.titleTemplates || []
-  if (!templates.length) return notify('Select a test title and save it as a template first')
-  openDialog('Insert saved test title',fields([field('template','Template',templates[0].id,templates.map(item=>[item.title,item.id]))]),form=>{
-    const template=templates.find(item=>item.id===form.get('template'))
-    if (template) insertTitleNodes(template.content)
-  },'Insert')
+  reuseDialog({
+    heading:'Use a heading',label:'Saved heading',key:'titleTemplates',applyLabel:'Use heading',
+    describe:item=>item.content.map(node=>editor.schema.nodeFromJSON(node).textContent).filter(Boolean).join(' · '),
+    warning:'This replaces the material above the first question with the saved heading.',
+    apply:item=>insertTitleNodes(item.content),
+  })
 }
 const {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
   =createSetupPanels({getDocument:()=>active,getSchema:()=>editor.schema,updateAssessment,pageChanged,
@@ -1473,6 +1857,10 @@ function closeSetupEditor() {
 }
 let lastSetupSection='title'
 function openSetupEditor(kind,variant) {
+  if (!setupEditor) {
+    setupSnapshot={assessment:structuredClone(active.assessment),page:structuredClone(active.page)}
+    setupSession++
+  }
   lastSetupSection=kind==='totals'?'title':kind
   closeSetupEditor()
   setupEditor=kind
@@ -1482,12 +1870,12 @@ function openSetupEditor(kind,variant) {
   if (compactWorkspace.matches&&previewRequested) setPreviewVisibility(false,false)
   setWorkspaceMode('setup')
   $('setupPanel').dataset.editor=kind
-  $('backToQuestion').textContent=kind==='running'?'← Back to questions':'Back to questions'
-  $('backToQuestion').setAttribute('aria-label','Back to questions')
+  $('backToQuestion').textContent='Done'
+  $('backToQuestion').setAttribute('aria-label','Done')
   $('setupHeading').textContent=setupTitles[kind]
   $('setupHint').textContent={
     templates:'Start with a saved assessment or reuse just its title block.',
-    title:'Choose what appears above the first question. Turn fields on or off and use the arrows to reorder them.',
+    title:'Choose what students see first. Turn fields on or off and use the arrows to reorder them.',
     running:'Customize what appears at the top and bottom of printed pages.',
     layout:'Choose the paper size, orientation, and margins used in print.',
     instructions:'Write the directions students should see before the questions.',
@@ -1502,6 +1890,20 @@ function openSetupEditor(kind,variant) {
   const panel=element('form','setup-form')
   panel.onsubmit=event=>event.preventDefault()
   $('setupContent').append(panel)
+  const restore=element('button','secondary','Restore previous settings')
+  restore.type='button'
+  restore.onclick=()=>{
+    if (!setupSnapshot) return
+    active.page=structuredClone(setupSnapshot.page)
+    const previous=structuredClone(setupSnapshot.assessment)
+    previous.sections=active.assessment.sections
+    active.assessment=previous
+    applyAssessmentStyle()
+    paginator.settings()
+    updateAssessment()
+    openSetupEditor(kind,variant)
+  }
+  panel.append(restore)
   if (kind==='running') runningDialog(variant||'header',panel)
   else if (kind==='layout') mountLayoutPanel(panel)
   else if (kind==='title') mountTitlePanel(panel)
@@ -1514,9 +1916,10 @@ function openSetupEditor(kind,variant) {
 }
 function mountTemplatePanel(panel) {
   const pages=[
-    ['Open assessment template…',actions.openTemplate],
+    ['Start from a test…',actions.openTemplate],
     ['Save this assessment as a template…',actions.saveTemplate],
-    ['Insert a saved title…',insertTitleTemplate],
+    ['Use a heading…',insertTitleTemplate],
+    ['Insert a saved question…',questionBankDialog],
     ['Save this title as a template…',saveTitleTemplate],
     ['Open sample assessment',actions.sample],
   ]
@@ -1631,7 +2034,19 @@ function applyTitleDesign(design) {
       i++
     } else title.push(block)
   }
-  data.preface=[...title,...instructions]
+  const legacyExtra=design.legacyBlocks?.filter(node=>
+    !instructions.some(item=>JSON.stringify(item.content)===JSON.stringify(node.content)) &&
+    !title.some(item=>JSON.stringify(item.content)===JSON.stringify(node.content)))
+  if (design.legacyBlocks && !design.legacyPreface && legacyExtra?.length) {
+    const recognized=data.titleFields?.assessmentTitle
+    const text=node=>editor.schema.nodeFromJSON(node).textContent.trim()
+    const preserve=legacyExtra.filter(node=>{
+      const value=text(node)
+      return value!==recognized && !/^(Name|Date|Student|Teacher|Class|Time allowed|Total marks):/i.test(value) &&
+        !node.content?.some(part=>part.type==='totalMarks')
+    })
+    data.preface=[...title,...preserve,...instructions]
+  } else data.preface=[...title,...instructions]
   updateAssessment()
   paginator.settings()
 }
@@ -1646,7 +2061,7 @@ function mountTitlePanel(panel) {
       library.titleTemplates ||= []
       const template={id:crypto.randomUUID(),title:name,content:structuredClone(active.assessment.preface),design:structuredClone(design)}
       library.titleTemplates.push(template)
-      persist()
+      saveLibraryChange()
     })
   }
   templateButtons.append(saveButton)
@@ -1736,12 +2151,32 @@ function mountTitlePanel(panel) {
   render()
 }
 function sectionDialog(section) {
-  openDialog(section?'Edit section':'Add section',fields([field('name','Section name',section?.title||'')]),form=>{
+  const settings=fields([{...field('name','Section name',section?.title||''),placeholder:'Part B — Problem solving'},
+    {key:'restart',label:'Restart at 1 in this section',type:'checkbox',value:section?.restartNumbering}])
+  const sections=active.assessment.sections
+  if (section && sections.length>1) {
+    const remove=element('button','secondary','Remove section…')
+    remove.type='button'
+    remove.onclick=()=>{
+      const fallback=sections[sections.indexOf(section)-1]||sections[1]
+      closeDialog()
+      openDialog('Remove section',element('p','',`Questions in “${section.title||'Main section'}” will move to “${fallback.title||'Main section'}”.`),()=>{
+        if (sections.indexOf(fallback)<sections.indexOf(section)) fallback.questions.push(...section.questions)
+        else fallback.questions.unshift(...section.questions)
+        sections.splice(sections.indexOf(section),1)
+        selectedSection=fallback.id
+        updateAssessment()
+      },'Keep questions and remove section')
+    }
+    settings.append(remove)
+  }
+  openDialog(section?'Edit section':'Add section',settings,form=>{
     const title=form.get('name').trim().slice(0,100)
-    if (section) section.title=title
+    if (section) {section.title=title;section.restartNumbering=form.has('restart')}
     else {
-      const next=freshSection(title||'Section '+(active.assessment.sections.length+1))
-      active.assessment.sections.push(next)
+      const next=freshSection(title||'Section '+(sections.length+1))
+      next.restartNumbering=form.has('restart')
+      sections.push(next)
       selectedSection=next.id
     }
     updateAssessment()
@@ -1749,8 +2184,10 @@ function sectionDialog(section) {
 }
 function addQuestion(level=1,group=false) {
   if (!mathEditor.finish()) return false
-  const current=currentEntry()
+  let current=currentEntry()
+  if (current && level<=2) current=questionRoot(current,entries(active.assessment))
   const section=active.assessment.sections.find(item=>item.id===selectedSection)||active.assessment.sections[0]
+  if (level===1 && current?.section!==section) current=null
   let destination=section.questions
   if (level>1 && current) {
     if (current.level===level-1) destination=current.question.children
@@ -1759,10 +2196,10 @@ function addQuestion(level=1,group=false) {
   } else if (level>1) return notify('Select a parent question first')
   // The first editable line is already a question in the assessment model.
   // Reuse it when the teacher starts writing through the outline.
-  if (level===1&&!group&&current&&!$('editorEmpty').hidden) {
+  if (level===1&&!group&&current&&questionIsEmpty(current.question)) {
     const draft=current.question
     if (draft.marks===null&&!draft.children.length&&!draft.allocations.length&&draft.work==='None'&&
-        !draft.category&&!draft.breakBefore&&draft.keep&&!draft.start&&!draft.format&&!draft.markOverride&&
+        !draft.unmarked&&!draft.category&&!draft.breakBefore&&draft.keep&&!draft.start&&!draft.format&&!draft.markOverride&&
         !draft.answer.content.some(node=>node.type!=='paragraph'||node.content?.length)&&
         !draft.scheme.content.some(node=>node.type!=='paragraph'||node.content?.length)) {
       selectQuestion(draft.id,true)
@@ -1838,7 +2275,7 @@ function questionActionsFor(entry) {
   return [
     ['Edit question',()=>selectQuestion(question.id,true)],
     ['Duplicate question',()=>duplicateQuestion(entry)],
-    ['Add subquestion',()=>{selectQuestion(question.id);addQuestion(level+1)},level>=3],
+    [level===2?'Divide this part into smaller parts':'Add part',()=>{selectQuestion(question.id);addQuestion(level+1)},level>=3],
     ['Move up',()=>moveQuestion(question.id,items,items[index-1]?.id),index===0],
     ['Move down',()=>moveQuestion(question.id,items,items[index+2]?.id),index===items.length-1],
     [question.breakBefore?'Remove page break':'Start on new page',()=>{question.breakBefore=!question.breakBefore;updateAssessment()}],
@@ -1848,7 +2285,7 @@ function questionActionsFor(entry) {
     ['Save to question bank…',()=>titleDialog('Save to question bank',questionText(question),title=>{
       library.questionBank ||= []
       library.questionBank.push({id:crypto.randomUUID(),title,question:cloneQuestion(question)})
-      persist()
+      saveLibraryChange()
       refreshStats()
     })],
     ['Delete question…',()=>deleteQuestion(entry)],
@@ -2100,22 +2537,44 @@ function subquestionLayoutDialog(parent) {
   openDialog('Subquestion layout',content,()=>{},'Done')
   render()
 }
+const answerSpaces=[
+  ['None','None',96],['One line','Answer line',28],['Lined space','Lined',96],
+  ['Room for working','Blank',144],['Graph paper','Graph paper',144],['Coordinate plane','Coordinate plane',144],
+]
 function renderQuestionProperties(entry) {
   const properties=$('questionProperties')
   properties.hidden=!entry
   $('questionMarksField').hidden=!entry
   if (!entry) {$('propertyTotal').hidden=true;return}
   const {question}=entry
-  const root=questionRoot(entry,entries(active.assessment)).question
-  const {total}=questionMarks(root)
-  const issue=markIssue(root)
-  const mismatch=issue.startsWith('Manual total ')
+  const {total}=questionMarks(question)
+  const issue=markIssue(question)
+  const mismatch=Boolean(issue && question.children.length)
   const marks=$('questionMarks')
-  if (marks!==document.activeElement) marks.value=root.marks??''
+  marks.setAttribute('aria-describedby','propertyTotal')
+  if (marks!==document.activeElement) marks.value=question.marks??''
   marks.placeholder=total ? String(formatMarks(total)) : 'Auto'
-  $('propertyTotal').hidden=!mismatch
-  $('propertyTotal').textContent=issue==='Marks are unassigned.'?'Marks not set':issue
+  $('propertyTotal').hidden=!issue && (!question.children.length || question.marks!==null) && !question.unmarked
+  const parts=question.children.map(child=>formatMarks(questionMarks(child).total))
+  $('propertyTotal').textContent=issue==='Marks are unassigned.'?'Marks needed':issue||
+    (parts.length ? 'Total from parts · '+parts.join(' + ')+' = '+partMarkText(total) : question.unmarked?'No marks':'')
   $('propertyTotal').classList.toggle('mark-warning',mismatch)
+  if (mismatch) {
+    const calculated=questionMarks(question).calculated
+    for (const [text,action] of [
+      ['Use '+formatMarks(calculated)+' marks',()=>setQuestionMarks(question,'')],
+      ['Edit parts',()=>{selectQuestion(question.children[0].id,true);focusQuestionProperty('marks')}],
+      ['Keep '+formatMarks(total)+' marks',()=>{
+        question.acceptedMarks=markSignature(question)
+        updateAssessment()
+      }],
+    ]) {
+      const button=element('button','secondary',text)
+      button.type='button'
+      button.onclick=action
+      $('propertyTotal').append(' ',button)
+    }
+  }
   const host=$('propertyFields')
   const values=()=>{
     const result={start:0,format:'',...question,height:+(question.height/96).toFixed(2),marks:question.marks??''}
@@ -2126,20 +2585,33 @@ function renderQuestionProperties(entry) {
     delete host.dataset.customNumbering
     const data=values()
     const basics=fields([
-      field('work','Space for student work',data.work,['None','Blank','Answer line','Lined','Graph paper','Coordinate plane']),
-      num('height','Height (inches)',data.height,.13,8,'any'),
-      {key:'keep',label:'Keep question together',type:'checkbox',value:data.keep},
-      {key:'breakBefore',label:'Start on a new page',type:'checkbox',value:data.breakBefore},
+      field('work','Answer space',data.work,answerSpaces.map(([label,key])=>[label,key])),
     ],true)
     basics.classList.add('quick-properties')
-    basics.querySelector('[name=keep]').title='Do not split this question across pages.'
-    basics.append(element('p','property-hint','Printed under this question. Keep together stops a split across pages.'))
+    const sample=element('div','answer-sample')
+    sample.setAttribute('aria-hidden','true')
+    const sizes=element('div','answer-sizes')
+    for (const [label,delta] of [['Less space',-24],['More space',24]]) {
+      const button=element('button','secondary',label)
+      button.type='button'
+      button.onclick=()=>{
+        question.height=Math.max(16,Math.min(768,question.height+delta))
+        updateAssessment()
+      }
+      sizes.append(button)
+    }
+    const custom=element('details')
+    custom.append(element('summary','','Custom size'),control(num('height','Height (inches)',data.height,16/96,8,'any')))
+    sizes.append(custom)
+    basics.append(sample,sizes)
     host.replaceChildren(basics)
     const additional=element('details','more-properties')
     additional.open=advancedPropertiesOpen
     additional.ontoggle=()=>{if (additional.isConnected) advancedPropertiesOpen=additional.open}
     additional.append(element('summary','','Question options'),fields([
-      {key:'unmarked',label:'Intentionally unmarked',type:'checkbox',value:question.unmarked},
+      {key:'keep',label:'Keep question together',type:'checkbox',value:data.keep},
+      {key:'breakBefore',label:'Start on a new page',type:'checkbox',value:data.breakBefore},
+      {key:'unmarked',label:'No marks',type:'checkbox',value:question.unmarked},
       field('category','Category',data.category,categories.map(name=>[name||'None',name])),
       num('start','Start number (0 continues)',question.start||0,0,9999),
       field('numberingChoice','Numbering',numberingPresets.includes(question.format||'')?question.format||'':'custom',[
@@ -2170,7 +2642,8 @@ function renderQuestionProperties(entry) {
         else {question.format=value;updateAssessment()}
         return
       }
-      if (name==='height'&&value) question.height=Math.round(Number(value)*96)
+      if (name==='work') {question.work=value;question.height=answerSpaces.find(([,key])=>key===value)[2]}
+      else if (name==='height'&&value) question.height=Math.round(Number(value)*96)
       else if (['start','markFormat'].includes(name)) question[name]=Number(value)
       else if (name==='format') {
         if (value&&!/%[1aAiI]/.test(value)) {input.setCustomValidity('Enter a numbering placeholder such as %1 or %a.');input.reportValidity();return}
@@ -2183,6 +2656,11 @@ function renderQuestionProperties(entry) {
     host.oninput=event=>{if (event.target.type==='number') commit(event)}
     host.onchange=event=>{if (event.target.type!=='number') commit(event)}
   }
+  const sample=host.querySelector('.answer-sample')
+  sample.dataset.work=question.work
+  sample.hidden=question.work==='None'
+  sample.style.height=Math.max(20,Math.min(90,question.height/3))+'px'
+  host.querySelector('.answer-sizes').hidden=sample.hidden
   const data=values()
   host.querySelectorAll('[name]').forEach(input=>{
     if (input.name==='height') {input.disabled=question.work==='None';input.closest('label').hidden=input.disabled}
@@ -2204,17 +2682,74 @@ function focusQuestionProperty(key) {
   if (group) group.open=true
   input?.focus()
 }
+function reuseDialog({heading,label,key,applyLabel,describe,warning,apply}) {
+  const items=library[key]||[]
+  if (!items.length) return openDialog(heading,element('p','','Nothing saved for reuse yet.'),()=>{},'Done')
+  const body=element('div','dialog-fields')
+  const search=element('input')
+  search.type='search'
+  search.placeholder='Search by name'
+  search.setAttribute('aria-label','Search '+label.toLowerCase())
+  const picker=control(field('item',label,items[0].id,[]))
+  const select=picker.querySelector('select')
+  const preview=element('p')
+  const tools=element('div','modal-tools')
+  const rename=element('button','secondary','Rename…')
+  const remove=element('button','secondary','Remove…')
+  rename.type=remove.type='button'
+  tools.append(rename,remove)
+  const selected=()=>items.find(item=>item.id===select.value)
+  const refresh=()=>{
+    const current=select.value
+    const matches=items.filter(item=>item.title.toLowerCase().includes(search.value.trim().toLowerCase()))
+    select.replaceChildren(...matches.map(item=>option(item.title,item.id)))
+    if (matches.some(item=>item.id===current)) select.value=current
+    select.onchange()
+  }
+  select.onchange=()=>{
+    const value=selected()
+    preview.textContent=value?describe(value):'No matching items.'
+    remove.disabled=rename.disabled=!value
+  }
+  search.oninput=refresh
+  rename.onclick=()=>{
+    const item=selected()
+    closeDialog()
+    titleDialog('Rename '+label.toLowerCase(),item.title,title=>{
+      item.title=title
+      saveLibraryChange()
+    })
+  }
+  remove.onclick=()=>{
+    const item=selected()
+    closeDialog()
+    openDialog('Remove '+label.toLowerCase(),element('p','',`Remove “${item.title}” from Reuse?`),()=>{
+      library[key]=items.filter(value=>value!==item)
+      saveLibraryChange()
+      refreshStats()
+    },'Delete')
+  }
+  body.append(search,picker,preview,tools)
+  if (warning) body.append(element('p','',warning))
+  refresh()
+  openDialog(heading,body,()=>{
+    if (!selected()) throw new Error('Choose a saved item.')
+    apply(selected())
+  },applyLabel)
+}
 function questionBankDialog() {
-  const bank=library.questionBank||[]
-  if (!bank.length) return openDialog('Question bank',element('p','','No saved questions yet. Use More on a question, then Save to question bank.'),()=>{},'Done')
-  openDialog('Question bank',fields([field('question','Saved question',bank[0].id,bank.map(item=>[item.title,item.id]))]),form=>{
-    const item=bank.find(item=>item.id===form.get('question'))
-    const section=active.assessment.sections.find(item=>item.id===selectedSection)||active.assessment.sections[0]
-    const clone=cloneQuestion(item.question)
-    section.questions.push(clone)
-    selectQuestion(clone.id)
-    updateAssessment()
-  },'Insert question')
+  reuseDialog({
+    heading:'Insert a saved question',label:'Saved question',key:'questionBank',applyLabel:'Insert question',
+    describe:item=>questionText(item.question)+' · '+partMarkText(questionMarks(item.question).total),
+    apply:item=>{
+      const section=active.assessment.sections.find(item=>item.id===selectedSection)||active.assessment.sections[0]
+      const clone=cloneQuestion(item.question)
+      const root=questionRoot(currentEntry(),entries(active.assessment))
+      section.questions.splice(root?.section===section?section.questions.indexOf(root.question)+1:section.questions.length,0,clone)
+      selectQuestion(clone.id,true)
+      updateAssessment()
+    },
+  })
 }
 function markSummary() {
   const summary=totals(active.assessment)
@@ -2240,21 +2775,80 @@ function fitPreview(entirePage=false) {
   setZoom(scale*100,false)
 }
 function multipleChoice() {
-  openDialog('Insert multiple-choice options',fields([{key:'options',label:'Options, one per line',type:'textarea'}]),form=>{
-    const options=form.get('options').split('\n').map(line=>line.trim()).filter(Boolean)
+  const content=element('div','dialog-fields')
+  const rows=element('div','choice-rows')
+  function relabel() {
+    Array.from(rows.children).forEach((row,index)=>{
+      const letter=String.fromCharCode(65+index)
+      row.querySelector('label span').textContent='Choice '+letter
+      row.querySelector('button').setAttribute('aria-label','Remove choice '+letter)
+    })
+  }
+  function addChoice(value='') {
+    if (rows.children.length>=26) return
+    const row=element('div','choice-row')
+    const label=element('label')
+    const input=element('input')
+    input.name='option'
+    input.value=value
+    label.append(element('span'),input)
+    const remove=element('button','','Remove')
+    remove.type='button'
+    remove.onclick=()=>{if (rows.children.length>2) {row.remove();relabel()}}
+    row.append(label,remove)
+    rows.append(row)
+    relabel()
+    return input
+  }
+  addChoice()
+  addChoice()
+  const add=element('button','secondary','Add choice')
+  add.type='button'
+  add.onclick=()=>addChoice()?.focus()
+  const paste=element('details')
+  const lines=control({key:'options',label:'Options, one per line',type:'textarea'})
+  paste.append(element('summary','','Paste choices'),lines)
+  content.append(rows,add,paste)
+  openDialog('Insert multiple-choice options',content,form=>{
+    const value=form.get('options').trim()
+    const options=(value?value.split('\n'):form.getAll('option')).map(line=>line.trim()).filter(Boolean)
     if (options.length<2) throw new Error('Enter at least two options.')
     insert({type:'orderedList',attrs:{type:'A'},content:options.map(text=>({
       type:'listItem',content:[titleParagraph(text)],
     }))})
-  },'Insert')
+  },'Insert choices')
+}
+function tableDialog() {
+  const body=element('div','dialog-fields')
+  const settings=fields([num('rows','Rows',3,1,30),num('columns','Columns',3,1,12),
+    {key:'header',label:'Header row',type:'checkbox',value:true}],true)
+  const sample=element('div','table-choice-preview')
+  sample.setAttribute('aria-hidden','true')
+  function render() {
+    const rows=Math.min(8,Math.max(1,Number(settings.querySelector('[name=rows]').value)))
+    const columns=Math.min(12,Math.max(1,Number(settings.querySelector('[name=columns]').value)))
+    sample.style.gridTemplateColumns=`repeat(${columns},1fr)`
+    sample.replaceChildren(...Array.from({length:rows*columns},(_,index)=>
+      element('span',index<columns&&settings.querySelector('[name=header]').checked?'table-choice-header':'')))
+  }
+  settings.addEventListener('input',render)
+  body.append(settings,sample)
+  render()
+  openDialog('Insert table',body,form=>{
+    editor.chain().focus().insertTable({rows:Number(form.get('rows')),cols:Number(form.get('columns')),withHeaderRow:form.has('header')}).run()
+  },'Insert table')
 }
 const tableActions={
   'Add row above':'addRowBefore','Add row below':'addRowAfter','Delete row':'deleteRow',
   'Add column left':'addColumnBefore','Add column right':'addColumnAfter','Delete column':'deleteColumn',
   'Toggle header row':'toggleHeaderRow','Merge selected cells':'mergeCells','Split cell':'splitCell','Delete table':'deleteTable',
 }
+function changeHistory(direction) {
+  if (mathEditor.finish()) history.step(active,direction)
+}
 const actions={
-  new:()=>{addDocument(createDocument());editor.commands.focus();return true},
+  undo:()=>changeHistory('undo'),redo:()=>changeHistory('redo'),
+  new:()=>{if (!transientDrafts.has(active)) addDocument(newDraft());editor.commands.focus();return true},
   open:()=>chooseDocument(),
   openTemplate:()=>chooseDocument(true),
   duplicate:()=>titleDialog('Make a copy',active.title+' copy',title=>addDocument(copyDocument(active,title)),'Create copy'),
@@ -2262,15 +2856,20 @@ const actions={
   export:downloadEditable,
   exportWord:downloadWord,
   import:()=>chooseFile('import'),
-  print,
-  delete:()=>openDialog('Delete saved document',element('p','',`Delete “${active.title}” from this browser?`),()=>{
-    library.documents=library.documents.filter(item=>item!==active)
-    if (!library.documents.length) library.documents.push(createDocument())
-    switchDocument(library.documents[0])
+  print:openReview,
+  deleted:recentlyDeleted,
+  delete:()=>openDialog('Delete test',element('p','',`Move “${active.title}” to Recently deleted?`),()=>{
+    if (!canSwitchTest()) return false
+    const removed=active
+    if (transientDrafts.has(removed)) return switchDocument(newDraft())
+    library.documents=library.documents.filter(item=>item!==removed)
+    library.deleted=[...(library.deleted||[]),removed]
+    switchDocument(library.documents.find(item=>!item.template)||newDraft(),false)
+    saveLibraryChange()
   },'Delete'),
   saveTemplate:()=>titleDialog('Save as template',active.title+' template',title=>{
     library.documents.push(copyDocument(active,title,true))
-    persist()
+    saveLibraryChange()
   }),
   sample:()=>{addDocument(createDocument(sample.title,sample.doc,cleanPage(sample.page)));editor.commands.focus()},
   find:findDialog,
@@ -2287,10 +2886,7 @@ const actions={
       num('width','Width (inches)',(width||320)/96,.25,12.5,'any'),field('position','Position',position,['Left','Center','Right']),field('alt','Alternative text',alt),
     ]),form=>editor.commands.updateAttributes('image',{width:Number(form.get('width'))*96,position:form.get('position'),alt:form.get('alt')}))
   },
-  table:()=>openDialog('Insert table',fields([num('rows','Rows',3,1,30),num('columns','Columns',3,1,12),
-    {key:'header',label:'Header row',type:'checkbox',value:true}],true),form=>{
-    editor.chain().focus().insertTable({rows:Number(form.get('rows')),cols:Number(form.get('columns')),withHeaderRow:form.has('header')}).run()
-  },'Insert'),
+  table:tableDialog,
   tableOptions:()=>{
     if (!editor.isActive('table')) return notify('Place the cursor inside a table')
     const available=Object.keys(tableActions).filter(label=>label!=='Merge selected cells' || editor.state.selection instanceof CellSelection)
@@ -2426,19 +3022,24 @@ document.addEventListener('click',event=>{
   if (button.dataset.cmd) {
     const cmd=button.dataset.cmd
     const chain=editor.chain().focus()
-    if (alignCommands[cmd]) chain.setTextAlign(alignCommands[cmd]).run()
+    if (cmd==='undo'||cmd==='redo') changeHistory(cmd)
+    else if (alignCommands[cmd]) chain.setTextAlign(alignCommands[cmd]).run()
     else if (formattingCommands[cmd]) chain[formattingCommands[cmd]]().run()
   }
 })
 $('docName').addEventListener('input',()=>{
-  active.title=$('docName').value.trim().slice(0,120)||'Untitled assessment'
+  active.title=$('docName').value.trim().slice(0,120)||'Untitled test'
   if (!active.assessment.titleFields?.assessmentTitle) paginator.settings()
-  saveSoon()
+  saveSoon('rename')
 })
 $('docName').addEventListener('blur',()=>{$('docName').value=active.title})
 $('outlineToggle').onclick=$('setupOutlineToggle').onclick=actions.outline
 $('closeOutline').onclick=actions.outline
-$('printBtn').onclick=$('printFromPreview').onclick=actions.print
+$('printBtn').onclick=actions.print
+$('printFromPreview').onclick=()=>reviewing?printWithInstructions(false):openReview()
+$('reviewPrint').onclick=()=>printWithInstructions(false)
+$('reviewPdf').onclick=()=>printWithInstructions(true)
+$('backToWriting').onclick=()=>{leaveReview();editor.view.focus()}
 $('zoomMinus').onclick=actions.zoomout
 $('zoomPlus').onclick=actions.zoomin
 $('zoomValue').onclick=actions.zoomreset
@@ -2448,11 +3049,12 @@ $('fontSize').onchange=event=>editor.chain().focus().setFontSize(event.target.va
 $('textColor').onchange=event=>editor.chain().focus().setColor(event.target.value).run()
 $('highlightColor').onchange=event=>editor.chain().focus().setHighlight({color:event.target.value}).run()
 document.addEventListener('keydown',event=>{
-  if (dialog.open || event.target.closest?.('.inline-equation-editor') || (!event.metaKey&&!event.ctrlKey)) return
-  const shortcut={f:'find',n:'new',o:'open',p:'print',s:'save',0:'zoomreset','+':'zoomin','=':'zoomin','-':'zoomout'}[event.key.toLowerCase()]
+  if (event.defaultPrevented || dialog.open || event.target.closest?.('.inline-equation-editor') || (!event.metaKey&&!event.ctrlKey)) return
+  const shortcut={f:'find',n:'new',o:'open',p:'print',s:'save',z:event.shiftKey?'redo':'undo',y:'redo'}[event.key.toLowerCase()]
+  if (['undo','redo'].includes(shortcut) && event.target.matches('input,textarea')) return
   if (shortcut && !event.altKey && !(shortcut==='find' && setupEditor)) {
     event.preventDefault()
-    if (shortcut==='save') persist()
+    if (shortcut==='save') {if (persist()&&!transientDrafts.has(active)) notify('Saved in this browser.')}
     else actions[shortcut]()
   }
 })
@@ -2468,7 +3070,7 @@ document.querySelectorAll('.margin-handle').forEach(handle=>{
 })
 for (const [action,icon] of Object.entries({image:ImageIcon,table:Table2})) {
   const button=document.querySelector(`.insert-icon[data-action="${action}"]`)
-  button.replaceChildren(lucide(icon,{width:16,height:16,'aria-hidden':'true'}),element('span','insert-label',{image:'Image',table:'Table'}[action]))
+  button.replaceChildren(lucide(icon,{width:16,height:16,'aria-hidden':'true'}),element('span','insert-label',{image:'Picture',table:'Table'}[action]))
 }
 $('diagramMenuToggle').prepend(interfaceIcon(Triangle,16))
 const toolbarIcons={
@@ -2540,26 +3142,32 @@ $('locateQuestion').onclick=()=>{
     setTimeout(()=>node.classList.remove('preview-located'),850)
   })
 }
-$('startWriting').onclick=()=>{
-  welcomeDismissed=true
-  if (!currentEntry()) addQuestion()
-  else {refreshStats();editor.view.focus()}
+$('startTitle').onclick=()=>{
+  if (!active.assessment.titleDesign || active.assessment.titleDesign.legacyPreface) return openSetupEditor('title')
+  openDialog('Test title',fields([field('title','Title on the printed test',active.assessment.titleFields?.assessmentTitle||'')]),form=>{
+    const title=String(form.get('title')).trim().slice(0,120)
+    const design=titleDesign()
+    const item=design.items.find(item=>item.key==='assessmentTitle')
+    if (!item) return openSetupEditor('title')
+    item.value=title
+    item.enabled=Boolean(title)
+    if (title) $('docName').value=active.title=title
+    applyTitleDesign(design)
+  },'Save title')
 }
-$('startTitle').onclick=()=>openSetupEditor('title')
 document.querySelectorAll('[data-assessment-editor]').forEach(button=>button.onclick=()=>openSetupEditor(button.dataset.assessmentEditor))
 function leaveSetup() {
   closeSetupEditor()
   setWorkspaceMode('build')
-  if (currentEntry()) editor.view.focus()
+  if (currentEntry()) selectQuestion(selectedId,true)
 }
 $('backToQuestion').onclick=leaveSetup
 const workspacePanels=document.querySelectorAll('[data-workspace-panel]')
 const compactWorkspace=matchMedia('(max-width: 950px)')
-const wideWorkspace=matchMedia('(min-width: 951px)')
-let previewRequested=library.preferences?.previewVisible ?? wideWorkspace.matches
+let previewRequested=library.preferences?.previewVisible ?? false
 function rememberWorkspace(changes) {
   library.preferences={...library.preferences,...changes}
-  persist()
+  saveLibraryChange()
 }
 function capturePreviewPosition() {
   const viewport=$('pdfPreview').querySelector('.workspace')
@@ -2664,6 +3272,7 @@ function showPreview() {
 $('previewToggle').onclick=showPreview
 $('previewEdge').onclick=showPreview
 $('closePreview').onclick=()=>{
+  if (reviewing) {leaveReview();$('printBtn').focus();return}
   setPreviewVisibility(false)
   $('previewToggle').focus({preventScroll:true})
 }
@@ -2718,14 +3327,21 @@ $('outlineItems').addEventListener('keydown',event=>{
 $('guideButton').onclick=()=>{
   const content=element('div','guide-content')
   const steps=[
-    ['Set up the test','Open Assessment settings to edit the title, directions, paper, and headers.'],
-    ['Write questions','Type directly in a question or part. Backspace in an empty one removes it. Choose Equation or use the shortcut shown on its button to start typing math. Press Tab to move between slots, then Tab at the end to return to text.'],
-    ['Set marks and organize','Enter marks beside the question number. Use Subquestion layout for side-by-side parts, or drag questions in the list to reorder them.'],
-    ['Check and print','The printed page opens beside the question on a wide screen. Use Show preview if it is closed, then check page breaks.'],
+    ['How do I add answer lines?','Choose One line or Lined space in Answer space. The sample shows what will appear beneath the prompt.',()=>{leaveSetup();focusQuestionProperty('work')}],
+    ['Where is my test?','Open My tests in this browser on this computer. Download a backup to open an editable copy elsewhere.',()=>chooseDocument()],
+    ['How do I save a PDF?','Open Review & print, then choose Save as PDF via Print. In the print window, choose the PDF destination or system PDF menu.',openReview],
+    ['How do I write a fraction?','Choose the Fraction tile next to Equation. Type in the first box, then select Next box. Choose Done when both boxes are filled.',null],
   ]
-  for (const [heading,description] of steps) {
+  for (const [heading,description,action] of steps) {
     const step=element('section')
-    step.append(element('h3','',heading),element('p','',description))
+    const title=element('h3','',heading)
+    if (action) {
+      const button=element('button','secondary',heading)
+      button.type='button'
+      button.onclick=()=>{closeDialog();action()}
+      title.replaceChildren(button)
+    }
+    step.append(title,element('p','',description))
     content.append(step)
   }
   const shortcuts=element('section','guide-shortcuts')
@@ -2738,7 +3354,7 @@ $('guideButton').onclick=()=>{
     ['Start an equation',mod+alt+'E'],['Move between equation slots','Tab or arrow keys'],
     ['Move through the question outline','↑ / ↓'],['Open a focused question','Enter'],
     ['Remove a blank question or part','Backspace'],
-    ['Zoom the PDF preview',mod+'+ / '+mod+'−'],['Reset preview zoom',mod+'0'],
+
     ['Print or save as PDF',mod+'P'],
   ]) {
     const term=element('dt','',label)
@@ -2756,11 +3372,19 @@ $('guideButton').onclick=()=>{
 }
 function setQuestionMarks(question,value) {
   question.marks=value===''?null:Number(value)
-  updateAssessment()
+  if (value!=='') question.unmarked=false
+  delete question.acceptedMarks
+  updateAssessment('marks:'+question.id)
 }
 $('questionMarks').oninput=event=>{
-  const question=questionRoot(currentEntry(),entries(active.assessment))?.question
-  if (!question||!event.target.validity.valid) return
+  const question=currentEntry()?.question
+  if (!question) return
+  if (!event.target.validity.valid) {
+    $('propertyTotal').hidden=false
+    $('propertyTotal').textContent='Enter a number from 0 to 9999.'
+    $('propertyTotal').classList.add('mark-warning')
+    return
+  }
   setQuestionMarks(question,event.target.value)
 }
 $('addQuestion').onclick=()=>addQuestion()
@@ -2774,6 +3398,7 @@ function fitPreferredPreview() {
   else fitPreview(mode==='page')
 }
 function fitAutomaticPreview() {
+  if (reviewing && previewBeforeReview) return
   if (expandedView) fitPreview(true)
   else if (previewSizing==='default') fitPreferredPreview()
   else if (previewSizing==='width'||previewSizing==='page') fitPreview(previewSizing==='page')
@@ -2813,6 +3438,17 @@ function applyPreferences() {
   setPreviewVisibility(previewRequested,false)
   setWorkspaceMode($('assessmentWorkspace').dataset.mode||'build')
 }
+$('resetWorkspace').onclick=()=>{
+  closeMenus()
+  const workspace=$('assessmentWorkspace')
+  workspace.style.removeProperty('--outline-width')
+  workspace.style.removeProperty('--preview-width')
+  setPreviewVisibility(false,false)
+  library.preferences={theme:library.preferences?.theme}
+  applyPreferences()
+  saveLibraryChange()
+  notify('Workspace reset.')
+}
 $('preferencesButton').onclick=()=>openDialog('Application preferences',fields([
   field('previewFit','Default preview zoom',library.preferences?.previewFit||'width',[
     ['Fit width','width'],['Fit page','page'],['Actual size','actual'],
@@ -2823,7 +3459,7 @@ $('preferencesButton').onclick=()=>openDialog('Application preferences',fields([
   applyPreferences()
   previewSizing='default'
   if (previewRequested) fitAutomaticPreview()
-  persist()
+  saveLibraryChange()
 },'Save preferences')
 const cleanPreview=$('cleanPreview')
 function setCleanPreview(clean) {
@@ -2876,10 +3512,10 @@ function previewExpanded(expanded) {
   button.setAttribute('aria-label',label)
   button.replaceChildren(interfaceIcon(expanded?Minimize2:Maximize2))
   button.title=label
-  $('printFromPreview').hidden=!expanded
+  $('printFromPreview').hidden=!expanded||reviewing
   if (expanded) {
     const page=Number($('previewPage').value)
-    fitPreview(true)
+    if (!reviewing || !previewBeforeReview) fitPreview(true)
     requestAnimationFrame(()=>navigatePreviewPage(page))
   } else if (previousView) {
     previewSizing=previousView.mode
@@ -2905,6 +3541,7 @@ document.addEventListener('fullscreenchange',()=>{
 document.addEventListener('keydown',event=>{
   if (event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open]')&&
       $('assessmentWorkspace').classList.contains('preview-expanded')&&!document.fullscreenElement) {
+    if (reviewing) {leaveReview();$('printBtn').focus();return}
     dismissExpandedPreview()
     $('expandPreview').focus()
   }
@@ -2927,6 +3564,7 @@ function previewAtom(element,type) {
 let suppressPreviewClick=false
 $('printEditor').addEventListener('click',event=>{
   if (suppressPreviewClick) return
+  if (reviewing) return
   const setup=event.target.closest('[data-assessment-part]')?.dataset.assessmentPart
   if (setup==='title'||setup==='instructions') {openSetupEditor(setup==='instructions'?'instructions':'title');return}
   const atom=event.target.closest('.mark,.working-space,.diagram')
@@ -3039,10 +3677,10 @@ for (const divider of document.querySelectorAll('.panel-resize')) {
 window.addEventListener('resize',()=>{
   if (previewRequested) fitAutomaticPreview()
 })
-window.addEventListener('beforeprint',()=>mathEditor.finish())
 window.addEventListener('pagehide',()=>{mathEditor.finish();persist()})
 document.addEventListener('visibilitychange',()=>{if (document.hidden) persist()})
 
 switchDocument(active)
 applyTheme()
 applyPreferences()
+if (transientDrafts.has(active)) editor.view.focus()

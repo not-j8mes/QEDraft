@@ -2,7 +2,7 @@ import {cleanSubquestionCell,cleanSubquestionLayout} from './subquestion-layout.
 import {cleanMarkDisplay,freshQuestion,freshSection,normalizeAssessmentMarks} from './authoring.js'
 import {cleanRunning} from './running.js'
 import {cleanPrintStyle,defaultPage,emptyDoc,pageSizes} from './model.js'
-const storageKey='qedraft.library.v1'
+export const storageKey='qedraft.library.v1'
 export function cleanPage(raw) {
   const page={...defaultPage}
   if (!raw || typeof raw!=='object') return page
@@ -18,17 +18,45 @@ export function cleanPage(raw) {
 export function createDocument(title='Untitled assessment',doc=emptyDoc,page=defaultPage,template=false) {
   return {id:crypto.randomUUID(),title,doc,page:{...page},template,updated:Date.now()}
 }
-export function loadLibrary() {
-  try {
-    const value=JSON.parse(localStorage.getItem(storageKey))
-    if (Array.isArray(value?.documents) && value.documents.length) {
-      return {...value,documents:value.documents.map(document=>({...document,page:cleanPage(document.page)}))}
-    }
-  } catch (error) { console.warn('QEDraft could not read the saved library.',error) }
-  const document=createDocument()
-  return {active:document.id,documents:[document]}
+function readableTest(item) {
+  const question=entry=>entry?.content?.type==='doc' && Array.isArray(entry.content.content) &&
+    Array.isArray(entry.children) && entry.children.every(question)
+  return typeof item?.id==='string' && typeof item.title==='string' && item.doc?.type==='doc' &&
+    (!item.assessment || (Array.isArray(item.assessment.preface) &&
+      Array.isArray(item.assessment.sections) && item.assessment.sections.length &&
+      item.assessment.sections.every(section=>Array.isArray(section?.questions)&&section.questions.every(question))))
 }
-export function saveLibrary(library) { localStorage.setItem(storageKey,JSON.stringify(library)) }
+const libraryReads=new WeakMap()
+export function loadLibrary(storage) {
+  let raw=null, library, error
+  try {
+    storage ||= globalThis.localStorage
+    raw=storage.getItem(storageKey)
+    if (raw!==null) {
+      const value=JSON.parse(raw)
+      if (!Array.isArray(value?.documents) || value.documents.some(item=>!readableTest(item)) ||
+        (value.deleted!==undefined && (!Array.isArray(value.deleted)||value.deleted.some(item=>!readableTest(item)))) ||
+        new Set(value.documents.map(item=>item.id)).size!==value.documents.length)
+        throw new Error('Invalid saved test library.')
+      library={...value,documents:value.documents.map(item=>({...item,page:cleanPage(item.page)}))}
+    }
+  } catch (failure) { error=failure }
+  library ||= {active:null,documents:[]}
+  libraryReads.set(library,{storage,raw,error})
+  return library
+}
+export function libraryRecovery(library) {
+  return libraryReads.get(library)
+}
+export function saveLibrary(library) {
+  const read=libraryReads.get(library)
+  if (read.error) throw read.error
+  if (read.storage.getItem(storageKey)!==read.raw)
+    throw new Error('The saved library changed in another tab.')
+  const raw=JSON.stringify(library)
+  if (raw!==read.raw) read.storage.setItem(storageKey,raw)
+  read.raw=raw
+}
 export function nativeFile(document) {
   return JSON.stringify({format:'qedraft',version:1,title:document.title,page:document.page,doc:document.doc,assessment:document.assessment},null,2)
 }
@@ -76,6 +104,7 @@ function validateAssessment(value,schema) {
     return {...question,
       children:raw.children.map(child=>readQuestion(child,level+1)),
       answer:validateDocument(raw.answer,schema),scheme:validateDocument(raw.scheme,schema),
+      acceptedMarks:typeof raw.acceptedMarks==='string'?raw.acceptedMarks.slice(0,10000):undefined,
       unmarked:raw.unmarked===true,marks:numeric(raw.marks,0,9999,null),category:choose(raw.category,[
         'Knowledge and Understanding','Thinking','Communication','Application',
       ],''),markFormat:choose(raw.markFormat,[0,1,2,3,4,5],0),
@@ -93,7 +122,7 @@ function validateAssessment(value,schema) {
   return {
     sections:value.sections.map(raw=>{
       if (!Array.isArray(raw?.questions)) throw new Error('The assessment section is invalid.')
-      return {...freshSection(text(raw.title,100)),questions:raw.questions.map(question=>readQuestion(question,1))}
+      return {...freshSection(text(raw.title,100)),restartNumbering:raw.restartNumbering===true,questions:raw.questions.map(question=>readQuestion(question,1))}
     }),
     printStyle:cleanPrintStyle(value.printStyle),
     partNumbering:[1,2].map((_,index)=>text(value.partNumbering?.[index],40)),
@@ -105,6 +134,7 @@ function validateAssessment(value,schema) {
     titleDesign:Array.isArray(value.titleDesign?.items) ? {
       courseWithTitle:value.titleDesign.courseWithTitle===true,
       totalPattern:text(value.titleDesign.totalPattern,80),
+      studentDateSameRow:value.titleDesign.studentDateSameRow!==false,
       layout:choose(value.titleDesign.layout,['Classic','Stacked','Compact'],'Classic'),
       items:value.titleDesign.items.filter(item=>item&&['student','date','courseCode','courseName','assessmentTitle','subtitle','className','teacher','marks','time','calculator'].includes(item.key)).slice(0,11).map(item=>({
         key:item.key,value:text(item.value,3500),enabled:item.enabled===true,bold:item.bold===true,linked:item.linked===true,
@@ -112,7 +142,7 @@ function validateAssessment(value,schema) {
       })),
     } : undefined,
     titleFields:value.titleFields&&typeof value.titleFields==='object'
-      ? Object.fromEntries(Object.entries(value.titleFields).slice(0,25).map(([key,item])=>[key,key==='linkMarks'?item===true:text(item,3500)])) : undefined,
+      ? Object.fromEntries(Object.entries(value.titleFields).slice(0,25).map(([key,item])=>[key,typeof item==='boolean'?item:text(item,3500)])) : undefined,
   }
 }
 export function safeImage(source) {

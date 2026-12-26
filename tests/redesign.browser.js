@@ -53,7 +53,7 @@ try {
   await secondPart.fill('Explain why the reciprocal is greater than one.')
   await prompt.fill('Use exact values and show your reasoning. Give reasons for each step.')
   await firstPart.press('End')
-  assert.equal(await page.locator('#selectedQuestion').textContent(),'Question 1')
+  assert.equal(await page.locator('#selectedQuestion').textContent(),'Question 1, part a')
   assert.equal(await page.locator('#questionPosition').textContent(),'1 of 1')
   assert.match(await firstPart.textContent(),/Find the exact value/)
   assert.equal(await firstPart.locator('.equation-inline').count(),1)
@@ -63,6 +63,7 @@ try {
   await page.getByRole('spinbutton',{name:'Marks for part b)',exact:true}).fill('3')
   await page.getByRole('spinbutton',{name:'Marks for part b)',exact:true}).press('Enter')
   await page.locator('#propertyFields [name=work]').selectOption('Lined')
+  await page.locator('#propertyFields details').filter({hasText:'Custom size'}).evaluate(node=>{node.open=true})
   await page.locator('#propertyFields [name=height]').fill('1.2')
   await page.locator('#outlineItems .outline-select').filter({hasText:'Use exact values'}).click()
   await page.locator('#subquestionLayout').click()
@@ -81,8 +82,10 @@ try {
   await addQuestion.click()
   await editor.fill('Model the height of a Ferris wheel over two rotations. Label the amplitude and period.')
   await page.locator('#questionMarks').fill('6')
+  await page.locator('#propertyFields .more-properties').evaluate(node=>{node.open=true})
   await page.locator('#propertyFields [name=breakBefore]').check()
   await page.locator('#propertyFields [name=work]').selectOption('Coordinate plane')
+  await page.locator('#propertyFields details').filter({hasText:'Custom size'}).evaluate(node=>{node.open=true})
   await page.locator('#propertyFields [name=height]').fill('3')
   const diagram=await page.evaluate(()=>{
     const canvas=document.createElement('canvas')
@@ -112,6 +115,7 @@ try {
 
   await editor.locator('img[src]').waitFor()
   const closePreview=page.getByRole('button',{name:'Hide preview',exact:true})
+  await page.locator('#previewToggle').click()
   await closePreview.waitFor()
   const preview=page.locator('#printEditor')
   await preview.getByRole('heading',{name:'MCR3U · Grade 11 Trigonometry Test'}).waitFor()
@@ -168,6 +172,7 @@ try {
   }
   await page.evaluate(()=>{window.print=()=>{}})
   await page.locator('#printFromPreview').click()
+  await page.locator('#reviewPrint:enabled').waitFor()
   await page.emulateMedia({media:'print'})
   const printed=await measure('#printRoot .print-page')
   assert.equal(printed.length,clean.length)

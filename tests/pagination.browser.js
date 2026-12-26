@@ -74,6 +74,7 @@ try {
       zoom.dispatchEvent(new Event('input'))
     },settings?.orientation==='Landscape')
     await page.locator('#printBtn').click()
+  await page.locator('#reviewPrint:enabled').waitFor()
     const layout=await page.evaluate(pattern=>{
       const regex=new RegExp(pattern,'g')
       const sheets=[...document.querySelectorAll('#sheets .sheet')]
@@ -144,6 +145,7 @@ try {
   })
   await page.waitForFunction(()=>document.querySelector('#docName').value==='Working space capacity')
   await page.locator('#printBtn').click()
+  await page.locator('#reviewPrint:enabled').waitFor()
   const workFragments=await page.locator('#printRoot .working-space:has(> .working-space)')
     .evaluateAll(nodes=>nodes.map(node=>parseFloat(node.style.height)))
   assert.equal(workFragments.length,2)

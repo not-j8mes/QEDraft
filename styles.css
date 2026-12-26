@@ -1444,16 +1444,6 @@ button.destructive-choice:hover:not(:disabled) {
 .question-document img[data-position="Center"] { align-self: center; margin-inline: auto; }
 .question-document img[data-position="Right"] { align-self: flex-end; margin-left: auto; }
 
-.question-document .ProseMirror > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
-  content: var(--question-placeholder);
-  float: left;
-  height: 0;
-  color: var(--text-tertiary);
-  pointer-events: none;
-}
-.question-document { --question-placeholder: "Type question text…"; }
-.question-part .question-document { --question-placeholder: "Type part text…"; }
-
 /* Question Structure Bar */
 .question-structure {
   display: flex;
@@ -1624,9 +1614,6 @@ button.destructive-choice:hover:not(:disabled) {
 }
 
 /* Empty State Card */
-#questionEditorSurface:has(#editorEmpty:not([hidden])) :is(.editor-command-bar, .question-structure, .question-properties, .selection-tools) {
-  display: none;
-}
 #questionEditorSurface:has(.math-active) .editor-empty { display: none; }
 
 #questionEditorSurface:has(.editor-empty:not([hidden])) .question-document {

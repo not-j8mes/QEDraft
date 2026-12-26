@@ -62,7 +62,7 @@ try {
   if (process.env.QEDRAFT_SCREENSHOTS) await page.screenshot({path:process.env.QEDRAFT_SCREENSHOTS+'/context-controls.png'})
   await page.locator('#addQuestion').click()
   await editor.fill('Explain your answer.')
-  await page.locator('#propertyFields details').evaluate(node=>{node.open=true})
+  await page.locator('#propertyFields details.more-properties').evaluate(node=>{node.open=true})
   await page.locator('#propertyFields [name=breakBefore]').check()
   await page.waitForFunction(()=>document.querySelector('#previewPage').options.length===2)
   await page.locator('#previewPage').selectOption('2')

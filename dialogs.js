@@ -4,11 +4,12 @@ export function createDialogs({getEditor,finishEditing}) {
   const dialog=$('modalBackdrop')
   const form=$('modalForm')
   const applyButton=$('modalApply')
-  let apply, selection, generation=0
+  let apply, selection, opener, generation=0
 
   function open(title,content,onApply,button='Apply') {
     if (!finishEditing()) return
     generation++
+    opener=document.activeElement
     selection=getEditor().state.selection
     $('modalTitle').textContent=title
     $('modalBody').replaceChildren(content)
@@ -21,10 +22,11 @@ export function createDialogs({getEditor,finishEditing}) {
     dialog.showModal()
   }
 
-  function close() {
+  function close(cancel=false) {
     generation++
     dialog.close()
-    getEditor().view.focus()
+    if (cancel && opener?.isConnected && opener.getClientRects().length) opener.focus()
+    else getEditor().view.focus()
   }
 
   form.addEventListener('submit',async event=>{
@@ -49,9 +51,8 @@ export function createDialogs({getEditor,finishEditing}) {
       if (opened===generation) applyButton.disabled=false
     }
   })
-  $('modalClose').onclick=close
-  $('modalCancel').onclick=close
-  dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
+  $('modalClose').onclick=$('modalCancel').onclick=()=>close(true)
+  dialog.addEventListener('cancel',event=>{event.preventDefault();close(true)})
 
   return {dialog,open,close,value:name=>form.elements.namedItem(name).value,get selection(){return selection}}
 }

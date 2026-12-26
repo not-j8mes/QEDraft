@@ -27,7 +27,9 @@ export function validateGraphic(spec) {
   const numbers = ['width','height','xmin','xmax','ymin','ymax','step','sides','angle']
   if (!numbers.every(key => Number.isFinite(spec[key]))) throw new Error('Use finite numbers for the graphic dimensions.')
   if (spec.width < 100 || spec.width > 1200 || spec.height < 65 || spec.height > 650) throw new Error('Use a width of 100–1200 px and height of 65–650 px.')
-  if (spec.xmin >= spec.xmax || spec.ymin >= spec.ymax || spec.step < .000001 ||
+  if (spec.xmin>=spec.xmax) throw new Error('The largest x value must be greater than the smallest.')
+  if (spec.ymin>=spec.ymax) throw new Error('The largest y value must be greater than the smallest.')
+  if (spec.step < .000001 ||
       [spec.xmin,spec.xmax,spec.ymin,spec.ymax].some(value=>Math.abs(value)>100000) ||
       (spec.xmax - spec.xmin) / spec.step > 80 || (spec.ymax - spec.ymin) / spec.step > 80)
     throw new Error('Use increasing axis ranges and an increment that gives at most 80 divisions.')

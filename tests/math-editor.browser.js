@@ -300,11 +300,13 @@ try {
 
   await page.evaluate(()=>{window.print=()=>{}})
   await page.locator('#printBtn').click()
+  await page.locator('#reviewPrint:enabled').waitFor()
   const printed=page.locator('#printRoot')
   assert((await printed.locator('[data-qe^="equation"]').count())>=20)
   assert.equal(await printed.locator('math-field,.inline-equation-editor,.ML__placeholder,[data-math-slot]').count(),0)
   assert.doesNotMatch(await printed.innerHTML(),/\\placeholder/)
   assert((await page.pdf({preferCSSPageSize:true})).length>5000)
+  await page.locator('#backToWriting').click()
   const formulas=[
     ['equationInline',String.raw`3x+5`],
     ['equationInline',String.raw`\frac{\sqrt{x^2+1}}{\frac{a_1}{b^3}}`],
@@ -340,7 +342,8 @@ try {
     range.selectNodeContents(following)
     const {x,y,width,height}=formula.getBoundingClientRect()
     const next=range.getBoundingClientRect()
-    return {x,y,width,height,lineHeight:line.getBoundingClientRect().height,nextX:next.x,nextY:next.y,
+    const origin=line.closest('.ProseMirror').getBoundingClientRect()
+    return {x:x-origin.x,y:y-origin.y,width,height,lineHeight:line.getBoundingClientRect().height,nextX:next.x-origin.x,nextY:next.y-origin.y,
       fontSize:parseFloat(getComputedStyle(formula).fontSize)}
   },{index,editing})
   for (let index=0;index<formulas.length;index++) {

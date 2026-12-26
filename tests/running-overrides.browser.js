@@ -20,6 +20,7 @@ try {
   assert.match(await panel.locator('.running-mini-body').innerText(),/Page 2 of 2/)
   await panel.getByLabel('Header divider on selected page').selectOption('hidden')
   await page.evaluate(()=>window.print=()=>{});await page.locator('#printBtn').click()
+  await page.locator('#reviewPrint:enabled').waitFor()
   assert.equal(await page.locator('#printRoot .header').nth(1).evaluate(node=>node.hidden),true)
   assert.equal(await page.locator('#printRoot .footer [data-page-number]').nth(0).textContent(),'Page 2 of 2')
   await page.locator('#exportBtn').click();const download=page.waitForEvent('download')

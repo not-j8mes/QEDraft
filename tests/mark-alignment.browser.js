@@ -10,6 +10,7 @@ try {
   await page.locator('#editor .ProseMirror').waitFor()
   await page.locator('#fileBtn').click()
   await page.locator('[data-action=sample]').first().click()
+  await page.locator('#previewToggle').click()
   const preview=page.locator('#printEditor')
   await preview.locator('.equation-inline .ML__latex').first().waitFor()
   await page.locator('#assessmentSettings').click()

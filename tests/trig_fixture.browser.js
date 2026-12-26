@@ -12,9 +12,10 @@ try {
  const errors=[]; page.on('pageerror',e=>errors.push(e.message))
  await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'})
  const menu=async(name,action)=>{await page.locator('.top-actions').getByRole('button',{name,exact:true}).click(); await page.locator(`.menu-wrap.open [data-action="${action}"]`).first().click()}
- await page.locator('.top-actions').getByRole('button',{name:'File',exact:true}).click()
- await page.getByRole('button',{name:'Import .qedraft…',exact:true}).click()
+ await page.locator('.top-actions').getByRole('button',{name:'My tests',exact:true}).click()
+ await page.getByRole('button',{name:'Open a backup…',exact:true}).click()
  await page.locator('#fileInput').setInputFiles(`${out}/MCR3U Trigonometry Part 1.qedraft`)
+ await page.locator('#previewToggle').click()
  await page.waitForTimeout(1200)
  console.log('Imported title/rows/pages:',await page.locator('#docName').inputValue(),await page.locator('.outline-row').count(),await page.locator('#sheets .sheet').count(),await page.locator('[role=alert]').allTextContents())
  const roots=page.locator('#outlineItems .outline-row[data-level]')
@@ -63,7 +64,8 @@ try {
  assert.equal(savedQuestions[8].content.content.length,2)
  const wordDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Export',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="exportWord"]').click(); const word=await wordDownload
  await word.saveAs(`${out}/MCR3U Trigonometry Part 1 - linked labels.docx`)
- await page.evaluate(()=>{window.print=()=>{}}); await page.getByRole('button',{name:'Print / PDF'}).click()
+ await page.evaluate(()=>{window.print=()=>{}}); await page.locator('#printBtn').click()
+ await page.locator('#reviewPrint:enabled').waitFor()
  const pdf=await page.pdf({preferCSSPageSize:true}); assert(pdf.length>5000)
  const {writeFileSync}=await import('node:fs'); writeFileSync(`${out}/MCR3U Trigonometry Part 1 - linked labels.pdf`,pdf)
  await page.locator('#fileInput').setInputFiles(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`)
