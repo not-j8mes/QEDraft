@@ -71,7 +71,7 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 
 **Never change without separate approval:** the `qedraft.library.v1` key, the version 1 file format, printed output, mark calculations, question numbering, or files in `output/pdf`.
 
-### Phase 0. Baseline and data-loss fixes
+### Phase 0. Baseline and data-loss fixes (done 2026-12-26)
 
 | Step | Files | Done when |
 | --- | --- | --- |
@@ -138,10 +138,10 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 ```sh
 npm test
 npm run build
-npm run test:browser   # added in 0.2, needs the dev server
+npm run test:browser   # builds to a temporary folder, no dev server needed
 ```
 
-Until 0.2 lands, start `npm run dev`, then run each `tests/*.browser.js` file with `node`. Run `trig_fixture` only in a copy, because it writes to `output/pdf`.
+Add suite names to run only some, such as `npm run test:browser -- data-safety`. To regenerate the committed trigonometry examples on purpose, start `npm run dev`, then run `QEDRAFT_OUTPUT=output/pdf node tests/trig_fixture.browser.js`.
 
 **Added in Phase 4:** `npm run lint` (ESLint) and `npm run typecheck` (`tsc --noEmit --allowJs --checkJs`). Neither exists today.
 

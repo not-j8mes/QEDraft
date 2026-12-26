@@ -18,6 +18,7 @@ import {TableKit} from '@tiptap/extension-table'
 import Image from '@tiptap/extension-image'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import {CellSelection} from '@tiptap/pm/tables'
+import {GapCursor} from '@tiptap/pm/gapcursor'
 import {loadMath,mathRuntime} from './math-runtime.js'
 import {createMathEditor,InlineEquationEditor} from './math-editor.js'
 import {
@@ -875,7 +876,20 @@ function insert(node,replace=false) {
     const {from,to}=editor.state.selection
     return chain.insertContentAt({from,to},node).run()
   }
-  return chain.insertContent(node).run()
+  // A selected object stays put: new content goes after it.
+  const {selection}=editor.state
+  const inserted=selection instanceof NodeSelection
+    ? chain.insertContentAt(selection.to,node,{updateSelection:true}).run()
+    : chain.insertContent(node).run()
+  // Leave the cursor right after a new object, so typing cannot replace it. The gap
+  // cursor covers objects with no text after them, such as the last one in a table cell.
+  if (editor.state.selection instanceof NodeSelection) {
+    const {doc,selection:{to}}=editor.state
+    const after=doc.resolve(to)
+    const next=!after.nodeAfter?.isTextblock && GapCursor.valid(after) ? new GapCursor(after) : Selection.findFrom(after,1,true)
+    if (next) editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView())
+  }
+  return inserted
 }
 function paragraphAttrs(attrs) {
   const {$from,from,to}=editor.state.selection
