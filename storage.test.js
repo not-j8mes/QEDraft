@@ -36,3 +36,16 @@ test('preferences move to their own key and fall back to the old place',()=>{
   store.savePreferences(mine,{showOutline:undefined},storage)
   assert.deepEqual(store.loadPreferences({},storage),{theme:'light'})
 })
+test('content is stored once, and tests without an assessment keep their document',()=>{
+  const storage=fakeStorage()
+  const library=store.loadLibrary(storage)
+  const current=testNamed('Current','unique prompt')
+  const legacy=store.createDocument('Legacy',text('legacy prompt'))
+  library.documents.push(current,legacy)
+  library.deleted=[testNamed('Gone','deleted prompt')]
+  store.saveLibrary(library)
+  const raw=storage.getItem(store.storageKey)
+  for (const value of ['unique prompt','legacy prompt','deleted prompt']) assert.equal(raw.split(value).length,2,value)
+  assert.deepEqual(current.doc,text('unique prompt'))
+  assert.deepEqual(store.loadLibrary(storage).documents[1].doc,text('legacy prompt'))
+})

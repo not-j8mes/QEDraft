@@ -67,12 +67,20 @@ export function loadLibrary(storage) {
 export function libraryRecovery(library) {
   return libraryReads.get(library)
 }
+// The printed document is rebuilt from the assessment whenever a test opens, so storing
+// it too would only keep a second copy of every picture. Tests from before assessments
+// existed have nothing else to rebuild from and keep theirs.
+const storedTest=item=>item.assessment ? {...item,doc:emptyDoc} : item
+function storedLibrary(library) {
+  return JSON.stringify({...library,documents:library.documents.map(storedTest),
+    ...(library.deleted?{deleted:library.deleted.map(storedTest)}:{})})
+}
 export function saveLibrary(library) {
   const read=libraryReads.get(library)
   if (read.error) throw read.error
   if (read.storage.getItem(storageKey)!==read.raw)
     throw new Error('The saved library changed in another tab.')
-  const raw=JSON.stringify(library)
+  const raw=storedLibrary(library)
   if (raw!==read.raw) read.storage.setItem(storageKey,raw)
   read.raw=raw
 }
