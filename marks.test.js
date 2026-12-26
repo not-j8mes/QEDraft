@@ -69,3 +69,29 @@ test('legacy presentation does not override the assessment mark settings',()=>{
   assert.equal(first.attrs.align,'Right margin')
   assert.equal(first.attrs.format,0)
 })
+
+test('end marks follow all prompt paragraphs and inline equations before diagrams, work, and parts',()=>{
+  const question=freshQuestion({type:'doc',content:[
+    {type:'paragraph',content:[text('First prompt')]},
+    {type:'paragraph',content:[text('Next prompt '),{type:'equationInline',attrs:{latex:'x^2'}}]},
+    {type:'diagram',attrs:{height:120}},
+    {type:'paragraph',content:[text('Caption or later note')]},
+  ]})
+  question.marks=4
+  question.work='Lines'
+  const child=freshQuestion(doc(text('Part')))
+  child.marks=2
+  question.children.push(child)
+  const data=dataFor(question)
+  data.markDisplay=[{enabled:true,format:1,placement:'end'},{enabled:true,format:1,placement:'end'}]
+  const out=composeAssessment(data).content[0]
+  assert.deepEqual(out.content.slice(0,2).map(b=>b.type),['paragraph','paragraph'])
+  assert.equal(out.content[1].content.at(-1).type,'assessmentMark')
+  assert.equal(out.content[2].type,'diagram')
+  assert.equal(out.content[3].content[0].text,'Caption or later note')
+  assert.equal(out.content[4].type,'workingSpace')
+  assert.equal(out.content[5].type,'subquestionRow')
+  const childOut=out.content[5].content[0].content[0]
+  assert.equal(childOut.type,'question')
+  assert.equal(childOut.content[0].content.at(-1).type,'assessmentMark')
+})

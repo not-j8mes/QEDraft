@@ -86,8 +86,28 @@ export function cleanRunning(raw) {
     headerDistance:distance(raw.headerDistance,36),
     footerDistance:distance(raw.footerDistance,36),
     headerDivider:raw.headerDivider===true,footerDivider:raw.footerDivider===true,
+    pageOverrides:Object.fromEntries(Object.entries(raw.pageOverrides||{}).filter(([key,value])=>/^\d{1,4}$/.test(key)&&value&&typeof value==='object').map(([key,value])=>[key,{
+      ...['header','footer'].reduce((out,region)=>{if(['hidden','custom'].includes(value[region]))out[region]=value[region];if(Array.isArray(value[region+'Content']))out[region+'Content']=value[region+'Content'].slice(0,3).map(normalized);return out},{}),
+      ...(value.divider==='hidden'||value.divider==='custom'?{divider:value.divider}:{}),
+      ...['header','footer'].reduce((out,region)=>{const mode=value[region+'DividerMode'];if(mode==='hidden'||mode==='custom')out[region+'DividerMode']=mode;out[region+'Divider']=value[region+'Divider']===true;return out},{}),
+    }])),
     ...Object.fromEntries(runningKeys.map(key=>[key,runningPositions.map((_,index)=>normalized(raw[key]?.[index]))])),
   }
+}
+export function customRunningCells(values) {
+  return [0,1,2].map(index=>{
+    const text=String(values[index]||'')
+    const content=[]
+    const pattern=/\{\{(page|pages|course|title|date)\}\}/ig
+    let cursor=0
+    for(const match of text.matchAll(pattern)) {
+      if(match.index>cursor) content.push({type:'text',text:text.slice(cursor,match.index)})
+      content.push(match[1].toLowerCase()==='page'||match[1].toLowerCase()==='pages'?{type:'pageNumber',attrs:{format:match[1].toLowerCase()==='pages'?'total':'number'}}:{type:'runningField',attrs:{kind:match[1].toLowerCase()}})
+      cursor=match.index+match[0].length
+    }
+    if(cursor<text.length)content.push({type:'text',text:text.slice(cursor)})
+    return {type:'doc',content:[{type:'paragraph',...(content.length?{content}: {})}]}
+  })
 }
 export function runningSettings(page) {
   if (page.running) return page.running
@@ -122,8 +142,13 @@ export function toggleNumbers(page) {
   return {...running,footer:withNumbers(running.footer,!hasNumber),firstFooter:withNumbers(running.firstFooter,!hasNumber)}
 }
 export function runningRegion(running,region,pageNumber,fields={}) {
+  const override=running.pageOverrides?.[pageNumber]
+  if (override?.[region]==='hidden') { const hidden=document.createElement('div'); hidden.className='running '+region; hidden.hidden=true; return hidden }
   const key=pageNumber===1 && running.differentFirst ? (region==='header'?'firstHeader':'firstFooter') : region
-  const cells=running[key]
+  const cells=override?.[region]==='custom'&&Array.isArray(override[region+'Content'])?override[region+'Content']:running[key]
+  const dividerMode=override?.[region+'DividerMode']||override?.divider
+  if (dividerMode==='hidden') running={...running,[region+'Divider']:false}
+  if (dividerMode==='custom') running={...running,[region+'Divider']:override[region+'Divider']===true}
   const result=document.createElement('div')
   result.className='running '+region
   result.dataset.divider=String(running[region+'Divider']===true)

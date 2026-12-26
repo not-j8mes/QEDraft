@@ -108,7 +108,8 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     measurement.style.width=(width-page.left-page.right)+'px'
     const clearance=pixels(getComputedStyle(measurement).getPropertyValue('--running-gap'))*4/3||12
     const reserve=(region,distance,margin)=>{
-      const candidates=[1,2].map(number=>runningRegion(settings,region,number,getFields()))
+      const pageNumbers=new Set([1,2,...Object.keys(settings.pageOverrides||{}).map(Number).filter(Number.isFinite)])
+      const candidates=[...pageNumbers].map(number=>runningRegion(settings,region,number,getFields()))
       measureRoot.replaceChildren(...candidates)
       const tallest=Math.max(...candidates.map(node=>node.getBoundingClientRect().height))
       return Math.max(margin,tallest ? distance+tallest+clearance : 0)

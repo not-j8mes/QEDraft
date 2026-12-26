@@ -2504,7 +2504,7 @@ button.destructive-choice:hover:not(:disabled) {
 .subquestion-cell .diagram, .subquestion-cell .working-space, .subquestion-cell img { max-width: 100%; }
 .subquestion-row.pagination-wide { display: flex; flex-direction: column; align-items: flex-start; }
 .subquestion-row.pagination-wide > .subquestion-cell { width: calc((100% - (var(--layout-columns) - 1) * var(--layout-column-gap)) * var(--column-fraction) + (var(--layout-span) - 1) * var(--layout-column-gap)); max-width: 100%; }
-.subquestion-row[data-grid-separators="true"] > .subquestion-cell + .subquestion-cell { border-left: 1px solid #c7d0dc; padding-left: 5px; }
+.subquestion-row[data-grid-separators="true"] > .subquestion-cell + .subquestion-cell { border-left: var(--divider-weight, 1px) solid var(--divider-color, #000); padding-left: 5px; }
 .subquestion-row[data-grid-borders="true"] > .subquestion-cell { border: 1px solid #c7d0dc; padding: 4px; }
 
 .working-space, .diagram { display: block; max-width: 100%; margin: var(--graphic-gap, 7px) 0; }

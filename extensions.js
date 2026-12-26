@@ -144,13 +144,13 @@ export const Columns=Node.create({
 })
 export const SubquestionRow=Node.create({
   name:'subquestionRow',group:'block',content:'subquestionCell+',
-  addAttributes:()=>storedAttrs({weights:[1],columnGap:20,rowGap:8,alignment:'independent',borders:false,separators:false}),
+  addAttributes:()=>storedAttrs({weights:[1],columnGap:20,rowGap:8,alignment:'independent',borders:false,separators:false,dividerWeight:1,dividerColor:'#000000'}),
   parseHTML:()=>[{tag:'div.subquestion-row'}],
   renderHTML:({node,HTMLAttributes})=>{
     const {weights,columnGap,rowGap,alignment}=node.attrs
     const template=(Array.isArray(weights)?weights:[1]).slice(0,4).map(value=>`minmax(0,${Number(value)||1}fr)`).join(' ')
     return ['div',mergeAttributes(HTMLAttributes,{class:'subquestion-row','data-row-alignment':alignment,'data-grid-borders':node.attrs.borders,'data-grid-separators':node.attrs.separators,
-      style:`grid-template-columns:${template};column-gap:${Number(columnGap)||0}px;--layout-column-gap:${Number(columnGap)||0}px;--layout-columns:${Array.isArray(weights)?weights.length:1};margin-bottom:${Number(rowGap)||0}px`}),0]
+      style:`grid-template-columns:${template};column-gap:${Number(columnGap)||0}px;--layout-column-gap:${Number(columnGap)||0}px;--layout-columns:${Array.isArray(weights)?weights.length:1};--divider-weight:${Number(node.attrs.dividerWeight)||1}px;--divider-color:${node.attrs.dividerColor||'#000000'};margin-bottom:${Number(rowGap)||0}px`}),0]
   },
 })
 export const SubquestionCell=Node.create({

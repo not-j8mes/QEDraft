@@ -239,7 +239,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
             used+=span
           }
           for (const width of tracks.slice(used)) cells.push(tableCell([],{width:{type:WidthType.DXA,size:twips(width)}}))
-          blocks.push(new Table({width:{type:WidthType.DXA,size:twips(context.width)},columnWidths:tracks.map(twips),borders:attrs.borders ? undefined : attrs.separators ? {...borderless,insideVertical:{style:BorderStyle.SINGLE,size:4,color:'D5DAE3'}} : borderless,
+          blocks.push(new Table({width:{type:WidthType.DXA,size:twips(context.width)},columnWidths:tracks.map(twips),borders:attrs.borders ? undefined : attrs.separators ? {...borderless,insideVertical:{style:BorderStyle.SINGLE,size:Math.max(1,Math.round((attrs.dividerWeight||1)*6)),color:(attrs.dividerColor||'#000000').replace('#','').toUpperCase()}} : borderless,
             rows:[new TableRow({children:cells})]}))
           if (attrs.rowGap) blocks.push(new Paragraph({spacing:{line:twips(attrs.rowGap),lineRule:'exact',after:0}}))
           break

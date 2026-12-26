@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {cleanRunning,runningSettings,withNumbers} from './running.js'
+import {cleanRunning,runningSettings,withNumbers,customRunningCells} from './running.js'
 
 test('running settings preserve legacy content and round-trip page formats, dates and divider choices',()=>{
   const legacy=runningSettings({header:'Course work',footer:'Keep this text',numbers:true})
@@ -36,4 +36,16 @@ test('page-number switches update existing tokens without discarding text, other
   const enabled=withNumbers(disabled,true,'total')
   assert.equal(enabled[2].content[0].content[0].attrs.format,'total')
   assert.deepEqual(enabled[0],disabled[0])
+})
+
+test('custom page running content preserves tokens independently per physical page',()=>{
+  const source=runningSettings({})
+  const pageOverrides={'2':{header:'custom',headerContent:customRunningCells(['Exam {{course}}','','Page {{page}} of {{pages}}']),footer:'hidden',divider:'hidden'}}
+  const saved=cleanRunning({...source,pageOverrides})
+  assert.equal(saved.pageOverrides['2'].headerContent[0].content[0].content[1].attrs.kind,'course')
+  assert.equal(saved.pageOverrides['2'].headerContent[2].content[0].content[1].attrs.format,'number')
+  assert.equal(saved.pageOverrides['2'].headerContent[2].content[0].content[3].attrs.format,'total')
+  assert.equal(saved.header[0].content[0].content?.length||0,source.header[0].content[0].content?.length||0)
+  assert.equal(saved.pageOverrides['2'].footer,'hidden')
+  assert.equal(saved.pageOverrides['2'].divider,'hidden')
 })

@@ -354,6 +354,8 @@
   .running-switch input:checked::before { transform: translateX(12px); background: #fff; }
   .running-switch input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   .running-page-tabs { display: flex; width: fit-content; gap: 2px; padding: 3px; background: var(--bg-subtle); border-radius: var(--radius-md); }
+  .running-custom-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .running-custom-fields input { min-width: 0; width: 100%; }
   .running-page-tabs button { min-height: 30px; padding: 3px 16px; font-size: var(--text-xs); }
   .running-page-tabs button[aria-selected="true"] { background: var(--bg-surface); box-shadow: var(--shadow-xs); }
   .running-formatting { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); overflow-x: auto; padding: 3px 0; scrollbar-width: thin; }

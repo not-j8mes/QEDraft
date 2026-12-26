@@ -5,7 +5,7 @@ import {renderOutline,questionText as outlineQuestionText,presentQuestion as ren
 import {cleanSubquestionCell,cleanSubquestionLayout,effectiveLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
 import {Fragment,Slice} from '@tiptap/pm/model'
 import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,migrateAssessment,markIssue,questionMarks,totals} from './authoring.js'
-import {cleanRunning,createRunningEditor,runningKeys,runningPositions,runningSettings,runningRegion,withNumbers,toggleNumbers} from './running.js'
+import {cleanRunning,createRunningEditor,runningKeys,runningPositions,runningSettings,runningRegion,withNumbers,toggleNumbers,customRunningCells} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -1020,6 +1020,37 @@ function runningDialog(key='header',panel=null) {
     return box
   }
   const top=element('div','running-top-controls')
+  const pageOverride=element('select'); pageOverride.setAttribute('aria-label','Page override'); pageOverride.name='overridePage'
+  pageOverride.dataset.pageOverride=''
+  pageOverride.append(option('All pages','all'))
+  const availablePages=new Set([1,2,...Array.from({length:Math.max(0,$('sheets').children.length)},(_,index)=>index+1),...Object.keys(config.pageOverrides||{}).map(Number).filter(Number.isFinite)])
+  for(const n of [...availablePages].sort((a,b)=>a-b)) pageOverride.append(option(`Page ${n}`,String(n)))
+  const overrideModes={}
+  for (const region of ['header','footer']) {
+    const select=element('select'); select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} on selected page`); select.name=`override${region[0].toUpperCase()+region.slice(1)}`
+    select.dataset.pageRegion=region
+    select.append(option(`Inherit ${region}`,'inherit'),option(`Hide ${region}`,'hidden'),option(`Custom ${region}`,'custom'))
+    overrideModes[region]=select
+  }
+  const dividerModes={}
+  for(const region of ['header','footer']) {
+    const select=element('select');select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} divider on selected page`);select.name=`override${region[0].toUpperCase()+region.slice(1)}Divider`;select.dataset.pageDivider=region
+    select.append(option(`Inherit ${region} divider`,'inherit'),option(`Hide ${region} divider`,'hidden'),option(`Show ${region} divider`,'custom'))
+    dividerModes[region]=select
+  }
+  top.append(pageOverride,overrideModes.header,overrideModes.footer,dividerModes.header,dividerModes.footer)
+  const overrideHint=element('span','field-hint','Overrides apply to this physical page number after pagination.')
+  top.append(overrideHint)
+  const customFields=element('div','running-custom-fields')
+  const customInputs={}
+  for(const region of ['header','footer']) for(let index=0;index<3;index++) {
+    const input=element('input'); input.type='text'; input.name=`custom-${region}-${index}`
+    input.setAttribute('aria-label',`Custom ${region} ${runningPositions[index].toLowerCase()} text`)
+    input.placeholder=`${runningPositions[index]} slot · tokens: {{page}}, {{pages}}, {{course}}, {{title}}, {{date}}`
+    customInputs[`${region}${index}`]=input
+    customFields.append(input)
+  }
+  content.append(customFields)
   const different=switchControl('differentFirst','Different first page',config.differentFirst)
   const tabs=element('div','running-page-tabs')
   tabs.setAttribute('role','tablist')
@@ -1206,10 +1237,15 @@ function runningDialog(key='header',panel=null) {
     const count=Math.max(1,$('sheets').children.length)
     const page=first||!config.differentFirst?1:Math.min(2,count)
     // A one-page assessment can still preview the template for later pages.
-    const settings=first?config:{...config,differentFirst:false}
+    const settings={...(first?config:{...config,differentFirst:false}),pageOverrides:config.pageOverrides}
+    const selected=pageOverride.value
+    if(selected!=='all') settings.pageOverrides={...config.pageOverrides,[selected]:{...(config.pageOverrides?.[selected]||{}),
+      ...Object.fromEntries(['header','footer'].flatMap(region=>[[region,overrideModes[region].value],[region+'DividerMode',dividerModes[region].value]])),
+      ...Object.fromEntries(['header','footer'].filter(region=>overrideModes[region].value==='custom').map(region=>[region+'Content',customRunningCells([0,1,2].map(index=>customInputs[`${region}${index}`].value))]))}}
     miniBody.replaceChildren(...['header','footer'].map(region=>{
       const row=element('div','running-mini-row')
-      const band=runningRegion(settings,region,page,{...runningFields(),pageCount:count})
+      const previewPage=selected==='all'?page:Number(selected)||page
+      const band=runningRegion(settings,region,previewPage,{...runningFields(),pageCount:count})
       if (band.hidden) {band.hidden=false;band.style.gridTemplateColumns='1fr';band.replaceChildren(element('span','running-mini-empty','No '+region+' text'))}
       row.append(element('span','running-mini-label',region==='header'?'Header':'Footer'),band)
       return row
@@ -1239,6 +1275,23 @@ function runningDialog(key='header',panel=null) {
     collect()
     const values={...config,differentFirst:form.has('differentFirst'),headerDistance:Number(form.get('headerDistance'))*96,footerDistance:Number(form.get('footerDistance'))*96,
       headerDivider:form.has('headerDivider'),footerDivider:form.has('footerDivider')}
+    if(form.get('overridePage')!=='all') {
+      const pageKey=form.get('overridePage'),prior={...(config.pageOverrides?.[pageKey]||{})}
+      for(const region of ['header','footer']) {
+        const mode=form.get(`override${region[0].toUpperCase()+region.slice(1)}`)||'inherit'
+        if(mode==='inherit') { delete prior[region]; delete prior[region+'Content'] }
+        else {
+          prior[region]=mode
+          if(mode==='custom') prior[region+'Content']=customRunningCells([0,1,2].map(index=>form.get(`custom-${region}-${index}`)))
+        }
+      }
+      for(const region of ['header','footer']) {
+        const divider=form.get(`override${region[0].toUpperCase()+region.slice(1)}Divider`)||'inherit'
+        if(divider==='inherit') { delete prior[region+'DividerMode']; delete prior[region+'Divider'] }
+        else { prior[region+'DividerMode']=divider; prior[region+'Divider']=divider==='custom' }
+      }
+      values.pageOverrides={...config.pageOverrides,[pageKey]:prior}
+    }
     for (const region of runningKeys) {
       if (values[region].some(doc=>JSON.stringify(doc).length>16000 || doc.content.reduce((count,p)=>count+1+(p.content||[]).reduce((n,item)=>n+(item.text?.length||1),0),0)>3450))
         throw new Error('Shorten the header or footer text before saving.')
@@ -1259,15 +1312,41 @@ function runningDialog(key='header',panel=null) {
       status.textContent=error.message
     }
   }
+  function customCellText(cell) {
+    const token=node=>node.type==='pageNumber'?(node.attrs?.format==='total'?'{{pages}}':'{{page}}'):node.type==='runningField'?`{{${node.attrs?.kind||'title'}}}`:''
+    return (cell?.content||[]).flatMap(p=>p.content||[]).map(node=>node.type==='text'?node.text:token(node)).join('')
+  }
+  function syncOverrideControls() {
+    const selected=pageOverride.value,override=config.pageOverrides?.[selected]||{}
+    for(const region of ['header','footer']) overrideModes[region].value=override[region]||'inherit'
+    for(const region of ['header','footer']) dividerModes[region].value=override[region+'DividerMode']||override.divider||'inherit'
+    for(const region of ['header','footer']) {
+      const custom=overrideModes[region].value==='custom'
+      for(let index=0;index<3;index++) {
+        const input=customInputs[`${region}${index}`]
+        input.hidden=!custom
+        if(document.activeElement!==input) input.value=customCellText(override[region+'Content']?.[index])
+      }
+    }
+  }
   if (panel) {
     panel.append(content)
     panel.addEventListener('input',event=>{
       if (event.target.matches('[name=headerDistance],[name=footerDistance]')&&panel.checkValidity()) {savePanel();renderMini()}
     })
     panel.addEventListener('change',event=>{
-      if (event.target.matches('[name=headerDivider],[name=footerDivider]')) {savePanel();renderMini()}
+      if (event.target.matches('[name=overridePage]')) syncOverrideControls()
+      if (event.target.matches('[name=overrideHeader],[name=overrideFooter]')) for(const region of ['header','footer']) for(let index=0;index<3;index++) customInputs[`${region}${index}`].hidden=overrideModes[region].value!=='custom'
+      if (event.target.matches('[name=headerDivider],[name=footerDivider],[name=overridePage],[name=overrideHeader],[name=overrideFooter],[name=overrideHeaderDivider],[name=overrideFooterDivider]')) {savePanel();renderMini()}
     })
+    panel.addEventListener('input',event=>{if(event.target.matches('[name^="custom-"]')){savePanel();renderMini()}else if(event.target.matches('[name=headerDistance],[name=footerDistance]')&&panel.checkValidity()){savePanel();renderMini()}})
   } else openDialog('Header and footer',content,apply,'Save')
+  pageOverride.addEventListener('change',syncOverrideControls)
+  $('sheets').addEventListener('click',event=>{
+    const sheet=event.target.closest('.sheet')
+    if(sheet&&panel?.isConnected){pageOverride.value=String([...$('sheets').children].indexOf(sheet)+1);syncOverrideControls()}
+  })
+  syncOverrideControls()
   showPage(first)
   activeEditor()?.commands.focus('end')
   const observer=new MutationObserver(renderMini)
@@ -1320,16 +1399,22 @@ function insertTitleNodes(content) {
 function titleDialogInsert() {
   const defaults=active.assessment.titleFields||{}
   const content=fields(titleFields.map(([key,label,value])=>field(key,label,defaults[key]??value)),true)
+  const rowOptions=fields([
+    {key:'studentDateSameRow',label:'Place Name and Date on the same row',type:'checkbox',value:defaults.studentDateSameRow!==false},
+    field('studentAlignment','Name alignment',defaults.studentAlignment||'left',[['Left','left'],['Right','right']]),
+    field('dateAlignment','Date alignment',defaults.dateAlignment||'right',[['Left','left'],['Right','right']]),
+  ],true)
   const rest=element('div','dialog-fields')
   const linked=control({key:'linkMarks',label:'Link total marks to assessment marks',type:'checkbox',value:defaults.linkMarks})
   const instructions=control({key:'instructions',label:'Assessment instructions',type:'textarea',value:defaults.instructions})
   const calculator=control(field('calculator','Calculator permission',defaults.calculator||'Unspecified',['Unspecified','Calculator permitted','Calculator not permitted']))
-  rest.append(content,linked,calculator,instructions)
+  rest.append(content,rowOptions,linked,calculator,instructions)
   openDialog('Insert Test Title',rest,form=>{
     const value=key=>String(form.get(key)||'').trim()
     const result=[]
     const student=value('student'), date=value('date')
-    if (student && date) result.push({type:'columns',attrs:{count:2},content:[titleParagraph(student),titleParagraph(date,'right')]})
+    if (student && date && form.has('studentDateSameRow')) result.push({type:'columns',attrs:{count:2},content:[titleParagraph(student,form.get('studentAlignment')),titleParagraph(date,form.get('dateAlignment'))]})
+    else if (student && date) { result.push(titleParagraph(student)); result.push(titleParagraph(date,'right')) }
     else if (student || date) result.push(titleParagraph(student||date,student?'left':'right'))
     const course=[value('courseCode'),value('courseName')].filter(Boolean).join(' – ')
     if (course) result.push(titleParagraph(course,'center',[{type:'bold'}]))
@@ -1348,7 +1433,7 @@ function titleDialogInsert() {
       else if (value('instructions')) result.push({type:'paragraph',attrs:{qePart:'instructions'}})
     }
     if (value('calculator')!=='Unspecified') result.push(titleParagraph(value('calculator')+'.'))
-    active.assessment.titleFields={...Object.fromEntries(form),linkMarks:form.has('linkMarks')}
+    active.assessment.titleFields={...Object.fromEntries(form),studentDateSameRow:form.has('studentDateSameRow'),linkMarks:form.has('linkMarks')}
     delete active.assessment.titleDesign
     insertTitleNodes(result)
   },'Insert')
@@ -1451,11 +1536,28 @@ const titleSpecs=[
 function titleDesign() {
   const stored=active.assessment.titleDesign
   if (stored) return structuredClone(stored)
-  const legacy=active.assessment.titleFields||{}
-  return {layout:'Classic',totalPattern:'Total marks: {total}',items:titleSpecs.map(([key,label,defaultValue])=>({
+  const legacy={...(active.assessment.titleFields||{})}
+  const preface=active.assessment.preface||[]
+  // Older documents often store Name and Date in one paragraph separated by tabs.
+  // Split only that matching row so the rest of the cover stays untouched.
+  const textOf=node=>node.type==='text'?node.text:node.type==='tabCharacter'?'\t':(node.content||[]).map(textOf).join('')
+  const row=preface.find(node=>node.type==='paragraph'&&/\bName\s*:/i.test(textOf(node))&&/\bDate\s*:/i.test(textOf(node)))
+  if (row) {
+    const text=textOf(row)
+    const match=text.match(/(Name\s*:\s*.*?)(?:\s+Date\s*:\s*)(.*)$/i)
+    if (match) {legacy.student=match[1].trim();legacy.date='Date: '+match[2].trim();legacy.studentDateSameRow=true}
+  }
+  let totalPattern='Total marks: {total}'
+  const existingTotal=preface.map(textOf).find(text=>/\/\s*\d+\s*marks/i.test(text))
+  if (existingTotal) {
+    totalPattern=existingTotal.replace(/\/\s*\d+\s*marks/i,'/{total} marks')
+    legacy.marks=existingTotal
+    legacy.linkMarks=false
+  }
+  return {layout:'Classic',studentDateSameRow:legacy.studentDateSameRow!==false,totalPattern,legacyPreface:!stored&&Boolean(row),legacyBlocks:!stored?structuredClone(preface):undefined,items:titleSpecs.map(([key,label,defaultValue])=>({
     key,value:legacy[key]??(key==='assessmentTitle'?(active.title==='Untitled assessment'?defaultValue:active.title):defaultValue),
     enabled:key==='marks' ? legacy.linkMarks!==false||Boolean(legacy.marks) : key==='calculator' ? Boolean(legacy[key]&&legacy[key]!=='Unspecified') : Boolean(legacy[key]??defaultValue),
-    alignment:'auto',bold:['assessmentTitle','courseCode','courseName'].includes(key),size:'',
+    alignment:key==='student'?(legacy.studentAlignment||'left'):key==='date'?(legacy.dateAlignment||'right'):'auto',bold:['assessmentTitle','courseCode','courseName'].includes(key),size:'',
     linked:key==='marks'&&(legacy.linkMarks!==false||!legacy.marks),
   }))}
 }
@@ -1478,6 +1580,25 @@ function titleNode(item,layout,totalPattern) {
 }
 function applyTitleDesign(design) {
   const data=active.assessment
+  if (design.legacyPreface && design.legacyBlocks) {
+    const blocks=structuredClone(design.legacyBlocks)
+    const textOf=node=>node.type==='text'?node.text:node.type==='tabCharacter'?'\t':(node.content||[]).map(textOf).join('')
+    const index=blocks.findIndex(node=>node.type==='paragraph'&&/\bName\s*:/i.test(textOf(node))&&/\bDate\s*:/i.test(textOf(node)))
+    if (index>=0) {
+      const raw=blocks[index]
+      const original=textOf(raw)
+      const match=original.match(/(Name\s*:\s*.*?)(?:\s+Date\s*:\s*)(.*)$/i)
+      if (match) {
+        const bold=[{type:'bold'}]
+        const student={type:'paragraph',attrs:{qePart:'title',textAlign:design.items.find(item=>item.key==='student')?.alignment==='right'?'right':'left'},content:[textNode(match[1].trim(),bold)]}
+        const date={type:'paragraph',attrs:{qePart:'title',textAlign:design.items.find(item=>item.key==='date')?.alignment==='left'?'left':'right'},content:[textNode('Date: '+match[2].trim(),bold)]}
+        blocks.splice(index,1,...(design.studentDateSameRow===false?[student,date]:[{type:'columns',attrs:{count:2,titleRow:true,letterWidth:true},content:[student,date]}]))
+      }
+    }
+    data.preface=blocks
+    data.titleDesign=structuredClone(design)
+    updateAssessment();paginator.settings();return
+  }
   let instructions=data.preface.filter(node=>node.attrs?.qePart==='instructions')
   if (!instructions.length && !data.titleDesign) {
     const legacy=data.titleFields?.instructions
@@ -1504,9 +1625,9 @@ function applyTitleDesign(design) {
   for (let i=0;i<printable.length;i++) {
     const {item,block}=printable[i]
     const next=printable[i+1]
-    const pair=design.layout!=='Stacked' && item.key==='student' && next?.item.key==='date'
+    const pair=design.studentDateSameRow!==false && design.layout!=='Stacked' && item.key==='student' && next?.item.key==='date'
     if (pair) {
-      title.push({type:'columns',attrs:{count:2,titleRow:true},content:[block,next.block]})
+      title.push({type:'columns',attrs:{count:2,titleRow:true,letterWidth:true},content:[block,next.block]})
       i++
     } else title.push(block)
   }
@@ -1547,7 +1668,7 @@ function mountTitlePanel(panel) {
       const row=element('div','title-field')
       const tools=element('div','title-field-heading')
       const enabled=control({key:'enabled',label,type:'checkbox',value:item.enabled})
-      enabled.querySelector('input').onchange=event=>{item.enabled=event.target.checked;applyTitleDesign(design);setDisabled()}
+      enabled.querySelector('input').onchange=event=>{item.enabled=event.target.checked;design.legacyPreface=false;applyTitleDesign(design);setDisabled()}
       tools.append(enabled)
       for (const [offset,icon,direction] of [[-1,ArrowUp,'up'],[1,ArrowDown,'down']]) {
         const button=element('button')
@@ -1557,7 +1678,7 @@ function mountTitlePanel(panel) {
         button.disabled=index+offset<0||index+offset>=design.items.length
         button.onclick=()=>{
           ;[design.items[index],design.items[index+offset]]=[design.items[index+offset],design.items[index]]
-          applyTitleDesign(design);render()
+          design.legacyPreface=false;applyTitleDesign(design);render()
         }
         tools.append(button)
       }
@@ -1565,21 +1686,21 @@ function mountTitlePanel(panel) {
       const value=item.key==='calculator'?control(field('value','Permission',item.value,[['Choose…',''],'Calculator permitted','Calculator not permitted'])):control(field('value','Text',item.value))
       const input=value.querySelector('input,select')
       input.setAttribute('aria-label',label+' text')
-      input.oninput=()=>{item.value=input.value;applyTitleDesign(design)}
+      input.oninput=()=>{item.value=input.value;design.legacyPreface=false;applyTitleDesign(design)}
       const alignment=control(field('alignment','Alignment',item.alignment,[['Default','auto'],['Left','left'],['Centre','center'],['Right','right']]))
-      alignment.querySelector('select').onchange=event=>{item.alignment=event.target.value;applyTitleDesign(design)}
+      alignment.querySelector('select').onchange=event=>{item.alignment=event.target.value;design.legacyPreface=false;applyTitleDesign(design)}
       const size=control(num('fieldSize','Size (pt)',item.size,6,72))
       size.querySelector('input').oninput=event=>{
-        if (event.target.validity.valid) {item.size=event.target.value;applyTitleDesign(design)}
+        if (event.target.validity.valid) {item.size=event.target.value;design.legacyPreface=false;applyTitleDesign(design)}
       }
       const bold=control({key:'bold',label:'Bold',type:'checkbox',value:item.bold})
-      bold.querySelector('input').onchange=event=>{item.bold=event.target.checked;applyTitleDesign(design)}
+      bold.querySelector('input').onchange=event=>{item.bold=event.target.checked;design.legacyPreface=false;applyTitleDesign(design)}
       const formatting=element('details','title-field-format')
       formatting.append(element('summary','','Formatting'),alignment,size,bold)
       properties.append(value,formatting)
       if (item.key==='marks') {
         const linked=control({key:'linked',label:'Use calculated total',type:'checkbox',value:item.linked})
-        linked.querySelector('input').onchange=event=>{item.linked=event.target.checked;applyTitleDesign(design);setDisabled()}
+        linked.querySelector('input').onchange=event=>{item.linked=event.target.checked;design.legacyPreface=false;applyTitleDesign(design);setDisabled()}
         properties.append(linked)
       }
       function setDisabled() {
@@ -1591,14 +1712,27 @@ function mountTitlePanel(panel) {
       return row
     }))
   }
-  layout.querySelector('select').onchange=event=>{design.layout=event.target.value;applyTitleDesign(design)}
+  layout.querySelector('select').onchange=event=>{design.layout=event.target.value;design.legacyPreface=false;applyTitleDesign(design)}
   const sameLine=control({key:'courseWithTitle',label:'Print course code and title on the same line',type:'checkbox',value:design.courseWithTitle})
-  sameLine.querySelector('input').onchange=event=>{design.courseWithTitle=event.target.checked;applyTitleDesign(design)}
+  sameLine.querySelector('input').onchange=event=>{design.courseWithTitle=event.target.checked;design.legacyPreface=false;applyTitleDesign(design)}
+  const studentDate=fields([
+    {key:'studentDateSameRow',label:'Place Name and Date on the same row',type:'checkbox',value:design.studentDateSameRow!==false},
+    field('studentAlignment','Name alignment',design.items.find(item=>item.key==='student')?.alignment||'left',[['Left','left'],['Right','right']]),
+    field('dateAlignment','Date alignment',design.items.find(item=>item.key==='date')?.alignment||'right',[['Left','left'],['Right','right']]),
+  ],true)
+  const applyStudentDate=()=>{
+    design.studentDateSameRow=studentDate.querySelector('[name=studentDateSameRow]').checked
+    design.items.find(item=>item.key==='student').alignment=studentDate.querySelector('[name=studentAlignment]').value
+    design.items.find(item=>item.key==='date').alignment=studentDate.querySelector('[name=dateAlignment]').value
+    applyTitleDesign(design)
+  }
+  studentDate.addEventListener('input',applyStudentDate)
+  studentDate.addEventListener('change',applyStudentDate)
   const pattern=control(field('totalPattern','Total marks format',design.totalPattern||'Total marks: {total}',[
     ['Total marks: 20','Total marks: {total}'],['/20 marks','/{total} marks'],['20 marks','{total} marks'],
   ]))
-  pattern.querySelector('select').onchange=event=>{design.totalPattern=event.target.value;applyTitleDesign(design)}
-  panel.append(layout,sameLine,pattern,templateButtons,list)
+  pattern.querySelector('select').onchange=event=>{design.totalPattern=event.target.value;design.legacyPreface=false;applyTitleDesign(design)}
+  panel.append(layout,studentDate,sameLine,pattern,templateButtons,list)
   render()
 }
 function sectionDialog(section) {
@@ -1811,6 +1945,8 @@ function subquestionLayoutDialog(parent) {
       num('rowGap','Row gap (px)',layout.rowGap,0,96),
       field('alignment','Row height',layout.alignment,[['Independent heights, top aligned','independent'],['Equal height within each row','equal']]),
       {key:'separators',label:'Show column separators',type:'checkbox',value:layout.separators},
+      num('dividerWeight','Divider weight (px)',layout.dividerWeight,.25,8,'any'),
+      {key:'dividerColor',label:'Divider colour',type:'color',value:layout.dividerColor},
       {key:'borders',label:'Show cell borders',type:'checkbox',value:layout.borders},
     ],true)
     for (const key of ['separators','borders']) {

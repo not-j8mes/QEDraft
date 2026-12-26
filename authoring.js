@@ -214,13 +214,32 @@ export function composeAssessment(data,draft) {
         type:'subquestionCell',attrs:{start,span,fraction:cellFraction(layout.weights,start,span)},
         content:render(child,level+1,true),
       }))
-      const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:rowGap,alignment:layout.alignment,borders:layout.borders,separators:layout.separators}
+      const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:rowGap,alignment:layout.alignment,borders:layout.borders,separators:layout.separators,dividerWeight:layout.dividerWeight,dividerColor:layout.dividerColor}
       return [...(row.breakBefore&&!(grouped&&index===0)?[{type:'pageBreak'}]:[]),
         {type:'subquestionRow',attrs,content:items}]
     })
+    const promptBlockCount=children.length
     if (grouped) children.push(...childLayout)
     if (!children.length) children.push(paragraph())
-    if (showMark) appendMark(children,total,format,placement)
+    if (showMark) {
+      if (placement==='end') {
+        // Only authored prompt blocks participate. Structural content and
+        // child parts are appended after the question's prompt mark.
+        const source=children.splice(0,promptBlockCount)
+        const tail=children.splice(0)
+        const structural=source.findIndex(block=>!['paragraph','heading','equationBlock'].includes(block?.type))
+        const prompt=structural<0?source:source.slice(0,structural)
+        const after=structural<0?[]:source.slice(structural)
+        const promptEnd=prompt.findLastIndex(block=>['paragraph','heading','equationBlock'].includes(block?.type))
+        if (promptEnd>=0) {
+          appendMark(prompt,total,format,placement)
+          children.push(...prompt,...after,...tail)
+        } else {
+          appendMark(prompt,total,format,placement)
+          children.push(...prompt,...after,...tail)
+        }
+      } else appendMark(children,total,format,placement)
+    }
     if (question.work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
     else if (question.work!=='None') children.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
     if (!grouped) children.push(...childLayout)
