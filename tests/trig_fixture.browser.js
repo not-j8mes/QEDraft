@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
-import {existsSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {chromium} from 'playwright-core'
 import {applyLayout} from './trig-layout.js'
 import {applyHeaders} from './trig-headers.js'
 const binary=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||binary})
-const out='output/pdf'
+// Set QEDRAFT_OUTPUT=output/pdf to regenerate the committed examples on purpose.
+const source='output/pdf'
+const out=process.env.QEDRAFT_OUTPUT||mkdtempSync(tmpdir()+'/qedraft-trig-')
 mkdirSync(out,{recursive:true})
 try {
  const page=await browser.newPage({viewport:{width:1500,height:1000},acceptDownloads:true})
@@ -14,7 +17,7 @@ try {
  const menu=async(name,action)=>{await page.locator('.top-actions').getByRole('button',{name,exact:true}).click(); await page.locator(`.menu-wrap.open [data-action="${action}"]`).first().click()}
  await page.locator('.top-actions').getByRole('button',{name:'My tests',exact:true}).click()
  await page.getByRole('button',{name:'Open a backup…',exact:true}).click()
- await page.locator('#fileInput').setInputFiles(`${out}/MCR3U Trigonometry Part 1.qedraft`)
+ await page.locator('#fileInput').setInputFiles(`${source}/MCR3U Trigonometry Part 1.qedraft`)
  await page.locator('#previewToggle').click()
  await page.waitForTimeout(1200)
  console.log('Imported title/rows/pages:',await page.locator('#docName').inputValue(),await page.locator('.outline-row').count(),await page.locator('#sheets .sheet').count(),await page.locator('[role=alert]').allTextContents())
@@ -67,7 +70,7 @@ try {
  await page.evaluate(()=>{window.print=()=>{}}); await page.locator('#printBtn').click()
  await page.locator('#reviewPrint:enabled').waitFor()
  const pdf=await page.pdf({preferCSSPageSize:true}); assert(pdf.length>5000)
- const {writeFileSync}=await import('node:fs'); writeFileSync(`${out}/MCR3U Trigonometry Part 1 - linked labels.pdf`,pdf)
+ writeFileSync(`${out}/MCR3U Trigonometry Part 1 - linked labels.pdf`,pdf)
  await page.locator('#fileInput').setInputFiles(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`)
  await page.waitForTimeout(1200)
  assert((await page.locator('#sheets').innerText()).includes('MCR3U'))

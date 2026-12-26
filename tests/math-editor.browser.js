@@ -126,12 +126,21 @@ try {
   assert(enlarged.every((slot,index)=>slot.width>beforeSlots[index].width))
   await math.evaluate(field=>field.style.removeProperty('font-size'))
   const formula=math.locator('.ML__latex')
-  const beforeReplacement=await formula.boundingBox()
+  // MathLive replaces this element as it redraws, so measure once it is back.
+  const formulaBox=async when=>{
+    for (let attempt=0;attempt<50;attempt++) {
+      const box=await formula.boundingBox()
+      if (box) return box
+      await page.waitForTimeout(20)
+    }
+    assert.fail('The formula never reappeared '+when)
+  }
+  const beforeReplacement=await formulaBox('before typing')
   await slots.last().click()
   await page.keyboard.type('0')
   await slots.nth(5).waitFor({state:'detached'})
   assert.match(await math.evaluate(field=>field.value),/\\sqrt(?:0|\{0\})$/)
-  const afterReplacement=await formula.boundingBox()
+  const afterReplacement=await formulaBox('after typing')
   for (const dimension of ['x','y','width','height'])
     assert(Math.abs(afterReplacement[dimension]-beforeReplacement[dimension])<1)
   await finish('Escape')

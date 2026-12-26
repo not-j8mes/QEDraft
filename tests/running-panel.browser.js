@@ -68,7 +68,8 @@ try {
   await panel.getByRole('switch',{name:'Header divider line',exact:true}).check()
   await panel.getByRole('switch',{name:'Footer divider line',exact:true}).check()
   await page.waitForFunction(()=>document.querySelector('#sheets .header')?.dataset.divider==='true')
-  assert.equal(await page.locator('#sheets .header').first().evaluate(node=>getComputedStyle(node).borderBottomStyle),'solid')
+  // Pages are redrawn after each change, so find the header and read its style in one step.
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('#sheets .header')).borderBottomStyle),'solid')
   await firstSwitch.check()
   assert.equal(await tabs.isVisible(),true)
   assert.equal(await tabs.getByRole('tab',{name:'First page',exact:true}).getAttribute('aria-selected'),'true')
