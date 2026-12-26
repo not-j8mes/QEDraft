@@ -33,7 +33,7 @@ export function migrateQuestionMarks(question) {
     })
   }
   question.allocations ||= []
-  question.markOverride ??= question.markFormat!==0 || question.markPlacement!=='right'
+  question.markOverride ??= Boolean(question.markFormat || (question.markPlacement && question.markPlacement!=='right'))
   question.content={...question.content,content:remove(question.content.content)}
   if (!question.content.content.length) question.content=copy(emptyDoc)
   const explicit=legacy.filter(mark=>mark.scope==='Question total').at(-1)
@@ -41,14 +41,8 @@ export function migrateQuestionMarks(question) {
     question.allocations.push({value:Math.max(0,Number(mark.value)||0),category:mark.category||''})
   }
   if (explicit) {
-    if (question.marks===null) question.marks=Math.max(0,Number(explicit.value)||0)
+    if (question.marks==null) question.marks=Math.max(0,Number(explicit.value)||0)
     if (!question.category && explicit.category) question.category=explicit.category
-  }
-  if (legacy.length && !question.markOverride) {
-    const label=explicit||legacy.at(-1)
-    question.markFormat=label.format||0
-    question.markPlacement=label.align==='Right margin'?'right':'end'
-    question.markOverride=true
   }
   return question
 }
@@ -105,7 +99,7 @@ export function entries(data) {
       for (const question of items) {
         const n=question.start||++counters[level-1]
         counters[level-1]=n
-        const label=numberLabel(n,level,question.format||(level===1?data.numbering:''))
+        const label=numberLabel(n,level,question.format||(level===1?data.numbering:data.partNumbering?.[level-2]))
         result.push({question,items,parent,level,section,label})
         if (level<3) visit(question.children,question,level+1)
       }
@@ -130,16 +124,23 @@ function add(target,source) {
 }
 export function questionMarks(question) {
   const subtotal=result()
-  for (const allocation of question.allocations||[])
+  const allocations=question.children.length?[]:question.allocations||[]
+  for (const allocation of allocations)
     add(subtotal,result(allocation.value,allocation.category||question.category))
-  for (const child of question.children) add(subtotal,questionMarks(child))
-  if (question.marks===null) return subtotal
+  let assigned=allocations.length>0
+  for (const child of question.children) {
+    const childMarks=questionMarks(child)
+    assigned ||= childMarks.assigned
+    add(subtotal,childMarks)
+  }
+  if (question.marks==null) return {...subtotal,calculated:subtotal.total,manual:false,assigned}
   const total=question.marks
-  if (question.category) return result(total,question.category)
+  const metadata={calculated:subtotal.total,manual:true,assigned:true}
+  if (question.category) return {...result(total,question.category),...metadata}
   const allocated=Object.values(subtotal.categories).reduce((a,b)=>a+b,0)
   const adjusted=result(total)
   for (const name of categories.slice(1)) adjusted.categories[name]=allocateCategory(total,subtotal.categories[name],allocated)
-  return adjusted
+  return {...adjusted,...metadata}
 }
 function allocateCategory(total,value,allocated) { return allocated>total ? value*total/allocated : value }
 export function totals(data) {
@@ -151,15 +152,41 @@ export function totals(data) {
   }
   return {...all,sections}
 }
+export function markIssue(question) {
+  const {total,calculated,manual}=questionMarks(question)
+  if (manual && question.children.length && Math.abs(total-calculated)>0.000001)
+    return `Manual total ${Number(total.toFixed(6))} differs from calculated total ${Number(calculated.toFixed(6))} marks.`
+  if (!total && !question.children.length && !question.unmarked)
+    return manual || question.allocations.length ? 'Zero marks assigned.' : 'Marks are unassigned.'
+  return ''
+}
 function appendMark(blocks,value,format,placement) {
-  const last=blocks.at(-1)
-  const atEnd=placement!=='line' && ['paragraph','heading'].includes(last?.type)
-  const mark={type:'assessmentMark',attrs:{value,format,align:atEnd&&placement==='right'?'Right margin':'Inline'}}
-  if (atEnd) {
-    const content=last.content ||= []
-    if (placement==='end' && content.length) content.push({type:'text',text:' '})
+  const isText=block=>['paragraph','heading','equationBlock'].includes(block?.type)
+  const index=placement==='right' ? 0 : blocks.length-1
+  const target=blocks[index]
+  const attach=placement!=='line' && isText(target)
+  const mark={type:'assessmentMark',attrs:{value,format,align:placement==='right'&&attach?'Right margin':'Inline'}}
+  if (!attach) {
+    const line={type:'paragraph',attrs:{textAlign:placement==='right'?'right':'left',qePart:'mark'},content:[mark]}
+    if (placement==='right') blocks.unshift(line)
+    else blocks.push(line)
+    return
+  }
+  if (target.type==='equationBlock') {
+    blocks[index]={type:'paragraph',attrs:{textAlign:'center',qePart:'display-equation'},
+      content:[{type:'equationInline',attrs:{...target.attrs,display:true}}]}
+  }
+  const content=blocks[index].content ||= []
+  if (placement==='right') {
+    const equationOnly=content.length===1&&content[0].type==='equationInline'
+    if (equationOnly && target.type!=='equationBlock')
+      target.attrs={...target.attrs,qePart:'marked-equation'}
+    content.unshift(mark)
+  }
+  else {
+    if (content.length) content.push({type:'text',text:' '})
     content.push(mark)
-  } else blocks.push({type:'paragraph',attrs:{textAlign:placement==='right'?'right':'left'},content:[mark]})
+  }
 }
 export function composeAssessment(data,draft) {
   const blocks=copy(data.preface)
@@ -171,38 +198,41 @@ export function composeAssessment(data,draft) {
     const rule=rules[level-1]
     const format=question.markOverride?question.markFormat:rule.format
     const placement=question.markOverride?question.markPlacement:rule.placement
-    const total=Number(questionMarks(question).total.toFixed(6))
-    const showMark=rule.enabled && format!==5 && (question.marks!==null||question.allocations.length||total>0)
+    const marks=questionMarks(question)
+    const total=Number(marks.total.toFixed(6))
+    const showMark=(question.markOverride||rule.enabled) && format!==5 &&
+      (!question.unmarked||total>0) && marks.assigned
     const content=draft?.questionId===question.id ? draft.content : question.content
     const grouped=question.children.length>0&&!meaningful(content)
     const children=grouped?[]:copy(content.content)
-    const own=[]
     const layout=planSubquestions(question,data.subquestionDefaults)
     const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout.rows[0]?.breakBefore)
+    const stackedGap=!question.subquestionLayout && layout.columns===1 && data.printStyle?.subquestionGap
+    const rowGap=typeof stackedGap==='number'?stackedGap/.75:layout.rowGap
     const childLayout=layout.rows.flatMap((row,index)=>{
       const items=row.cells.map(({question:child,start,span})=>({
         type:'subquestionCell',attrs:{start,span,fraction:cellFraction(layout.weights,start,span)},
         content:render(child,level+1,true),
       }))
-      const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:layout.rowGap,alignment:layout.alignment,borders:layout.borders,separators:layout.separators}
+      const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:rowGap,alignment:layout.alignment,borders:layout.borders,separators:layout.separators}
       return [...(row.breakBefore&&!(grouped&&index===0)?[{type:'pageBreak'}]:[]),
         {type:'subquestionRow',attrs,content:items}]
     })
     if (grouped) children.push(...childLayout)
     if (!children.length) children.push(paragraph())
     if (showMark) appendMark(children,total,format,placement)
-    own.push({type:'question',attrs:{level,start:question.start||0,format:question.format||(level===1?data.numbering:''),qeId:question.id,grouped},content:children})
-    if (question.work==='Coordinate plane') own.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
-    else if (question.work!=='None') own.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
-    if (!grouped) own.push(...childLayout)
-    const body=question.keep && own.length>1 ? [{type:'assessmentGroup',content:own}] : own
-    return breakBefore ? [{type:'pageBreak'},...body] : body
+    if (question.work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
+    else if (question.work!=='None') children.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
+    if (!grouped) children.push(...childLayout)
+    const formatPattern=question.format || (level===1?data.numbering:data.partNumbering?.[level-2]) || ''
+    const block={type:'question',attrs:{level,start:question.start||0,format:formatPattern,qeId:question.id,grouped,keep:question.keep},content:children}
+    return breakBefore ? [{type:'pageBreak'},block] : [block]
   }
   for (const section of data.sections) {
     if (section.title) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},content:[{type:'text',text:section.title}]})
     for (const question of section.questions) blocks.push(...render(question,1))
   }
   const total=Number(totals(data).total.toFixed(6))
-  visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={value:total}})
+  visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={...node.attrs,value:total}})
   return {type:'doc',content:blocks.length?blocks:[paragraph()]}
 }

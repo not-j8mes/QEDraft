@@ -1,7 +1,7 @@
 import {$,element,control,fields,field,num} from './dom.js'
 import {cleanMarkDisplay} from './authoring.js'
 import {cleanSubquestionLayout} from './subquestion-layout.js'
-import {markFormats,pageSizes} from './model.js'
+import {cleanPrintStyle,markFormats,pageSizes,printStyleFields} from './model.js'
 
 export const markPositions=[['Right margin','right'],['After question text','end'],['Separate line','line']]
 export const markStyles=[...markFormats,'Hidden'].map((label,index)=>[label.replace('4','X'),String(index)])
@@ -42,12 +42,17 @@ export function createSetupPanels({
     }
   }
   function mountLayoutPanel(panel) {
-    const page=getDocument().page
+    const {page,assessment}=getDocument()
+    const style=cleanPrintStyle(assessment.printStyle)
     liveFields(panel,[
       field('paper','Paper size',page.paper,Object.keys(pageSizes)),
       field('orientation','Orientation',page.orientation,['Portrait','Landscape']),
       ...['top','bottom','left','right'].map(key=>num(key,`${key[0].toUpperCase()+key.slice(1)} margin (inches)`,+(page[key]/96).toFixed(2),.125,2.39,'any')),
+      ...printStyleFields.filter(([key])=>key!=='mathScale').map(([key,label,,min,max])=>num(key,label,style[key],min,max,'any')),
     ],form=>{
+      for (const [key] of printStyleFields) if (form.has(key)) style[key]=Number(form.get(key))
+      assessment.printStyle=style
+      applyAssessmentStyle()
       const next={paper:form.get('paper'),orientation:form.get('orientation')}
       for (const key of ['top','bottom','left','right']) next[key]=Number(form.get(key))*96
       pageChanged(next)
@@ -59,10 +64,12 @@ export function createSetupPanels({
     liveFields(panel,[
       field('font','Default font',data.font,[...$('fontFamily').options].map(item=>item.value)),
       num('size','Default text size (pt)',data.size,6,36),
+      num('mathScale','Math size (% of body text)',cleanPrintStyle(data.printStyle).mathScale,80,180),
       num('tab','Tab interval (inches)',+(getDocument().page.tab/96).toFixed(2),.125,2.39,'any'),
     ],form=>{
       data.font=form.get('font')
       data.size=Number(form.get('size'))
+      data.printStyle={...cleanPrintStyle(data.printStyle),mathScale:Number(form.get('mathScale'))}
       applyAssessmentStyle()
       pageChanged({tab:Number(form.get('tab'))*96})
       updateAssessment()
@@ -78,16 +85,37 @@ export function createSetupPanels({
       updateAssessment()
     }
     panel.append(numbering)
+    for (const [index,label,options] of [
+      [0,'Subquestion numbering',[['a)  b)  c)','%a)'],['a.  b.  c.','%a.'],['(a)  (b)  (c)','(%a)']]],
+      [1,'Nested numbering',[['i)  ii)  iii)','%i)'],['i.  ii.  iii.','%i.'],['(i)  (ii)  (iii)','(%i)']]],
+    ]) {
+      const setting=control(field('partNumbering',label,data.partNumbering?.[index]||options[0][1],options))
+      setting.querySelector('select').onchange=event=>{
+        data.partNumbering ||= []
+        data.partNumbering[index]=event.target.value
+        updateAssessment()
+      }
+      panel.append(setting)
+    }
   }
   function mountDefaultsPanel(panel) {
     const data=getDocument().assessment
     const current=cleanSubquestionLayout(data.subquestionDefaults).preset
     const presets=layoutChoices(current,preset=>{
-      data.subquestionDefaults=cleanSubquestionLayout({preset})
+      data.subquestionDefaults=cleanSubquestionLayout({...data.subquestionDefaults,preset})
       for (const button of presets.children) button.setAttribute('aria-pressed',button.dataset.preset===preset)
       updateAssessment()
     })
     panel.append(element('h3','','Default subquestion layout'),presets)
+    const defaults=cleanSubquestionLayout(data.subquestionDefaults)
+    const gaps=fields([num('columnGap','Default column gap (pt)',defaults.columnGap*.75,0,48,'any'),
+      num('rowGap','Default grid row gap (pt)',defaults.rowGap*.75,0,72,'any')],true)
+    gaps.oninput=event=>{
+      if (!event.target.value || !event.target.validity.valid) return
+      data.subquestionDefaults=cleanSubquestionLayout({...data.subquestionDefaults,[event.target.name]:Number(event.target.value)/.75})
+      updateAssessment()
+    }
+    panel.append(gaps)
   }
   function mountInstructionsPanel(panel) {
     const data=getDocument().assessment

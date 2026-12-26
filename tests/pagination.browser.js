@@ -51,7 +51,7 @@ try {
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto(origin)
-  await page.locator('#previewToggle').click()
+  if (await page.locator('#previewToggle').isVisible()) await page.locator('#previewToggle').click()
   await page.locator('#printEditor .ProseMirror').waitFor()
   for (const {name,content,page:settings,keepTogether} of scenarios) {
     await page.evaluate(({name,content,settings})=>{
@@ -131,6 +131,26 @@ try {
     assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,layout.editorPages.length,name)
     console.log(`${name}: ${layout.editorPages.length} matching pages`)
   }
+  const prompt=paragraph('Show your solution in the working space.')
+  const doc={type:'doc',content:[prompt]}
+  const assessment={preface:[],sections:[{title:'',questions:[
+    {content:doc,answer:doc,scheme:doc,children:[],work:'Graph paper',height:768,keep:true},
+  ]}]}
+  await page.evaluate(()=>document.querySelector('[data-action=import]').click())
+  await page.locator('#fileInput').setInputFiles({
+    name:'working-space.qedraft',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'qedraft',version:1,title:'Working space capacity',
+      page:{top:225,bottom:225,numbers:true},doc,assessment})),
+  })
+  await page.waitForFunction(()=>document.querySelector('#docName').value==='Working space capacity')
+  await page.locator('#printBtn').click()
+  const workFragments=await page.locator('#printRoot .working-space:has(> .working-space)')
+    .evaluateAll(nodes=>nodes.map(node=>parseFloat(node.style.height)))
+  assert.equal(workFragments.length,2)
+  assert.equal(workFragments.reduce((sum,height)=>sum+height,0),768)
+  const workPdf=await page.pdf({preferCSSPageSize:true})
+  assert.equal((workPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,2)
+  console.log('Oversized graph-paper working space keeps its full height across two pages.')
   assert.deepEqual(errors,[])
 } finally {
   await browser.close()

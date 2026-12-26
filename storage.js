@@ -1,7 +1,7 @@
 import {cleanSubquestionCell,cleanSubquestionLayout} from './subquestion-layout.js'
 import {cleanMarkDisplay,freshQuestion,freshSection,normalizeAssessmentMarks} from './authoring.js'
 import {cleanRunning} from './running.js'
-import {defaultPage,emptyDoc,pageSizes} from './model.js'
+import {cleanPrintStyle,defaultPage,emptyDoc,pageSizes} from './model.js'
 const storageKey='qedraft.library.v1'
 export function cleanPage(raw) {
   const page={...defaultPage}
@@ -76,7 +76,7 @@ function validateAssessment(value,schema) {
     return {...question,
       children:raw.children.map(child=>readQuestion(child,level+1)),
       answer:validateDocument(raw.answer,schema),scheme:validateDocument(raw.scheme,schema),
-      marks:numeric(raw.marks,0,9999,null),category:choose(raw.category,[
+      unmarked:raw.unmarked===true,marks:numeric(raw.marks,0,9999,null),category:choose(raw.category,[
         'Knowledge and Understanding','Thinking','Communication','Application',
       ],''),markFormat:choose(raw.markFormat,[0,1,2,3,4,5],0),
       markOverride:raw.markOverride ?? (Boolean(raw.markFormat)||Boolean(raw.markPlacement&&raw.markPlacement!=='right')),
@@ -95,12 +95,16 @@ function validateAssessment(value,schema) {
       if (!Array.isArray(raw?.questions)) throw new Error('The assessment section is invalid.')
       return {...freshSection(text(raw.title,100)),questions:raw.questions.map(question=>readQuestion(question,1))}
     }),
+    printStyle:cleanPrintStyle(value.printStyle),
+    partNumbering:[1,2].map((_,index)=>text(value.partNumbering?.[index],40)),
     markDisplay:cleanMarkDisplay(value.markDisplay),
     subquestionDefaults:cleanSubquestionLayout(value.subquestionDefaults),
     preface:value.preface.length ? validateDocument({type:'doc',content:value.preface},schema).content : [],
     font:choose(value.font,['Arial','Times New Roman','Calibri','Georgia','Cambria'],'Arial'),
     size:numeric(value.size,6,36,12),numbering:choose(value.numbering,['%1.','%1)','%A.','%I.'],'%1.'),
     titleDesign:Array.isArray(value.titleDesign?.items) ? {
+      courseWithTitle:value.titleDesign.courseWithTitle===true,
+      totalPattern:text(value.titleDesign.totalPattern,80),
       layout:choose(value.titleDesign.layout,['Classic','Stacked','Compact'],'Classic'),
       items:value.titleDesign.items.filter(item=>item&&['student','date','courseCode','courseName','assessmentTitle','subtitle','className','teacher','marks','time','calculator'].includes(item.key)).slice(0,11).map(item=>({
         key:item.key,value:text(item.value,3500),enabled:item.enabled===true,bold:item.bold===true,linked:item.linked===true,

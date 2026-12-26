@@ -42,22 +42,28 @@ function atom(name, className, defaults, inline, render, renderText) {
     },
   })
 }
-function equation(dom,{latex}) {
-  if (dom.dataset.renderedLatex === latex) return
+function equation(dom,{latex,display}) {
+  if (dom.dataset.renderedLatex === JSON.stringify([latex,display])) return
   if (typeof latex!=='string' || latex.length>10000) {dom.textContent='Invalid equation';return}
-  dom.dataset.renderedLatex=latex
-  dom.setAttribute('aria-label', 'Equation: '+latex)
-  renderMath(dom,stripMathPlaceholders(latex),{defaultMode:dom.dataset.qe==='equationInline'?'inline-math':'math'},latex)
+  dom.dataset.renderedLatex=JSON.stringify([latex,display])
+  const printableLatex=stripMathPlaceholders(latex)
+  dom.setAttribute('aria-label', 'Equation: '+printableLatex)
+  renderMath(dom,printableLatex,{defaultMode:dom.dataset.qe==='equationInline'&&!display?'inline-math':'math'},printableLatex)
 }
-export const EquationInline=atom('equationInline','equation-inline',{latex:''},true,equation,({latex})=>latex)
+export const EquationInline=atom('equationInline','equation-inline',{latex:'',display:false},true,equation,({latex})=>latex)
 export const EquationBlock=atom('equationBlock','equation-block',{latex:''},false,equation,({latex})=>latex)
 export const AssessmentMark=atom('assessmentMark','mark',{value:1,format:0,align:'Inline',scope:'Add to total',category:''},true,(dom,attrs)=>{
   dom.classList.toggle('mark-right',attrs.align==='Right margin')
   dom.textContent=markText(attrs)
   dom.title=attrs.category
 },markText)
-export const TotalMarks=atom('totalMarks','total',{value:null},true,(dom,attrs)=>{dom.textContent=attrs.value??0})
-export const Diagram=atom('diagram','diagram',{...graphicDefaults,qeId:''},false,(dom,attrs)=>{
+export const TotalMarks=atom('totalMarks','total',{value:null,size:0,bold:false},true,(dom,attrs)=>{
+  dom.textContent=attrs.value??0
+  dom.style.fontSize=attrs.size>0?attrs.size+'pt':''
+  dom.style.fontWeight=attrs.bold?'bold':''
+})
+export const Diagram=atom('diagram','diagram',{...graphicDefaults,qeId:'',position:'Left'},false,(dom,attrs)=>{
+  dom.dataset.graphicAlignment=attrs.position
   const signature=JSON.stringify(attrs)
   dom.dataset.graphRevision=signature
   dom.style.width=attrs.width+'px'
@@ -95,7 +101,7 @@ export const TabCharacter=Node.create({
 })
 export const Question=Node.create({
   name:'question',group:'block',content:'block+',defining:true,
-  addAttributes:()=>storedAttrs({level:1,start:0,format:'',qeId:'',grouped:false}),
+  addAttributes:()=>storedAttrs({level:1,start:0,format:'',qeId:'',grouped:false,keep:true}),
   parseHTML:()=>[{tag:'div[data-qe=question]',contentElement:'.question-content'}],
   addNodeView() {
     return ({node})=>{
@@ -130,10 +136,10 @@ export const AssessmentGroup=Node.create({
 })
 export const Columns=Node.create({
   name:'columns',group:'block',content:'block+',defining:true,
-  addAttributes:()=>storedAttrs({count:2}),
+  addAttributes:()=>storedAttrs({count:2,titleRow:false}),
   parseHTML:()=>[{tag:'div[data-qe=columns]'}],
   renderHTML:({HTMLAttributes,node})=>['div',mergeAttributes(HTMLAttributes,{
-    'data-qe':'columns',class:'column-layout',style:`column-count:${node.attrs.count===3 ? 3 : 2}`,
+    'data-qe':'columns',class:node.attrs.titleRow?'column-layout title-fields':'column-layout',style:`column-count:${node.attrs.count===3 ? 3 : 2}`,
   }),0],
 })
 export const SubquestionRow=Node.create({

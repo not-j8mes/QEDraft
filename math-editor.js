@@ -6,6 +6,46 @@ import {loadMath,mathRuntime,renderMath} from './math-runtime.js'
 import {mathShortcuts,quickMath,structureGroups,symbolGroups} from './math-catalog.js'
 import {stripMathPlaceholders} from './math-notation.js'
 
+function styleMathPlaceholders(math) {
+  // MathLive 0.111 renders placeholder atoms as ordinary glyph spans without a
+  // placeholder class. A digit gives fences and radicals normal character height.
+  // The nonbreaking space identifies the slot without confusing it with a typed 0.
+  const symbol='0\u00a0'
+  math.placeholderSymbol=symbol
+  const root=math.shadowRoot
+  const style=document.createElement('style')
+  style.textContent=`
+    [data-math-slot] {
+      display: inline-block;
+      inline-size: .5em;
+      block-size: .644em;
+      vertical-align: baseline;
+      overflow: hidden;
+      padding: 0;
+      color: transparent !important;
+      background: transparent;
+      opacity: 1;
+      border-radius: .08em;
+      box-shadow: inset 0 0 0 max(1px, .055em) var(--text-secondary, #636366);
+    }
+    .ML__container:has([data-math-slot].ML__selected):not(:has(.ML__selected[data-atom-id]:not([data-math-slot]))) {
+      --_selection-background-color: transparent;
+    }
+    [data-math-slot].ML__selected {
+      box-shadow: inset 0 0 0 max(1px, .055em) var(--text-primary, #1d1d1f);
+    }
+  `
+  root.append(style)
+  // Each render replaces the glyph spans. Keep their atom IDs and hit targets.
+  const observer=new MutationObserver(()=>{
+    for (const glyph of root.querySelectorAll('.ML__latex [data-atom-id]:not(:has(*))')) {
+      if (glyph.textContent===symbol) glyph.setAttribute('data-math-slot','')
+    }
+  })
+  observer.observe(root,{childList:true,subtree:true})
+  return observer
+}
+
 const draftKey=new PluginKey('equationDraft')
 const equationTypes=['equationInline','equationBlock']
 const historyKey='qedraft.math.symbols'
@@ -87,7 +127,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
   const history=readHistory()
   let draft=null, paletteTrigger=null, mode='symbols', group='Favourites', projectionFrame=0, leaving=0, pendingOpen=0
 
-  get('quickMath').replaceChildren(...quickMath.map(mathTile))
+  get('quickMath').replaceChildren(...quickMath.slice(0,3).map(mathTile))
   const onMac=/Mac|iPhone|iPad/.test(navigator.platform)
   const shortcut=onMac?'⌘⌥E':'Ctrl+Alt+E'
   const start=get('startEquation')
@@ -219,6 +259,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     }
     if (remove) value.latex=''
     draft=null
+    session.slotObserver.disconnect()
     closePopovers()
     commands.classList.remove('math-active')
     if (window.mathVirtualKeyboard?.visible) window.mathVirtualKeyboard.hide()
@@ -338,6 +379,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     const widget=document.createElement('span')
     widget.className='inline-equation-editor'
     const math=new mathRuntime.MathfieldElement()
+    const slotObserver=styleMathPlaceholders(math)
     math.setAttribute('aria-label','Equation editor')
     math.mathVirtualKeyboardPolicy='manual'
     const source=document.createElement('textarea')
@@ -347,7 +389,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     source.hidden=true
     widget.append(math,source)
     const originalLatex=existing?.attrs.latex||''
-    draft={target,questionId:getQuestionId(),widget,math,source,originalLatex,
+    draft={target,questionId:getQuestionId(),widget,math,source,slotObserver,originalLatex,
       originalType:existing?.type.name,originalMath:'',emptyTemplate:null,block:false}
     commands.classList.add('math-active')
     sourceButton.setAttribute('aria-pressed','false')
@@ -360,7 +402,6 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     math.environmentPopoverPolicy='off'
     math.smartMode=false
     math.smartFence=true
-    math.placeholderSymbol='▫'
     math.inlineShortcuts={...math.inlineShortcuts,...mathShortcuts}
     setPlacement(existing?.type.name==='equationBlock')
     math.value=originalLatex

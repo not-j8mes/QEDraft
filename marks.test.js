@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {composeAssessment,freshQuestion,freshSection,normalizeAssessmentMarks,questionMarks} from './authoring.js'
+import {composeAssessment,freshQuestion,freshSection,markIssue,normalizeAssessmentMarks,questionMarks,totals} from './authoring.js'
 
 const text=value=>({type:'text',text:value})
 const mark=(value,scope,category='')=>({type:'assessmentMark',attrs:{value,scope,category,format:1}})
@@ -36,4 +36,36 @@ test('empty parent stays structural and display settings leave marks and source 
   assert.equal(stem.content[0].content[0].content[0].content[0].content.at(-1).attrs.format,1)
   assert.equal(questionMarks(question).total,3)
   assert.deepEqual(child.content,doc(text('Part')))
+})
+
+test('manual totals are warned about and contribute once to the assessment',()=>{
+  const question=freshQuestion()
+  const first=freshQuestion(doc(text('First')))
+  const second=freshQuestion(doc(text('Second')))
+  const third=freshQuestion(doc(text('Third')))
+  first.marks=5
+  second.marks=3
+  third.marks=0
+  question.children.push(first,second,third)
+  question.allocations.push({value:6,category: 'Thinking'})
+  const data=dataFor(question)
+  assert.equal(totals(data).total,8)
+  assert.equal(markIssue(question),'')
+  assert.match(markIssue(third),/Zero marks/)
+  third.unmarked=true
+  assert.equal(markIssue(third),'')
+  question.marks=6
+  assert.equal(totals(data).total,6)
+  assert.equal(questionMarks(question).calculated,8)
+  assert.match(markIssue(question),/6 differs from calculated total 8/)
+})
+
+test('legacy presentation does not override the assessment mark settings',()=>{
+  const question=freshQuestion(doc(text('Prompt'),mark(3,'Add to total')))
+  const data=dataFor(question)
+  normalizeAssessmentMarks(data)
+  assert.equal(question.markOverride,false)
+  const first=composeAssessment(data).content[0].content[0].content[0]
+  assert.equal(first.attrs.align,'Right margin')
+  assert.equal(first.attrs.format,0)
 })

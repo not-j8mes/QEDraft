@@ -154,11 +154,11 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
           ...(attrs.align==='Right margin'&&context.markAtRight?[wordTab()]:[]),
           new TextRun(markText(attrs)),
         ]
-        case 'totalMarks': return [new TextRun(String(attrs.value??total))]
+        case 'totalMarks': return [new TextRun({text:String(attrs.value??total),size:attrs.size?attrs.size*2:undefined,bold:attrs.bold})]
         case 'hardBreak': return [new TextRun({break:1})]
         case 'tabCharacter': return [wordTab()]
-        case 'runningField': return [new TextRun(fields[attrs.kind]||'')]
-        case 'pageNumber': return [new TextRun({children:[PageNumber.CURRENT]})]
+        case 'runningField': return [new TextRun({text:fields[attrs.kind]||'',size:context.runSize,...formatRun(node)})]
+        case 'pageNumber': return [new TextRun({size:context.runSize,...formatRun(node),children:attrs.format==='total'?['Page ',PageNumber.CURRENT,' of ',PageNumber.TOTAL_PAGES]:[PageNumber.CURRENT]})]
         default: return inline(node.content,context)
       }
     })
@@ -171,7 +171,10 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
     const stops=[]
     if (label) stops.push({type:'left',position:twips(indent+24)})
     if (hasRightMark) stops.push({type:'right',position:twips(Math.max(20,width))})
-    const children=inline(node.content,{markAtRight:hasRightMark,runSize:context.runSize})
+    const content=node.content||[]
+    const isRightMark=item=>item.type==='assessmentMark'&&item.attrs?.align==='Right margin'
+    const ordered=hasRightMark?[...content.filter(item=>!isRightMark(item)),...content.filter(isRightMark)]:content
+    const children=inline(ordered,{markAtRight:hasRightMark,runSize:context.runSize})
     if (label) children.unshift(new TextRun(label),wordTab())
     return new Paragraph({
       children,
@@ -318,8 +321,14 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
     const positions=[AlignmentType.LEFT,AlignmentType.CENTER,AlignmentType.RIGHT]
     const cells=running[key].map((cell,index)=>cell.content.map(node=>paragraph(node,{alignment:positions[index],runSize:18},{spacing:{after:0}})))
     const activeCells=cells.filter((_,index)=>running[key][index].content.some(node=>node.content?.length))
-    if (!activeCells.length) return [new Paragraph('')]
-    return activeCells.length===1?activeCells[0]:[layoutTable(activeCells,twips(bodyWidth))]
+    const blocks=!activeCells.length?[new Paragraph('')]:activeCells.length===1?activeCells[0]:[layoutTable(activeCells,twips(bodyWidth))]
+    const header=key.toLowerCase().includes('header')
+    if (running[header?'headerDivider':'footerDivider']) {
+      const rule=new Paragraph({border:{[header?'bottom':'top']:{style:BorderStyle.SINGLE,size:4,color:'888888'}},spacing:{before:0,after:0}})
+      if (header) blocks.push(rule)
+      else blocks.unshift(rule)
+    }
+    return blocks
   }
   const children=await render(data.content)
   const document=new Document({

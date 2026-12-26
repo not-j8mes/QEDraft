@@ -8,11 +8,14 @@ export const sample={
   title:'Functions and trigonometry',
   page:{header:'Grade 10 Mathematics',footer:'Functions and trigonometry',numbers:true},
   doc:{type:'doc',content:[
-    {type:'heading',attrs:{level:1},content:[text('Functions and trigonometry')]},
-    paragraph('Name: ____________________________     Date: _______________'),
-    paragraph('Show your reasoning. Leave exact answers where possible.'),
-    paragraph('Total marks: ',{type:'totalMarks'}),
-    question(1,paragraph('Simplify each expression. State any restrictions.',mark(6,'Question total'))),
+    {type:'columns',attrs:{count:2,titleRow:true},content:[
+      paragraph('Name: ____________________________'),
+      {...paragraph('Date: ____________________________'),attrs:{textAlign:'right'}},
+    ]},
+    {type:'heading',attrs:{level:1,textAlign:'center'},content:[text('Functions and trigonometry')]},
+    {...paragraph('Total marks: ',{type:'totalMarks'}),attrs:{textAlign:'right'}},
+    {...paragraph('Show your reasoning. Leave exact answers where possible.'),attrs:{qePart:'instructions'}},
+    question(1,paragraph('Simplify each expression. State any restrictions.')),
     {type:'columns',attrs:{count:2},content:[
       question(2,paragraph(equation(String.raw`\frac{2x^2-8}{x-2}`),mark(3))),
       question(2,paragraph(equation(String.raw`\frac{\sqrt{48}}{\sqrt{3}}+\frac{1}{\frac12+\frac13}`),mark(3))),

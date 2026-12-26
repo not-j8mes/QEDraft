@@ -8,7 +8,7 @@ try {
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'})
-  await page.locator('#previewToggle').click()
+  if (await page.locator('#previewToggle').isVisible()) await page.locator('#previewToggle').click()
   const editor=page.locator('#editor .ProseMirror')
   const toolbar=page.getByRole('toolbar',{name:'Insert content'})
   const selection=page.locator('#selectionTools')
@@ -55,7 +55,7 @@ try {
   const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l94AAAAASUVORK5CYII=','base64')
   await page.locator('#fileInput').setInputFiles({name:'diagram.png',mimeType:'image/png',buffer:pixel})
   await editor.locator('img').click()
-  await selection.getByLabel('Width (px)').fill('150')
+  await selection.getByLabel('Width (inches)').fill('1.5625')
   await selection.getByLabel('Alignment').selectOption('Right')
   assert.equal(await editor.locator('img').getAttribute('width'),'150')
   assert.equal(await editor.locator('img').getAttribute('data-position'),'Right')

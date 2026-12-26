@@ -1,5 +1,5 @@
 import {$,element} from './dom.js'
-import {questionMarks} from './authoring.js'
+import {markIssue,questionMarks} from './authoring.js'
 import {renderMath,mathRuntime,loadMath} from './math-runtime.js'
 import {ChevronDown,ChevronRight,GripVertical,MoreHorizontal} from 'lucide'
 
@@ -130,7 +130,9 @@ export function renderOutline({
       grip.setAttribute('aria-hidden','true')
       grip.title='Drag to reorder'
       const marks=element('small','',String(formatMarks(questionMarks(question).total)))
-      marks.title=marks.textContent+' marks'
+      const issue=markIssue(question)
+      marks.title=issue||marks.textContent+' marks'
+      marks.classList.toggle('mark-warning',Boolean(issue))
       const expand=element('button','outline-expand')
       expand.append(interfaceIcon(collapsedQuestions.has(question.id)?ChevronRight:ChevronDown,14))
       expand.type='button'

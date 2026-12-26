@@ -4,7 +4,7 @@ export const emptyDoc = {type:'doc',content:[{type:'paragraph'}]}
 export const categories = ['','Knowledge and Understanding','Thinking','Communication','Application']
 export const markFormats = ['[4 marks]','[4]','(4 marks)','/4','(4)']
 export function markText({value,format}) {
-  return (markFormats[format] || markFormats[0]).replace('4',String(value))
+  return (markFormats[format] || markFormats[0]).replace('4',String(value)).replace(' marks',value===1?' mark':' marks')
 }
 const romanValues = [[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']]
 function roman(n) {
@@ -58,4 +58,24 @@ export function assessment(doc) {
   const totalFor = group => group.override ?? group.marks + group.children.reduce((sum,child)=>sum+totalFor(child),0)
   const total = unassigned + roots.reduce((sum,group)=>sum+totalFor(group),0)
   return {labels,questionCount,total:Number(total.toFixed(6))}
+}
+
+export const printStyleFields = [
+  ['mathScale','Math size (% of body text)',112,80,180],
+  ['labelWidth','Main number gutter (em)',2.35,1.5,8],
+  ['partLabelWidth','Part number gutter (em)',1.85,1.25,8],
+  ['levelIndent','Extra indent per level (em)',.45,0,4],
+  ['titleLineGap','Space between title fields (pt)',2.25,0,36],
+  ['runningGap','Minimum space between page body and header or footer (pt)',9,4,48],
+  ['titleGap','Space after title (pt)',7.5,0,72],
+  ['instructionsGap','Space after instructions (pt)',10.5,0,72],
+  ['questionGap','Space between questions (pt)',10.5,0,72],
+  ['subquestionGap','Space between stacked parts (pt)',6,0,72],
+  ['mathGap','Space around display math (pt)',3.75,0,48],
+  ['graphicGap','Space around graphics (pt)',5.25,0,48],
+]
+export function cleanPrintStyle(style) {
+  return Object.fromEntries(printStyleFields.map(([key,,fallback,min,max])=>[
+    key,Number.isFinite(style?.[key])?Math.max(min,Math.min(max,style[key])):fallback,
+  ]))
 }

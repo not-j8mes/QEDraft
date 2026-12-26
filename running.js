@@ -7,16 +7,44 @@ import { DOMSerializer } from '@tiptap/pm/model'
 export const runningKeys=['header','footer','firstHeader','firstFooter']
 export const runningPositions=['Left','Centre','Right']
 const alignment=['left','center','right']
+const fieldLabels={course:'Course code',title:'Test title',date:'Date'}
+const numberLabel=node=>node.attrs.format==='total'?'Page X of Y':'Page number'
+function tokenView(label) {
+  return ({node,editor,getPos})=>{
+    const dom=document.createElement('span')
+    dom.className='running-token'
+    dom.contentEditable='false'
+    const text=document.createElement('span')
+    text.textContent=label(node)
+    const remove=document.createElement('button')
+    remove.type='button'
+    remove.tabIndex=-1
+    remove.className='running-token-remove'
+    remove.setAttribute('aria-label','Remove '+label(node))
+    remove.textContent='×'
+    remove.onpointerdown=event=>event.preventDefault()
+    remove.onclick=event=>{
+      event.preventDefault()
+      const pos=getPos()
+      if (typeof pos==='number') editor.chain().focus().deleteRange({from:pos,to:pos+node.nodeSize}).run()
+    }
+    dom.append(text,remove)
+    return {dom,stopEvent:event=>remove.contains(event.target)}
+  }
+}
 const PageNumber=Node.create({
   name:'pageNumber',inline:true,group:'inline',atom:true,
+  addAttributes:()=>({format:{default:'number',parseHTML:node=>node.dataset.pageFormat||'number',renderHTML:attrs=>({'data-page-format':attrs.format})}}),
   parseHTML:()=>[{tag:'span[data-page-number]'}],
-  renderHTML:()=>['span',{'data-page-number':'',contenteditable:'false'},'Page number'],
+  renderHTML:({HTMLAttributes,node})=>['span',{...HTMLAttributes,'data-page-number':'',contenteditable:'false'},numberLabel(node)],
+  addNodeView:()=>tokenView(numberLabel),
 })
 const RunningField=Node.create({
   name:'runningField',inline:true,group:'inline',atom:true,
   addAttributes:()=>({kind:{default:'title',parseHTML:node=>node.dataset.runningField,renderHTML:attrs=>({'data-running-field':attrs.kind})}}),
   parseHTML:()=>[{tag:'span[data-running-field]'}],
-  renderHTML:({HTMLAttributes,node})=>['span',{...HTMLAttributes,contenteditable:'false'},node.attrs.kind==='course'?'Course code':'Test title'],
+  renderHTML:({HTMLAttributes,node})=>['span',{...HTMLAttributes,contenteditable:'false'},fieldLabels[node.attrs.kind]||'Test title'],
+  addNodeView:()=>tokenView(node=>fieldLabels[node.attrs.kind]||'Test title'),
 })
 function extensions() {
   return [
@@ -57,39 +85,48 @@ export function cleanRunning(raw) {
     differentFirst:raw.differentFirst===true,
     headerDistance:distance(raw.headerDistance,36),
     footerDistance:distance(raw.footerDistance,36),
+    headerDivider:raw.headerDivider===true,footerDivider:raw.footerDivider===true,
     ...Object.fromEntries(runningKeys.map(key=>[key,runningPositions.map((_,index)=>normalized(raw[key]?.[index]))])),
   }
 }
 export function runningSettings(page) {
   if (page.running) return page.running
   return {
-    differentFirst:false,headerDistance:36,footerDistance:36,
+    differentFirst:false,headerDistance:36,footerDistance:36,headerDivider:false,footerDivider:false,
     header:[textDoc(page.header),blank,blank],
     footer:[textDoc(page.footer),blank,page.numbers?numberDoc:blank],
     firstHeader:[blank,blank,blank],firstFooter:[blank,blank,blank],
   }
 }
-function withNumber(cells,enabled) {
-  const clean=cells.map(cell=>({
-    ...cell,content:cell.content.map(p=>({...p,content:p.content?.filter(part=>part.type!=='pageNumber')})),
-  }))
-  if (enabled) {
+export function withNumbers(cells,enabled,format='number') {
+  let found=false
+  const clean=structuredClone(cells)
+  for (const cell of clean) for (const p of cell.content) {
+    p.content=(p.content||[]).flatMap(node=>{
+      if (node.type!=='pageNumber') return [node]
+      found=true
+      return enabled?[{...node,attrs:{...node.attrs,format}}]:[]
+    })
+  }
+  if (enabled && !found) {
     const right=clean[2].content.at(-1)
-    if (!right || !right.content?.length) clean[2]=numberDoc
-    else right.content=[...right.content,{type:'text',text:' '},{type:'pageNumber'}]
+    right.content ||= []
+    if (right.content.length) right.content.push({type:'text',text:' '})
+    right.content.push({type:'pageNumber',attrs:{format}})
   }
   return clean
 }
 export function toggleNumbers(page) {
   const running=runningSettings(page)
   const hasNumber=running.footer.some(cell=>cell.content.some(p=>p.content?.some(part=>part.type==='pageNumber')))
-  return {...running,footer:withNumber(running.footer,!hasNumber),firstFooter:withNumber(running.firstFooter,!hasNumber)}
+  return {...running,footer:withNumbers(running.footer,!hasNumber),firstFooter:withNumbers(running.firstFooter,!hasNumber)}
 }
 export function runningRegion(running,region,pageNumber,fields={}) {
   const key=pageNumber===1 && running.differentFirst ? (region==='header'?'firstHeader':'firstFooter') : region
   const cells=running[key]
   const result=document.createElement('div')
   result.className='running '+region
+  result.dataset.divider=String(running[region+'Divider']===true)
   result.style.setProperty('--edge-distance',running[region+'Distance']+'px')
   result.style.gridTemplateColumns=cells.map(cell=>cell.content.every(p=>!p.content?.length) ? '0fr' : '1fr').join(' ')
   cells.forEach((cell,index)=>{
@@ -98,14 +135,14 @@ export function runningRegion(running,region,pageNumber,fields={}) {
     slot.style.textAlign=alignment[index]
     const doc=schema.nodeFromJSON(cell)
     slot.append(serializer.serializeFragment(doc.content))
-    slot.querySelectorAll('[data-page-number]').forEach(number=>{number.textContent=String(pageNumber)})
+    slot.querySelectorAll('[data-page-number]').forEach(number=>{number.textContent=number.dataset.pageFormat==='total'?`Page ${pageNumber} of ${fields.pageCount||1}`:String(pageNumber)})
     slot.querySelectorAll('[data-running-field]').forEach(token=>{token.textContent=fields[token.dataset.runningField]||''})
     result.append(slot)
   })
-  if (cells.every(cell=>cell.content.every(p=>!p.content?.length))) result.hidden=true
+  if (!running[region+'Divider'] && cells.every(cell=>cell.content.every(p=>!p.content?.length))) result.hidden=true
   return result
 }
-export function createRunningEditor(host,content,label,onFocus) {
+export function createRunningEditor(host,content,label,onFocus=()=>{}) {
   const editor=new Editor({
     element:host,extensions:extensions(),content,
     editorProps:{attributes:{role:'textbox','aria-multiline':'true','aria-label':label}},

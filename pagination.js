@@ -40,7 +40,14 @@ function renderFragment(fragment) {
   const clone=element.cloneNode(false)
   if (!fragment.first) clone.style.marginTop='0'
   if (!fragment.last) clone.style.marginBottom='0'
-  if (kind==='line') {
+  if (kind==='work') {
+    const artwork=element.cloneNode(true)
+    artwork.style.margin='0'
+    artwork.style.transform=`translateY(-${fragment.from}px)`
+    clone.style.height=fragment.height+'px'
+    clone.style.overflow='hidden'
+    clone.append(artwork)
+  } else if (kind==='line') {
     const range=document.createRange()
     const widget=offset=>element.querySelector(`.pagination-line[data-position="${pos+1+offset}"]`)
     const start=fragment.from ? widget(fragment.from) : null
@@ -75,11 +82,11 @@ function cleanPrintClone(clone,pageIndex) {
   const clean=node=>{
     node.removeAttribute('contenteditable')
     node.removeAttribute('draggable')
-    node.classList.remove('ProseMirror-selectednode','selectedCell','preview-selected')
+    node.classList.remove('ProseMirror-selectednode','selectedCell','preview-selected','preview-located')
   }
   clean(clone)
-  clone.querySelectorAll('[contenteditable],[draggable],.ProseMirror-selectednode,.selectedCell,.preview-selected').forEach(clean)
-  clone.querySelectorAll('.pagination-gap,.column-resize-handle').forEach(node=>node.remove())
+  clone.querySelectorAll('[contenteditable],[draggable],.ProseMirror-selectednode,.selectedCell,.preview-selected,.preview-located').forEach(clean)
+  clone.querySelectorAll('.pagination-gap,.pagination-line,.column-resize-handle,.ProseMirror-separator').forEach(node=>node.remove())
   clone.querySelectorAll('[id]').forEach(item=>{
     const id=item.id
     item.id=`print-${pageIndex}-${id}`
@@ -99,11 +106,12 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
   const viewport=root.closest('.workspace')
   function measureRunning(settings,page) {
     measurement.style.width=(width-page.left-page.right)+'px'
+    const clearance=pixels(getComputedStyle(measurement).getPropertyValue('--running-gap'))*4/3||12
     const reserve=(region,distance,margin)=>{
       const candidates=[1,2].map(number=>runningRegion(settings,region,number,getFields()))
       measureRoot.replaceChildren(...candidates)
       const tallest=Math.max(...candidates.map(node=>node.getBoundingClientRect().height))
-      return Math.max(margin,tallest ? distance+tallest+12 : 0)
+      return Math.max(margin,tallest ? distance+tallest+clearance : 0)
     }
     const top=reserve('header',settings.headerDistance,page.top)
     const bottom=reserve('footer',settings.footerDistance,page.bottom)
@@ -115,7 +123,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     if (top+bottom>height-96) throw new Error('Leave at least one inch of printable space for the document body.')
   }
   function regions(number) {
-    return [runningRegion(running,'header',number,getFields()),runningRegion(running,'footer',number,getFields())]
+    return [runningRegion(running,'header',number,{...getFields(),pageCount:frames.length}),runningRegion(running,'footer',number,{...getFields(),pageCount:frames.length})]
   }
   function settings() {
     const page=getPage()
@@ -174,7 +182,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
         used-=unopened.block.before
       }
       const current=nextFrames.at(-1)
-      current.height=Math.max(height,used+bodyTop+bodyBottom)
+      current.height=height
       gaps.push({pos,height:Math.max(0,current.height+sheetGap-used),kind,columns})
       nextFrames.push({start:pos,fragments:[]})
       wrappers.forEach(wrapper=>{wrapper.fragment=null})
@@ -229,18 +237,27 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     }
     const oldWidgets=[...root.querySelectorAll('.pagination-gap')]
     oldWidgets.forEach(element=>{element.style.display='none'})
-    function fitEquations() {
-      const widths=[...root.querySelectorAll('.equation-inline > .ML__latex,.equation-block > .ML__latex')].map(expression=>{
+    // Keep ordinary expressions at the configured size, fitting only an indivisible
+    // expression that would otherwise extend beyond its entire line or grid cell.
+    function fitWideMath() {
+      for (const expression of root.querySelectorAll(':is(.equation-inline,.equation-block) > .ML__latex')) {
+        expression.style.zoom=''
         const line=expression.closest('p,h1,h2,h3,.equation-block')
-        const mark=line?.querySelector('.mark-right')
-        const reserve=mark ? mark.getBoundingClientRect().width+8*zoom : 0
-        const space=(line?.getBoundingClientRect().width||0)-reserve-2*zoom
-        const width=expression.getBoundingClientRect().width/(Number(expression.style.zoom)||1)
-        return {expression,scale:space>0 && width>space ? String(space/width) : ''}
-      })
-      for (const {expression,scale} of widths) expression.style.zoom=scale
+        const width=expression.getBoundingClientRect().width
+        const mark=line?.matches('[data-assessment-part="marked-equation"],[data-assessment-part="display-equation"]')
+          ? line.querySelector('.mark-right') : null
+        const available=(line?.getBoundingClientRect().width||0)-(mark?mark.getBoundingClientRect().width+10*zoom:0)
+        if (available>0 && width>available) expression.style.zoom=String((available-.5*zoom)/width)
+      }
     }
-    fitEquations()
+    for (const label of root.querySelectorAll('.question-label')) {
+      const question=label.parentElement
+      question.style.removeProperty('--label-fit')
+      const style=getComputedStyle(question)
+      const needed=label.getBoundingClientRect().width/zoom+pixels(style.fontSize)*.4
+      if (needed>pixels(style.paddingLeft)) question.style.setProperty('--label-fit',needed+'px')
+    }
+    fitWideMath()
     const wide=[]
     function findWide(parent,start) {
       for (const block of readChildren(parent,start)) {
@@ -265,7 +282,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     const oldWide=root.querySelectorAll('.pagination-wide').length
     if (wide.length!==oldWide || JSON.stringify(wide)!==JSON.stringify(activeLayout.wide)) {
       dispatchLayout({gaps:[],wide})
-      fitEquations()
+      fitWideMath()
     }
     const widePositions=new Set(wide.map(item=>item.from))
 
@@ -407,6 +424,25 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
         }
       })
     }
+    function splitWork(block,breakKind) {
+      const workHeight=pixels(block.element.style.height)||block.height
+      let from=0
+      while (from<workHeight) {
+        const before=from===0?block.before:0
+        const remaining=workHeight-from
+        const room=pageBody-used-before
+        const last=remaining+block.after<=room+.5
+        const length=last?remaining:Math.min(remaining,Math.floor(room))
+        if (length<12 && !last && used>before) {
+          advance(block.pos,breakKind)
+          continue
+        }
+        append({block,kind:'work',from,height:length,first:from===0,last})
+        used+=before+length+(last?block.after:0)
+        from+=length
+        if (!last && from<workHeight) advance(block.pos+block.node.nodeSize,breakKind)
+      }
+    }
     function place(block,breakKind='block') {
       const type=block.node.type.name
       if (pendingBreak) advance(block.pos,breakKind)
@@ -421,10 +457,12 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
         within(block,type,breakKind,()=>placeChildren(readChildren(block.node,block.pos+1),'block'))
         return
       }
-      if ((type==='question' || type==='assessmentGroup' || type==='subquestionCell') && (oversized || containsPageBreak(block.node))) {
+      if ((type==='question' || type==='assessmentGroup' || type==='subquestionCell') && (oversized || containsPageBreak(block.node) ||
+          (type==='question' && !block.node.attrs.keep && used>0 && used+height>pageBody+.5 && block.node.childCount>1))) {
         within(block,type,breakKind,()=>placeChildren(readChildren(block.node,block.pos+1),'block'))
         return
       }
+      if (oversized && type==='workingSpace') {splitWork(block,breakKind);return}
       if (oversized && type==='table' && splitTable(block,breakKind)) return
       if (oversized && splitText(block,breakKind)) return
       if (used>0 && used+height>pageBody+.5) advance(block.pos,breakKind)
@@ -438,7 +476,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
         while (nextIndex+1<blocks.length) {
           const current=blocks[nextIndex]
           const next=blocks[nextIndex+1]
-          if (!current.node.attrs.keepWithNext && !(current.node.type.name==='question' &&
+          if (!current.node.attrs.keepWithNext && !['diagram','image'].includes(next.node.type.name) && !(current.node.type.name==='question' &&
               next.node.type.name==='question' && current.node.attrs.level<next.node.attrs.level)) break
           groupSize+=size(next)
           nextIndex++
@@ -448,7 +486,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
       }
     }
     placeChildren(readChildren(editor.state.doc,0))
-    nextFrames.at(-1).height=Math.max(height,used+bodyTop+bodyBottom)
+    nextFrames.at(-1).height=height
     if (pendingBreak) nextFrames.push({start:editor.state.doc.content.size,fragments:[],height})
     oldWidgets.forEach(element=>{element.style.display=''})
     measureRoot.replaceChildren()
@@ -467,7 +505,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
       sheet.dataset.start=frames[index].start
       sheet.style.top=top+'px'
       sheet.style.height=sheetHeight+'px'
-      sheet.append(...regions(index+1))
+      sheet.append(...regions(index+1),renderBody(frames[index],index,'preview'))
       top+=sheetHeight+sheetGap
       return sheet
     }))
@@ -478,17 +516,19 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     cancelAnimationFrame(frameId)
     frameId=requestAnimationFrame(layout)
   }
+  function renderBody({fragments},index,surface) {
+    const body=document.createElement('div')
+    body.className='print-content'
+    body.style.tabSize=getPage().tab+'px'
+    body.append(...fragments.map((fragment,part)=>cleanPrintClone(renderFragment(fragment),`${surface}-${index}-${part}`)))
+    return body
+  }
   function renderPrint() {
-    const page=getPage()
-    printRoot.replaceChildren(...frames.map(({fragments,start},index)=>{
+    printRoot.replaceChildren(...frames.map((frame,index)=>{
       const sheet=document.createElement('section')
       sheet.className='print-page'
-      sheet.dataset.start=start
-      const body=document.createElement('div')
-      body.className='print-content'
-      body.style.tabSize=page.tab+'px'
-      body.append(...fragments.map(fragment=>cleanPrintClone(renderFragment(fragment),index)))
-      sheet.append(...regions(index+1),body)
+      sheet.dataset.start=frame.start
+      sheet.append(...regions(index+1),renderBody(frame,index,'print'))
       return sheet
     }))
   }

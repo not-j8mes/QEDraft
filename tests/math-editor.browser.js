@@ -28,11 +28,12 @@ try {
   const stored=()=>active.locator('[data-qe^="equation"]').evaluateAll(elements=>elements.filter(node=>!node.classList.contains('equation-being-edited')).map(node=>JSON.parse(node.dataset.latex)))
   const focused=()=>page.waitForFunction(()=>document.activeElement?.matches('math-field'))
   const finish=async (key='Enter')=>{
-    await page.keyboard.press(key)
+    const sourceInput=page.locator('#questionEditors .inline-equation-editor textarea:not([hidden])')
+    await (await sourceInput.count()?sourceInput:math).press(key)
     await math.waitFor({state:'detached'})
   }
   const mod=(await page.locator('#startEquation').getAttribute('aria-keyshortcuts')).startsWith('Meta')?'Meta':'Control'
-  await page.locator('#previewToggle').click()
+  if (await page.locator('#previewToggle').isVisible()) await page.locator('#previewToggle').click()
   await active.fill('Simplify x+1')
   for (let i=0;i<3;i++) await active.press('Shift+ArrowLeft')
   await button('Fraction').click()
@@ -95,6 +96,45 @@ try {
     assert.match(await math.evaluate(field=>field.value),expected)
     await finish('Escape')
   }
+
+  await button('Equation').click()
+  await focused()
+  await math.evaluate(field=>{
+    field.value=String.raw`\left(\placeholder{}\right)+0+\tfrac{\placeholder{}}{\placeholder{}}+x^{\placeholder{}}_{\placeholder{}}+\sqrt{\placeholder{}}`
+  })
+  const slots=math.locator('[data-math-slot]')
+  await slots.nth(5).waitFor()
+  const slotLayout=()=>slots.evaluateAll(elements=>elements.map(slot=>{
+    const {width,height,bottom}=slot.getBoundingClientRect()
+    const style=getComputedStyle(slot)
+    return {width,height,bottom,size:parseFloat(style.fontSize),outline:style.boxShadow,background:style.backgroundColor}
+  }))
+  const beforeSlots=await slotLayout()
+  assert.equal(beforeSlots.length,6)
+  const normalSize=beforeSlots[0].size
+  for (const [index,slot] of beforeSlots.entries()) {
+    assert(Math.abs(slot.width-slot.size*.5)<.1)
+    assert(Math.abs(slot.height-slot.size*.644)<.1)
+    assert.equal(slot.background,'rgba(0, 0, 0, 0)')
+    assert.notEqual(slot.outline,'none')
+    if (index===0||index===5) assert.equal(slot.size,normalSize)
+    else assert(slot.size<normalSize)
+  }
+  assert(Math.abs(beforeSlots[0].bottom-beforeSlots[5].bottom)<.1)
+  await math.evaluate(field=>field.style.fontSize='24px')
+  const enlarged=await slotLayout()
+  assert(enlarged.every((slot,index)=>slot.width>beforeSlots[index].width))
+  await math.evaluate(field=>field.style.removeProperty('font-size'))
+  const formula=math.locator('.ML__latex')
+  const beforeReplacement=await formula.boundingBox()
+  await slots.last().click()
+  await page.keyboard.type('0')
+  await slots.nth(5).waitFor({state:'detached'})
+  assert.match(await math.evaluate(field=>field.value),/\\sqrt(?:0|\{0\})$/)
+  const afterReplacement=await formula.boundingBox()
+  for (const dimension of ['x','y','width','height'])
+    assert(Math.abs(afterReplacement[dimension]-beforeReplacement[dimension])<1)
+  await finish('Escape')
 
   await active.locator('.equation-inline').click()
   await focused()
@@ -208,7 +248,20 @@ try {
   assert.match((await stored()).at(-1),/\\sqrt.*\\frac.*\\sqrt/)
 
   await active.press('End')
-  await button('Greek letters').click()
+  await page.locator('#moreMath').click()
+  await button('Greek letters',palette).click()
+  await button('Pi',palette).click()
+  await focused()
+  await finish()
+  assert((await stored()).includes(String.raw`\pi`))
+  await page.locator('#moreMath').click()
+  await button('Operators',palette).click()
+  await button('Plus or minus',palette).click()
+  await focused()
+  await finish()
+  assert((await stored()).includes(String.raw`\pm`))
+  await page.locator('#moreMath').click()
+  await button('Greek letters',palette).click()
   await button('Theta',palette).click()
   await page.locator('#addQuestion').click()
   assert.equal(await math.count(),0)
@@ -249,7 +302,7 @@ try {
   await page.locator('#printBtn').click()
   const printed=page.locator('#printRoot')
   assert((await printed.locator('[data-qe^="equation"]').count())>=20)
-  assert.equal(await printed.locator('math-field,.inline-equation-editor,.ML__placeholder').count(),0)
+  assert.equal(await printed.locator('math-field,.inline-equation-editor,.ML__placeholder,[data-math-slot]').count(),0)
   assert.doesNotMatch(await printed.innerHTML(),/\\placeholder/)
   assert((await page.pdf({preferCSSPageSize:true})).length>5000)
   const formulas=[

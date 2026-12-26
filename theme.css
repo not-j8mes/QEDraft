@@ -101,12 +101,13 @@
   font-family: var(--font-ui);
   color: var(--text-primary);
   background: var(--bg-canvas);
+  color-scheme: light;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg-canvas: #1c1c20;
     --bg-sidebar: #202024;
@@ -140,6 +141,45 @@
     --warning: #ffbc70;
     --shadow-card: 0 1px 4px #0005, 0 0 0 1px #ffffff14;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #1c1c20;
+  --bg-sidebar: #202024;
+  --bg-surface: #27272c;
+  --bg-elevated: #2d2d33;
+  --bg-topbar: #27272c;
+  --bg-menu: #2d2d33;
+  --bg-subtle: #323239;
+  --bg-controls: #2a2a30;
+  --bg-hover: rgba(255, 255, 255, .07);
+  --bg-active: rgba(255, 255, 255, .13);
+  --bg-preview-canvas: #16161a;
+  --text-primary: #f2f2f5;
+  --text-secondary: #b7b7c1;
+  --text-tertiary: #a6a6af;
+  --border: #4d4d56;
+  --border-subtle: #3b3b44;
+  --border-hover: #666673;
+  --divider: rgba(255, 255, 255, .15);
+  --accent-soft: #183657;
+  --accent-soft-hover: #1e426a;
+  --accent-ink: #9bcbff;
+  --focus-ring: 0 0 0 3px rgba(110, 174, 255, .45);
+  --layout-handle: #6191c2;
+  --selection-fill: rgba(255, 255, 255, .19);
+  --danger: #ff9c9c;
+  --danger-hover: #b32b2b;
+  --danger-soft: #472629;
+  --success: #80d49a;
+  --success-soft: #234132;
+  --warning: #ffbc70;
+  --shadow-card: 0 1px 4px #0005, 0 0 0 1px #ffffff14;
+}
+
+@media print {
+  :root[data-theme="dark"] { color-scheme: light; }
 }
 
 /* The on-screen sheet and printed document use a light paper palette. */
