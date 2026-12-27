@@ -40,6 +40,7 @@ import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
 import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
 import {createHistory} from './history.js'
+import {createFind} from './find.js'
 import {sample} from './sample.js'
 
 const library=loadLibrary()
@@ -77,7 +78,6 @@ const history=createHistory(item=>({
 
 const numberingPresets=['','%1.','%a)','(%i)']
 let editor, paginator, zoom=100, saveTimer, fileMode
-let lastMatch=0
 let previewSizing='default', drawerPosition=null, expandedView=null
 let outlineFilter=''
 let preview, selectedId, selectedSection
@@ -979,6 +979,20 @@ const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>mathEditor.finish(),addDocument,switchDocument,copyDocument,
   saveLibraryChange,notify,questionText,partMarkText,
 })
+const findDialog=createFind({
+  getAssessment:()=>active.assessment,getSchema:()=>editor.schema,getSelectedQuestion:()=>selectedId,openDialog,dialogValue,
+  showMatch({question,from,to},reveal) {
+    if (!question) return
+    selectQuestion(question.id,reveal)
+    editor.commands.setTextSelection({from,to})
+    if (reveal) editor.commands.scrollIntoView()
+    dialogs.returnToEditor()
+  },
+  contentChanged(questions) {
+    for (const question of questions) questionEditors.get(question)?.editor.commands.setContent(question.content,{emitUpdate:false})
+    updateAssessment()
+  },
+})
 const mountRunningPanel=createRunningPanel({
   getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,dialog,openDialog,
 })
@@ -1068,60 +1082,6 @@ function graphDialog(edit=false,kind) {
     const ready=prepareGraphic(data)
     return ready ? ready.then(apply) : apply()
   },edit?'Update':'Insert')
-  return true
-}
-function findMatches(query) {
-  const results=[]
-  if (!query) return results
-  const escaped=query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
-  const expression=new RegExp(escaped,'giu')
-  editor.state.doc.descendants((node,pos)=>{
-    if (!node.isTextblock) return
-    const content=node.textBetween(0,node.content.size,'','\uFFFC')
-    for (const match of content.matchAll(expression)) results.push({from:pos+1+match.index,to:pos+1+match.index+match[0].length})
-    return false
-  })
-  return results
-}
-function findDialog() {
-  const content=fields([field('find','Find',''),field('replace','Replace with','')])
-  const line=element('div','modal-tools')
-  const status=element('span','muted','')
-  status.setAttribute('role','status')
-  const back=element('button','','Previous')
-  const next=element('button','','Next')
-  const replace=element('button','','Replace')
-  for (const button of [back,next,replace]) button.type='button'
-  function select(index) {
-    const matches=findMatches(dialogValue('find'))
-    if (!matches.length) {status.textContent='No matches';return}
-    lastMatch=(index+matches.length)%matches.length
-    const {from,to}=matches[lastMatch]
-    editor.commands.setTextSelection({from,to})
-    editor.commands.scrollIntoView()
-    status.textContent=`${lastMatch+1} of ${matches.length}`
-  }
-  back.onclick=()=>select(lastMatch-1)
-  next.onclick=()=>select(lastMatch+1)
-  replace.onclick=()=>{
-    const match=findMatches(dialogValue('find'))[lastMatch]
-    if (!match) return
-    const {state,dispatch}=editor.view
-    dispatch(state.tr.insertText(dialogValue('replace'),match.from,match.to))
-    select(lastMatch)
-  }
-  content.querySelector('[name=find]').oninput=()=>select(0)
-  line.append(back,next,replace,status)
-  content.append(line)
-  lastMatch=0
-  openDialog('Find and replace',content,form=>{
-    const matches=findMatches(form.get('find'))
-    const tr=editor.state.tr
-    for (const {from,to} of matches.reverse()) tr.insertText(form.get('replace'),from,to)
-    if (tr.docChanged) editor.view.dispatch(tr)
-    status.textContent=`Replaced ${matches.length}`
-    return false
-  },'Replace all')
   return true
 }
 function titleDialog(title,defaultTitle,callback,button='Save') {

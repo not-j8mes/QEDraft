@@ -6,13 +6,20 @@ export function emptyPrompt(question) {
       ? node.content?.some(meaningful) : true
   return !question.children.length && !question.content.content.some(meaningful)
 }
-export function testIssues(assessment) {
-  const issues=[]
+// Names each question and part the way a teacher would, such as "Question 2 part a".
+export function questionReferences(assessment) {
   const labels=new Map()
   for (const {question,label,parent} of entries(assessment)) {
-    const reference=parent ? labels.get(parent)+' part '+label.replace(/[.)]$/,'') :
-      'Question '+label.replace(/[.)]$/,'')
-    labels.set(question,reference)
+    const name=label.replace(/[.)]$/,'')
+    labels.set(question,parent ? labels.get(parent)+' part '+name : 'Question '+name)
+  }
+  return labels
+}
+export function testIssues(assessment) {
+  const issues=[]
+  const labels=questionReferences(assessment)
+  for (const {question} of entries(assessment)) {
+    const reference=labels.get(question)
     const add=(kind,message)=>issues.push({question,reference,kind,message})
     if (emptyPrompt(question)) add('prompt','Enter a prompt.')
     else {

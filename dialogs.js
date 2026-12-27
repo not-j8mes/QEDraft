@@ -54,5 +54,8 @@ export function createDialogs({getEditor,finishEditing}) {
   $('modalClose').onclick=$('modalCancel').onclick=()=>close(true)
   dialog.addEventListener('cancel',event=>{event.preventDefault();close(true)})
 
-  return {dialog,open,close,value:name=>form.elements.namedItem(name).value,get selection(){return selection}}
+  return {dialog,open,close,
+    // After the dialog moves to another question, closing should land there, not where it was opened.
+    returnToEditor() {opener=null},
+    value:name=>form.elements.namedItem(name).value,get selection(){return selection}}
 }
