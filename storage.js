@@ -46,19 +46,30 @@ function readableTest(item) {
       item.assessment.sections.every(section=>Array.isArray(section?.questions)&&section.questions.every(question))))
 }
 const libraryReads=new WeakMap()
+// Tests that cannot be read are set aside untouched, so they never block the others.
+function readLibrary(raw) {
+  const value=JSON.parse(raw)
+  if (!Array.isArray(value?.documents) || (value.deleted!==undefined && !Array.isArray(value.deleted)))
+    throw new Error('Invalid saved test library.')
+  const damaged=Array.isArray(value.damaged)?[...value.damaged]:[]
+  const seen=new Set()
+  const readable=items=>items.flatMap(item=>{
+    if (!readableTest(item)) {damaged.push(item);return []}
+    const id=seen.has(item.id)?crypto.randomUUID():item.id
+    seen.add(id)
+    return [{...item,id,page:cleanPage(item.page)}]
+  })
+  const library={...value,documents:readable(value.documents)}
+  if (value.deleted) library.deleted=readable(value.deleted)
+  if (damaged.length) library.damaged=damaged
+  return library
+}
 export function loadLibrary(storage) {
   let raw=null, library, error
   try {
     storage ||= globalThis.localStorage
     raw=storage.getItem(storageKey)
-    if (raw!==null) {
-      const value=JSON.parse(raw)
-      if (!Array.isArray(value?.documents) || value.documents.some(item=>!readableTest(item)) ||
-        (value.deleted!==undefined && (!Array.isArray(value.deleted)||value.deleted.some(item=>!readableTest(item)))) ||
-        new Set(value.documents.map(item=>item.id)).size!==value.documents.length)
-        throw new Error('Invalid saved test library.')
-      library={...value,documents:value.documents.map(item=>({...item,page:cleanPage(item.page)}))}
-    }
+    if (raw!==null) library=readLibrary(raw)
   } catch (failure) { error=failure }
   library ||= {active:null,documents:[]}
   libraryReads.set(library,{storage,raw,error})

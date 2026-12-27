@@ -1256,6 +1256,17 @@ function chooseDocument(templatesOnly=false) {
   }
   search.oninput=render
   content.append(search,list)
+  if (library.damaged?.length) {
+    const count=library.damaged.length
+    const note=element('div','test-library-damaged')
+    const download=element('button','secondary','Download unreadable '+(count===1?'test':'tests'))
+    download.type='button'
+    download.onclick=()=>downloadFile(JSON.stringify(library.damaged,null,2),'qedraft-unreadable-tests.json')
+    note.append(element('p','',count===1
+      ? '1 saved test could not be read. It is still kept in this browser.'
+      : count+' saved tests could not be read. They are still kept in this browser.'),download)
+    content.append(note)
+  }
   render()
   openDialog(templatesOnly?'Start from a test':'My tests',content,()=>{},'Done')
 }
@@ -3704,3 +3715,4 @@ switchDocument(active)
 applyTheme()
 applyPreferences()
 if (transientDrafts.has(active)) editor.view.focus()
+if (library.damaged?.length) notify('Some saved tests could not be read. Open My tests, then Find a test, to download them.')

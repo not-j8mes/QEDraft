@@ -49,3 +49,23 @@ test('content is stored once, and tests without an assessment keep their documen
   assert.deepEqual(current.doc,text('unique prompt'))
   assert.deepEqual(store.loadLibrary(storage).documents[1].doc,text('legacy prompt'))
 })
+test('one unreadable test does not block the others and is never dropped',()=>{
+  const good=testNamed('Good')
+  const twin={...testNamed('Twin'),id:good.id}
+  const broken={id:'x',title:'Broken'}
+  const storage=fakeStorage({[store.storageKey]:JSON.stringify({active:good.id,documents:[good,broken,twin],deleted:[null]})})
+  const library=store.loadLibrary(storage)
+  assert.equal(store.libraryRecovery(library).error,undefined)
+  assert.deepEqual(library.documents.map(item=>item.title),['Good','Twin'])
+  assert.notEqual(library.documents[0].id,library.documents[1].id)
+  assert.deepEqual(library.damaged,[broken,null])
+  store.saveLibrary(library)
+  assert.deepEqual(saved(storage).damaged,[broken,null])
+  assert.deepEqual(store.loadLibrary(storage).damaged,[broken,null])
+})
+test('a library that cannot be parsed is left alone',()=>{
+  const storage=fakeStorage({[store.storageKey]:'{damaged'})
+  const library=store.loadLibrary(storage)
+  assert.throws(()=>store.saveLibrary(library))
+  assert.equal(storage.getItem(store.storageKey),'{damaged')
+})
