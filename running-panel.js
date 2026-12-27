@@ -30,19 +30,22 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     for (const region of ['header','footer']) {
       const select=element('select'); select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} on selected page`); select.name=`override${region[0].toUpperCase()+region.slice(1)}`
       select.dataset.pageRegion=region
-      select.append(option(`Inherit ${region}`,'inherit'),option(`Hide ${region}`,'hidden'),option(`Custom ${region}`,'custom'))
+      select.append(option(`Same ${region} as other pages`,'inherit'),option(`Hide ${region}`,'hidden'),option(`Custom ${region}`,'custom'))
       overrideModes[region]=select
     }
     const dividerModes={}
     for(const region of ['header','footer']) {
       const select=element('select');select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} divider on selected page`);select.name=`override${region[0].toUpperCase()+region.slice(1)}Divider`;select.dataset.pageDivider=region
-      select.append(option(`Inherit ${region} divider`,'inherit'),option(`Hide ${region} divider`,'hidden'),option(`Show ${region} divider`,'custom'))
+      select.append(option(`Same ${region} divider as other pages`,'inherit'),option(`Hide ${region} divider`,'hidden'),option(`Show ${region} divider`,'custom'))
       dividerModes[region]=select
     }
-    top.append(pageOverride,overrideModes.header,overrideModes.footer,dividerModes.header,dividerModes.footer)
-    const overrideHint=element('span','field-hint','Overrides apply to this physical page number after pagination.')
-    top.append(overrideHint)
+    // These only do something once a page is chosen.
+    const pageChoices=element('div','running-page-choices')
+    const overrideHint=element('span','field-hint')
+    pageChoices.append(overrideHint,overrideModes.header,overrideModes.footer,dividerModes.header,dividerModes.footer)
+    top.append(pageOverride)
     const customFields=element('div','running-custom-fields')
+    pageChoices.append(customFields)
     const customInputs={}
     for(const region of ['header','footer']) for(let index=0;index<3;index++) {
       const input=element('input'); input.type='text'; input.name=`custom-${region}-${index}`
@@ -51,7 +54,6 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       customInputs[`${region}${index}`]=input
       customFields.append(input)
     }
-    content.append(customFields)
     const different=switchControl('differentFirst','Different first page',config.differentFirst)
     const tabs=element('div','running-page-tabs')
     tabs.setAttribute('role','tablist')
@@ -73,7 +75,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     const editing=element('span','running-editing')
     editing.setAttribute('role','status')
     top.append(different,editing)
-    content.append(top,tabs)
+    content.append(top,pageChoices,tabs)
 
     const tools=element('div','running-formatting')
     tools.setAttribute('role','toolbar')
@@ -316,6 +318,8 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     }
     function syncOverrideControls() {
       const selected=pageOverride.value,override=config.pageOverrides?.[selected]||{}
+      pageChoices.hidden=selected==='all'
+      overrideHint.textContent=`These choices change page ${selected} only.`
       for(const region of ['header','footer']) overrideModes[region].value=override[region]||'inherit'
       for(const region of ['header','footer']) dividerModes[region].value=override[region+'DividerMode']||override.divider||'inherit'
       for(const region of ['header','footer']) {
