@@ -106,6 +106,14 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Fingers need larger targets than a mouse pointer. Printing keeps the sizes above. */
+@media screen and (pointer: coarse) {
+  :root {
+    --control-h: 44px;
+    --control-h-lg: 44px;
+  }
+}
+
 /* The page and app always set data-theme, following the system unless a theme was chosen. */
 :root[data-theme="dark"] {
   color-scheme: dark;

@@ -97,7 +97,8 @@ kbd {
 
 /* Shared Button Variants */
 button.primary,
-.primary {
+.primary,
+.topbar .top-actions .print-button {
   background: var(--accent);
   color: #ffffff;
   border-color: transparent;
@@ -105,11 +106,13 @@ button.primary,
   box-shadow: 0 1px 2px rgba(0, 102, 204, 0.2);
 }
 button.primary:hover:not(:disabled),
-.primary:hover:not(:disabled) {
+.primary:hover:not(:disabled),
+.topbar .print-button:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 button.primary:active:not(:disabled),
-.primary:active:not(:disabled) {
+.primary:active:not(:disabled),
+.topbar .print-button:active:not(:disabled) {
   background: var(--accent-active);
 }
 
@@ -277,18 +280,11 @@ button.destructive-choice:hover:not(:disabled) {
   padding: 6px 11px;
   font-size: var(--text-sm);
   font-weight: 500;
-  color: var(--text-primary);
   white-space: nowrap;
   border-radius: var(--radius-md);
 }
 
-.topbar .print-button {
-  border-color: transparent;
-  background: var(--accent);
-  color: white;
-  padding-inline: 14px;
-}
-.topbar .print-button:hover:not(:disabled) { background: var(--accent-hover); }
+.topbar .print-button { padding-inline: 14px; }
 
 /* Menus & Popovers */
 .menu-wrap { position: relative; }
@@ -2672,34 +2668,6 @@ button.destructive-choice:hover:not(:disabled) {
   #pageHint { display: none; }
 }
 
-/* Minimum 44x44pt touch targets on coarse pointers (phones & tablets) */
-@media (pointer: coarse) {
-  .outline-row .outline-more,
-  .outline-grip { opacity: 1; }
-  button,
-  select,
-  .panel-heading button,
-  .question-header-actions button,
-  .question-navigation button,
-  .tool-icon,
-  .command-group button,
-  .quick-math button,
-  .question-structure button,
-  .preview-controls button,
-  .menu-pop button,
-  .numbering-menu button,
-  .modal header button,
-  .modal footer button {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  .outline-row .outline-expand,
-  .outline-section .section-toggle { min-width: 40px; min-height: 40px; }
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]) {
-    min-height: 44px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition: none !important;
@@ -3106,3 +3074,28 @@ button.destructive-choice:hover:not(:disabled) {
 .table-choice-preview span { min-height: 16px; border: 1px solid var(--border-subtle); background: var(--bg-controls); }
 .table-choice-preview .table-choice-header { background: var(--accent-soft); }
 #assessmentWorkspace > .preview-drawer { transition: none; }
+
+/* Touch: every application control is at least 44 x 44 px. These win over the compact
+   sizes above on purpose, so a new compact control cannot fall below the minimum. */
+@media screen and (pointer: coarse) {
+  button:not(.running-token-remove),
+  select,
+  summary,
+  textarea,
+  input:not([type="checkbox"], [type="radio"], [type="color"]) {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+  label:has(> input:is([type="checkbox"], [type="radio"], [type="color"])) {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    align-items: center;
+  }
+  summary { align-content: center; }
+  .outline-row .outline-more,
+  .outline-grip { opacity: 1; }
+  .running-top-controls { flex-wrap: wrap; }
+  @container (max-width: 440px) {
+    #questionPanel .question-header-actions { grid-column: 1 / -1; justify-self: end; }
+  }
+}
