@@ -1,6 +1,6 @@
 // Moving a question takes its parts, marks, name and the next insertion point along, by mouse, menu or keyboard.
 import assert from 'node:assert/strict'
-import {existsSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
@@ -318,6 +318,51 @@ for (const [name,open] of Object.entries(markFields)) checks['marks in the '+nam
   assert.equal(await header.inputValue(),'6')
   await undo(page)
   assert.equal((await assessment(page)).sections[0].questions[0].acceptedMarks??null,null,'Escape left nothing to undo')
+  await page.close()
+}
+for (const name of ['MCR3U Trigonometry Part 1','MCR3U Trigonometry Part 1 - linked labels']) checks['the stale total on '+name]=async()=>{
+  const page=await start(JSON.parse(readFileSync(new URL(`../output/pdf/${name}.qedraft`,import.meta.url),'utf8')))
+  const before=(await assessment(page)).preface
+  const cover=()=>page.locator('#printEditor').evaluate(node=>node.textContent.slice(0,300))
+  assert.match(await cover(),/\/64 marks/)
+  assert.equal(await page.locator('#marksStatus').textContent(),'66 marks')
+  await page.locator('#printBtn').click()
+  await page.locator('#reviewSummary').getByText('Cover says 64 marks. Questions total 66.').waitFor()
+  await page.locator('#reviewPrint:enabled').waitFor()
+  await page.locator('#reviewSummary').getByRole('button',{name:'Inspect'}).click()
+  await page.locator('.cover-note').getByText('Cover says 64 marks. Questions total 66.').waitFor()
+  assert.deepEqual((await assessment(page)).preface,before,'looking changes nothing')
+  // Importing this copy leaves a title design that no longer describes the line, so it can only be inspected.
+  if (name.endsWith('linked labels')) {
+    assert.equal(await page.getByRole('button',{name:'Link to total'}).count(),0)
+    await page.close()
+    return
+  }
+  await page.locator('.cover-note').getByRole('button',{name:'Link to total'}).click()
+  assert.equal(await page.locator('.cover-change').textContent(),'Now/64 marksBecomes/66 marks')
+  await page.locator('#modalApply').click()
+  assert.match(await cover(),/\/66 marks/)
+  assert.equal(await page.locator('.cover-note').isVisible(),false)
+  await page.locator('#backToQuestion').click()
+  await page.locator('.outline-row[data-level="1"] .outline-select').nth(1).click()
+  await page.locator('#questionMarks').fill('5')
+  assert.match(await cover(),/\/70 marks/)
+  await undo(page)
+  assert.match(await cover(),/\/66 marks/)
+  await page.reload()
+  await page.locator('#editor .ProseMirror').waitFor()
+  assert.match(await cover(),/\/66 marks/)
+  const linked=(await assessment(page)).preface
+  assert.deepEqual(linked.slice(0,-1),before.slice(0,-1))
+  assert.deepEqual(linked.at(-1).attrs,before.at(-1).attrs)
+  // Later changes to the title keep the linked line.
+  await page.locator('#assessmentSettings').click()
+  await page.locator('.title-field').filter({hasText:'Subtitle'}).locator('[name=enabled]').check()
+  await page.getByRole('textbox',{name:'Subtitle text'}).fill('Spring')
+  assert.match(await cover(),/\/66 marks/)
+  await page.locator('#backToQuestion').click()
+  await undo(page)
+  assert.deepEqual((await assessment(page)).preface,linked)
   await page.close()
 }
 checks['every total says where it comes from']=async()=>{

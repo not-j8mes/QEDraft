@@ -1,4 +1,5 @@
 import {entries,markIssue} from './authoring.js'
+import {coverTotal} from './cover-total.js'
 import {equationIssue} from './math-notation.js'
 import {indexQuestions,numberIssues} from './question-order.js'
 
@@ -19,12 +20,15 @@ const equationIssues=node=>node.type.startsWith('equation')
 /**
  * Everything a teacher should look at before printing. An issue about one question names it;
  * the others say which part of Test details to open, or that a question is needed.
- * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string,canContinue?:boolean}[]}
+ * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string,canContinue?:boolean,canLink?:boolean}[]}
  */
 export function testIssues(assessment) {
   const issues=[]
   for (const node of assessment.preface||[]) for (const message of equationIssues(node))
     issues.push({setup:node.attrs?.qePart==='instructions'?'instructions':'title',reference:'Title or instructions',kind:'equation',message})
+  const cover=coverTotal(assessment)
+  if (cover) issues.push({setup:'title',reference:'Title',kind:'total',canLink:Boolean(cover.link),
+    message:`Cover says ${cover.stated} marks. Questions total ${cover.total}.`})
   const positions=entries(assessment)
   if (!positions.length) issues.push({reference:'Test',kind:'empty',message:'Add a question before printing.'})
   const labels=questionReferences(assessment)

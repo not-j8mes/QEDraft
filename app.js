@@ -37,6 +37,7 @@ import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadL
 import {createPaginator} from './pagination.js'
 import {createLibrary} from './library.js'
 import {bindMarkInput,explainMarks,marksHidden,marksText,noMarksAdvice} from './mark-controls.js'
+import {coverTotal,linkedPattern} from './cover-total.js'
 import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
 import {testIssues} from './review.js'
@@ -1281,7 +1282,7 @@ function setZoom(value,manual=true) {
 const review=createReviewPanel({
   getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
   finishEditing:()=>finishEditing('review'),showError,clearError,openDialog,closeDialog,openIssue,navigatePreviewPage,
-  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,
+  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,linkTotal,
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>finishEditing('download'),offerCommitted,
@@ -1711,6 +1712,9 @@ function titleDesign() {
     legacy.marks=existingTotal
     legacy.linkMarks=false
   }
+  // A total that is already linked keeps the words around it.
+  const linked=linkedPattern(preface)
+  if (linked) {totalPattern=linked;delete legacy.marks;delete legacy.linkMarks}
   return {layout:'Classic',studentDateSameRow:legacy.studentDateSameRow!==false,totalPattern,legacyPreface:!stored&&Boolean(row),legacyBlocks:!stored?structuredClone(preface):undefined,items:titleSpecs.map(([key,label,defaultValue])=>({
     key,value:legacy[key]??(key==='assessmentTitle'?(active.title==='Untitled assessment'?defaultValue:active.title):defaultValue),
     enabled:key==='marks' ? legacy.linkMarks!==false||Boolean(legacy.marks) : key==='calculator' ? Boolean(legacy[key]&&legacy[key]!=='Unspecified') : Boolean(legacy[key]??defaultValue),
@@ -1800,6 +1804,34 @@ function applyTitleDesign(design) {
   } else data.preface=[...title,...instructions]
   updateAssessment()
   paginator.settings()
+}
+// Shows the line as it will read before anything on the cover changes.
+function linkTotal() {
+  const found=coverTotal(active.assessment)
+  if (!found?.link) return
+  const {line,link}=found
+  const body=element('div','dialog-fields')
+  body.append(element('p','','The number will follow the questions. Everything else on the cover stays as it is.'))
+  const lines=element('dl','cover-change')
+  for (const [name,text] of [['Now',line],['Becomes',link.after]]) lines.append(element('dt','',name),element('dd','',text.trim()))
+  body.append(lines)
+  openDialog('Link the printed total',body,()=>{
+    active.assessment.preface=link.preface
+    if (link.titleDesign) active.assessment.titleDesign=link.titleDesign
+    updateAssessment()
+    if (setupEditor==='title') openSetupEditor('title')
+    notify('The printed total now follows the questions.')
+  },'Link to total')
+}
+function coverNote() {
+  const found=coverTotal(active.assessment)
+  const note=element('p','cover-note mark-warning')
+  note.hidden=!found
+  if (!found) return note
+  note.append(`Cover says ${found.stated} marks. Questions total ${found.total}. `)
+  if (found.link) note.append(actionButton({label:'Link to total',variant:'secondary',onClick:linkTotal}))
+  else note.append(`Check the line “${found.line.trim()}”.`)
+  return note
 }
 function mountTitlePanel(panel) {
   let design=titleDesign()
@@ -1900,8 +1932,9 @@ function mountTitlePanel(panel) {
   const pattern=control(field('totalPattern','Total marks format',design.totalPattern||'Total marks: {total}',[
     ['Total marks: 20','Total marks: {total}'],['/20 marks','/{total} marks'],['20 marks','{total} marks'],
   ]))
+  if (design.totalPattern) showOption(pattern.querySelector('select'),design.totalPattern,design.totalPattern.replace('{total}','20').trim())
   pattern.querySelector('select').onchange=event=>{design.totalPattern=event.target.value;design.legacyPreface=false;applyTitleDesign(design)}
-  panel.append(match,layout,studentDate,sameLine,pattern,templateButtons,list)
+  panel.append(coverNote(),match,layout,studentDate,sameLine,pattern,templateButtons,list)
   render()
 }
 function sectionDialog(section) {

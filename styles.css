@@ -3033,6 +3033,10 @@ button.destructive-choice:hover:not(:disabled) {
 /* Below the scrolling questions, so adding the next one never needs a scroll. */
 .writing-actions { flex: none; display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--pane-inset); border-top: 1px solid var(--border-subtle); background: var(--bg-surface); }
 .adding-to { flex: 1; min-width: 0; align-self: center; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.cover-note { margin: 0; font-size: var(--text-sm); }
+.cover-change { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: 0; }
+.cover-change dt { color: var(--text-secondary); }
+.cover-change dd { margin: 0; font-weight: 600; white-space: pre-wrap; }
 .move-result { margin: 0; font-weight: 600; }
 #subquestionQuick { padding: 0 var(--space-4); border: 1px solid var(--border); }
 #subquestionQuick[hidden], .question-editor-row[hidden] { display: none !important; }

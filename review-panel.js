@@ -7,7 +7,7 @@ import {indexQuestions} from './question-order.js'
 // Checks the finished pages and prints them.
 export function createReviewPanel({
   getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,openIssue,
-  navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,
+  navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,linkTotal,
 }) {
   let reviewing=false, preparing=false, checked=false, assetIssue=''
   let previewBeforeReview=false, cleanBeforeReview=false
@@ -49,12 +49,17 @@ export function createReviewPanel({
       validation.append(row)
     }
     for (const issue of issues) {
-      const {question,setup,reference,kind,message,canContinue}=issue
+      const {question,setup,reference,kind,message,canContinue,canLink}=issue
       const row=element('div','review-row')
-      const fix=element('button','secondary',kind==='empty'?'Add question':canContinue?'Continue numbering':'Fix')
-      if (kind!=='empty' && !canContinue) fix.setAttribute('aria-label','Fix '+reference+' '+kind)
+      const fix=element('button','secondary',kind==='empty'?'Add question':canContinue?'Continue numbering':kind==='total'?'Inspect':'Fix')
+      if (!['empty','total'].includes(kind) && !canContinue) fix.setAttribute('aria-label','Fix '+reference+' '+kind)
       fix.onclick=()=>canContinue?continueNumbering(question):openIssue(issue)
       row.append(element('span','',reference+' · '+message),...(question||setup||kind==='empty'?[fix]:[]))
+      if (canLink) {
+        const link=element('button','secondary','Link to total')
+        link.onclick=linkTotal
+        row.append(link)
+      }
       validation.append(row)
     }
     if (assetIssue) validation.append(element('p','',assetIssue))
