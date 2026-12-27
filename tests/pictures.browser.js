@@ -98,6 +98,30 @@ try {
       await page.locator('#questionMarks').fill('4')
       await saved(page)
       assert((await sources(page)).includes(large),'An opened test keeps its picture exactly')
+      // Undo goes back fifty steps beside it and brings the picture back after it is removed.
+      const undo=name=>page.evaluate(name=>document.querySelector(`[data-cmd=${name}]`).click(),name)
+      const placed=()=>page.locator('#questionEditors img').evaluateAll(images=>images.map(image=>image.src))
+      const marks=page.locator('#questionMarks')
+      // Quick changes join into one step, so let a second pass at every look at the clock.
+      await page.evaluate(()=>{const now=Date.now;let passed=0;Date.now=()=>now()+(passed+=1000)})
+      for (let step=1;step<=55;step++) {await marks.fill(String(step+10));await marks.press('Tab')}
+      let undone=0
+      for (let before='',now=await marks.inputValue();now!==before;undone++) {
+        before=now
+        await undo('undo')
+        now=await marks.inputValue()
+      }
+      undone--
+      assert.equal(undone,50)
+      assert.deepEqual(await placed(),[large])
+      await page.locator('#questionEditors img').click()
+      await page.keyboard.press('Backspace')
+      assert.deepEqual(await placed(),[])
+      await undo('undo')
+      assert.deepEqual(await placed(),[large])
+      await undo('redo')
+      assert.deepEqual(await placed(),[])
+      await undo('undo')
       // A large picture inside pasted text is made smaller and stays in its place.
       await run(page,'new')
       await page.locator('#editor .ProseMirror').click()

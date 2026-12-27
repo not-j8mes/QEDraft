@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createHistory} from './history.js'
+import {createHistory,packTest,unpackTest} from './history.js'
 
 function setup() {
-  const view={content:'',selection:'q1',cursor:0}
+  const view={content:'',pictures:[],selection:'q1',cursor:0}
   const restored=[]
   const document={}
   const history=createHistory(()=>({...view}),snapshot=>{restored.push(snapshot);Object.assign(view,snapshot)})
@@ -17,9 +17,9 @@ test('undo restores where the cursor was before the edit',()=>{
   history.cursor(document,'q1',2)
   edit({content:'heXllo',cursor:3})
   history.step(document,'undo')
-  assert.deepEqual(restored.at(-1),{content:'hello',selection:'q1',cursor:2})
+  assert.deepEqual(restored.at(-1),{content:'hello',pictures:[],selection:'q1',cursor:2})
   history.step(document,'redo')
-  assert.deepEqual(restored.at(-1),{content:'heXllo',selection:'q1',cursor:3})
+  assert.deepEqual(restored.at(-1),{content:'heXllo',pictures:[],selection:'q1',cursor:3})
 })
 test('a cursor from another question is never attached to this one',()=>{
   const {document,history,edit,restored}=setup()
@@ -36,5 +36,32 @@ test('selecting another question drops the previous cursor',()=>{
   history.selection(document,'q2')
   edit({content:'ab',cursor:1})
   history.step(document,'undo')
-  assert.deepEqual(restored.at(-1),{content:'a',selection:'q2',cursor:null})
+  assert.deepEqual(restored.at(-1),{content:'a',pictures:[],selection:'q2',cursor:null})
+})
+const steps=(history,document)=>{
+  let count=0
+  while (history.step(document,'undo')) count++
+  return count
+}
+test('undo keeps fifty steps in a test with a very large picture',()=>{
+  const picture='data:image/png;base64,'+'A'.repeat(6_000_000)
+  const value=text=>({title:'Test',assessment:{content:[{type:'text',text},{type:'image',attrs:{src:picture,alt:'Photo'}}]}})
+  const {document,history,edit,view}=setup()
+  edit(packTest(value('Start')))
+  for (let step=1;step<=60;step++) edit(packTest(value('Step '+step)))
+  assert(view.content.length<200)
+  assert.equal(steps(history,document),50)
+  assert.deepEqual(unpackTest(view),value('Step 10'))
+})
+test('changing only a picture is a step, and old pictures still have a limit',()=>{
+  const {document,history,edit,view}=setup()
+  const value=index=>({content:[{type:'image',attrs:{src:index+'A'.repeat(1_000_000)}}]})
+  for (let step=1;step<=30;step++) edit(packTest(value(step)))
+  const kept=steps(history,document)
+  assert(kept>=10 && kept<=12,`${kept} steps`)
+  assert.deepEqual(unpackTest(view),value(30-kept))
+})
+test('a packed test comes back exactly',()=>{
+  const value={src:'one',list:[{src:null},{src:7},{src:''},{attrs:{src:'one',href:'src'}}],text:'src'}
+  assert.deepEqual(unpackTest(packTest(value)),value)
 })

@@ -40,7 +40,7 @@ import {createLibrary} from './library.js'
 import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
 import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
-import {createHistory} from './history.js'
+import {createHistory,packTest,unpackTest} from './history.js'
 import {createFind} from './find.js'
 import {createTestName,printedTitle} from './test-name.js'
 import {sample} from './sample.js'
@@ -69,11 +69,11 @@ let activeDirty=false, libraryDirty=false
 const selectionByQuestion=new Map()
 const selectionByTest=new WeakMap()
 const history=createHistory(item=>({
-  content:JSON.stringify({title:item.title,page:item.page,assessment:item.assessment}),
+  ...packTest({title:item.title,page:item.page,assessment:item.assessment}),
   selection:selectedId,
   cursor:[...questionEditors].find(([question])=>question?.id===selectedId)?.[1].editor.state.selection.toJSON()??null,
 }),snapshot=>{
-  Object.assign(active,JSON.parse(snapshot.content))
+  Object.assign(active,unpackTest(snapshot))
   selectedId=snapshot.selection
   const entry=currentEntry()||entries(active.assessment)[0]
   selectedId=entry?.question.id
