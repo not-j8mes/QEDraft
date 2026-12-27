@@ -7,6 +7,7 @@ export function createHistory(read, restore) {
   }
   return {
     open(document) {state(document)},
+    reset(document) {documents.delete(document)},
     record(document,group=null) {
       const history=state(document)
       const next=read(document)

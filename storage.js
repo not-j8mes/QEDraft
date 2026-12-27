@@ -72,7 +72,7 @@ export function loadLibrary(storage) {
     if (raw!==null) library=readLibrary(raw)
   } catch (failure) { error=failure }
   library ||= {active:null,documents:[]}
-  libraryReads.set(library,{storage,raw,error})
+  libraryReads.set(library,{storage,raw,error,base:snapshot(library),held:false})
   return library
 }
 export function libraryRecovery(library) {
@@ -86,14 +86,123 @@ function storedLibrary(library) {
   return JSON.stringify({...library,documents:library.documents.map(storedTest),
     ...(library.deleted?{deleted:library.deleted.map(storedTest)}:{})})
 }
-export function saveLibrary(library) {
+const lists=['titleTemplates','questionBank']
+const listKey=item=>item?.id ?? JSON.stringify(item)
+function indexTests(library) {
+  const index=new Map()
+  for (const place of ['documents','deleted'])
+    for (const item of library[place]||[]) index.set(item.id,{place,version:item.updated,item})
+  return index
+}
+// What both tabs last agreed on: where each test was and when it was last edited.
+function snapshot(library) {
+  return {
+    tests:new Map([...indexTests(library)].map(([id,{place,version}])=>[id,{place,version}])),
+    lists:Object.fromEntries(lists.map(key=>[key,new Map((library[key]||[]).map(item=>[listKey(item),JSON.stringify(item)]))])),
+  }
+}
+const sameTest=(a,b)=>a?.place===b?.place && a?.version===b?.version
+function overwrite(target,source) {
+  for (const key of Object.keys(target)) delete target[key]
+  return Object.assign(target,source)
+}
+// Combine this tab's library with the one another tab stored. Tests are compared one at a
+// time. Objects already in memory are updated in place, because the editor holds on to them.
+// `hold` names a test that is busy on screen: it is left as it is here until it is released.
+function mergeLibrary(library,read,theirs,hold) {
+  const result={updated:[],removed:[],copies:[]}
+  const mine=indexTests(library),other=indexTests(theirs)
+  const merged={documents:[],deleted:[]},stored={documents:[],deleted:[]}
+  const base=snapshot(theirs)
+  const keep=(entry,storedEntry=entry)=>{
+    if (entry) merged[entry.place].push(entry.item)
+    if (storedEntry) stored[storedEntry.place].push(storedEntry.item)
+  }
+  read.held=false
+  for (const id of new Set([...other.keys(),...mine.keys()])) {
+    const ours=mine.get(id),their=other.get(id),before=read.base.tests.get(id)
+    if (sameTest(their,before)) {keep(ours);continue}
+    if (sameTest(ours,before)) {
+      if (ours && id===hold) {
+        read.held=true
+        if (before) base.tests.set(id,before)
+        else base.tests.delete(id)
+        keep(ours,their)
+        continue
+      }
+      if (ours && their) {
+        if (ours.version!==their.version) result.updated.push(id)
+        overwrite(ours.item,their.item)
+      }
+      if (ours?.place==='documents' && their?.place!=='documents') result.removed.push(id)
+      keep(their && {...their,item:ours?.item||their.item})
+      continue
+    }
+    const editedHere=ours && ours.version!==before?.version
+    const editedThere=their && their.version!==before?.version
+    if (editedHere && editedThere && ours.version!==their.version) {
+      // Both tabs changed the same test, so keep both. The one here becomes a new test.
+      keep(their)
+      ours.item.id=crypto.randomUUID()
+      ours.item.title=ours.item.title.slice(0,115)+' copy'
+      if (library.active===id) library.active=ours.item.id
+      result.copies.push(ours.item.id)
+      keep(ours)
+    } else keep(editedHere || (ours && !editedThere) ? ours : their)
+  }
+  library.documents=merged.documents
+  if (merged.deleted.length || library.deleted || theirs.deleted) library.deleted=merged.deleted
+  for (const key of lists) {
+    if (!library[key] && !theirs[key]) continue
+    const ours=new Map((library[key]||[]).map(item=>[listKey(item),item]))
+    const their=new Map((theirs[key]||[]).map(item=>[listKey(item),item]))
+    library[key]=[...new Set([...their.keys(),...ours.keys()])].flatMap(id=>{
+      const here=ours.get(id),there=their.get(id),before=read.base.lists[key].get(id)
+      const text=item=>item && JSON.stringify(item)
+      if (text(here)!==before) return here ? [here] : there && text(there)!==before ? [there] : []
+      if (here && there) return [overwrite(here,there)]
+      return there ? [there] : []
+    })
+  }
+  const damaged=new Map([...(theirs.damaged||[]),...(library.damaged||[])].map(item=>[JSON.stringify(item),item]))
+  if (damaged.size) library.damaged=[...damaged.values()]
+  read.base=base
+  return {result,stored}
+}
+// Bring in what other tabs saved, without writing anything.
+export function syncLibrary(library,{hold}={}) {
   const read=libraryReads.get(library)
   if (read.error) throw read.error
-  if (read.storage.getItem(storageKey)!==read.raw)
-    throw new Error('The saved library changed in another tab.')
-  const raw=storedLibrary(library)
-  if (raw!==read.raw) read.storage.setItem(storageKey,raw)
+  const current=read.storage.getItem(storageKey)
+  if (current===null || (current===read.raw && !read.held)) return {updated:[],removed:[],copies:[]}
+  const {result}=mergeLibrary(library,read,readLibrary(current),hold)
+  read.raw=current
+  return result
+}
+export function saveLibrary(library,{hold}={}) {
+  const read=libraryReads.get(library)
+  if (read.error) throw read.error
+  const current=read.storage.getItem(storageKey)
+  let result={updated:[],removed:[],copies:[]}, stored=library
+  if (current!==null && (current!==read.raw || read.held)) {
+    const merge=mergeLibrary(library,read,readLibrary(current),hold)
+    result=merge.result
+    stored={...library,...merge.stored}
+    if (!library.deleted) delete stored.deleted
+    read.raw=current
+  }
+  const raw=storedLibrary(stored)
+  try {if (raw!==current) read.storage.setItem(storageKey,raw)}
+  catch (error) {error.merged=result;throw error}
   read.raw=raw
+  const base=snapshot(stored)
+  if (read.held) {
+    const before=read.base.tests.get(hold)
+    if (before) base.tests.set(hold,before)
+    else base.tests.delete(hold)
+  }
+  read.base=base
+  return result
 }
 export function nativeFile(document) {
   return JSON.stringify({format:'qedraft',version:1,title:document.title,page:document.page,doc:document.doc,assessment:document.assessment},null,2)

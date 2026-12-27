@@ -33,7 +33,7 @@ import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {categories,cleanPrintStyle,pageSizes} from './model.js'
 import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
-import {cleanPage,createDocument,loadLibrary,loadPreferences,libraryRecovery,storageKey,nativeFile,readNative,safeImage,saveLibrary,savePreferences} from './storage.js'
+import {cleanPage,createDocument,loadLibrary,loadPreferences,libraryRecovery,storageKey,nativeFile,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
 import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
 import {createHistory} from './history.js'
@@ -98,7 +98,7 @@ function clearNotice() {
   clearTimeout(noticeTimer)
   $('appNotice').replaceChildren()
 }
-function notify(message,undo) {
+function notify(message,undo,duration=undo?8000:5000) {
   clearNotice()
   const notice=$('appNotice')
   notice.append(element('span','',message))
@@ -113,7 +113,7 @@ function notify(message,undo) {
     }
     notice.append(button)
   }
-  noticeTimer=setTimeout(clearNotice,undo?8000:5000)
+  noticeTimer=setTimeout(clearNotice,duration)
 }
 function saveStatus(message,state='saved') {
   const status=$('saveState')
@@ -121,27 +121,57 @@ function saveStatus(message,state='saved') {
   status.replaceChildren(element('i'),document.createTextNode(' '+message))
   status.title=message
 }
+// A test stays as it is on screen while a dialog, equation or review is using it.
+const busyTest=()=>dialog.open || reviewing || preparingReview || mathEditor.project() ? active.id : undefined
+function applyMerge({updated,removed,copies}) {
+  if (copies.includes(active.id)) {
+    $('docName').value=active.title
+    paginator.settings()
+    notify(`This test was also changed in another tab. Both versions are saved. This one is now “${active.title}”.`,null,12000)
+  } else if (removed.length || updated.includes(active.id)) queueMicrotask(()=>{
+    if (activeDirty || transientDrafts.has(active)) return
+    if (!library.documents.includes(active)) {
+      const title=active.title
+      switchDocument(library.documents.find(item=>!item.template)||newDraft(),false)
+      notify(`“${title}” was deleted in another tab.`,null,12000)
+    } else if (updated.includes(active.id)) {
+      const writing=$('questionEditors').contains(document.activeElement)
+      history.reset(active)
+      switchDocument(active,false)
+      if (writing) editor.view.focus()
+      notify('Updated with changes from another tab.')
+    }
+  })
+}
+function showSaveProblem(message) {
+  saveStatus('Changes unsaved','error')
+  $('saveProblem').hidden=false
+  $('retrySave').hidden=false
+  $('saveProblemMessage').textContent=message
+}
 function persist() {
   clearTimeout(saveTimer)
   if (!activeDirty && !libraryDirty) return !libraryRecovery(library).error
   try {
-    saveLibrary(library)
+    const merged=saveLibrary(library,{hold:busyTest()})
     activeDirty=libraryDirty=false
     saveStatus('Saved in this browser')
     $('saveProblem').hidden=true
+    applyMerge(merged)
     return true
   } catch (error) {
-    saveStatus('Changes unsaved','error')
-    $('saveProblem').hidden=false
-    $('retrySave').hidden=false
-    $('saveSeparateCopy').hidden=!error.message.includes('another tab')
-    $('saveProblemMessage').textContent=libraryRecovery(library).error
+    showSaveProblem(libraryRecovery(library).error
       ? 'Saved tests could not be read. Automatic saving is paused.'
-      : error.message.includes('another tab')
-        ? 'Another tab changed the saved tests. Download this test as a separate backup.'
-        : 'Your latest changes haven’t been saved. Keep this tab open.'
+      : 'Your latest changes haven’t been saved. Keep this tab open.')
+    if (error.merged) applyMerge(error.merged)
     return false
   }
+}
+function syncOtherTabs() {
+  if (libraryRecovery(library).error) return
+  if (activeDirty || libraryDirty) {persist();return}
+  try {applyMerge(syncLibrary(library,{hold:busyTest()}))}
+  catch {showSaveProblem('The saved tests could not be read after a change in another tab. Download a backup to keep this test.')}
 }
 function saveSoon(group=null,record=true) {
   if (record) history.record(active,setupEditor?'setup:'+setupSession:group)
@@ -174,12 +204,14 @@ window.addEventListener('beforeunload',event=>{
   event.returnValue=''
 })
 window.addEventListener('storage',event=>{
-  if (event.key!==storageKey && event.key!==null || event.newValue===libraryRecovery(library).raw) return
-  saveStatus('Saved tests changed in another tab','error')
-  $('saveProblem').hidden=false
-  $('saveSeparateCopy').hidden=false
-  $('saveProblemMessage').textContent='Another tab changed the saved tests. Download this test as a separate backup before reloading.'
+  if (event.key!==storageKey && event.key!==null) return
+  if (event.newValue!==null) {syncOtherTabs();return}
+  if (!library.documents.length) return
+  libraryDirty=true
+  showSaveProblem('Saved tests were cleared from this browser. Choose Try saving again to keep the ones open here.')
 })
+window.addEventListener('focus',syncOtherTabs)
+dialog.addEventListener('close',syncOtherTabs)
 const SmartImage=Image.extend({
   addAttributes() {
     return {
@@ -809,7 +841,8 @@ function switchDocument(next,saveSelection=true) {
     active.assessment.titleDesign={layout:'Classic',studentDateSameRow:true,items}
     active.assessment.preface=items.map(item=>titleNode(item,'Classic')).filter(Boolean)
   }
-  selectedId=selectionByTest.get(active)||entries(active.assessment)[0]?.question.id
+  const positions=entries(active.assessment)
+  selectedId=(positions.find(item=>item.question.id===selectionByTest.get(active))||positions[0])?.question.id
   history.open(active)
   selectedSection=active.assessment.sections[0]?.id
   applyAssessmentStyle()
@@ -999,6 +1032,7 @@ function leaveReview() {
   setCleanPreview(cleanBeforeReview)
   setPreviewVisibility(previewBeforeReview,false)
   dismissExpandedPreview()
+  queueMicrotask(syncOtherTabs)
 }
 async function prepareReview() {
   const target=active
@@ -1321,23 +1355,6 @@ $('saveState').onclick=()=>{
   openDialog('Where your test is saved',body,()=>{},'Done')
 }
 $('retrySave').onclick=()=>persist()
-$('saveSeparateCopy').onclick=()=>{
-  if (!mathEditor.finish()) return
-  try {
-    const latest=loadLibrary()
-    const copy=copyDocument(active,active.title+' copy')
-    latest.documents.push(copy)
-    latest.active=copy.id
-    saveLibrary(latest)
-    activeDirty=libraryDirty=false
-    saveStatus('Copy saved in this browser')
-    $('saveProblemMessage').textContent='A separate copy is saved. Reload this tab to open it.'
-    $('saveSeparateCopy').hidden=true
-    $('retrySave').hidden=true
-  } catch {
-    notify('The separate copy could not be saved. Download a backup to keep your changes.')
-  }
-}
 $('downloadLibrary').hidden=libraryRecovery(library).raw===null || !libraryRecovery(library).error
 $('downloadLibrary').onclick=()=>downloadFile(libraryRecovery(library).raw,'qedraft-library-recovery.json')
 let wordExportInProgress=false
@@ -2757,7 +2774,7 @@ function reuseDialog({heading,label,key,applyLabel,describe,warning,apply}) {
     const item=selected()
     closeDialog()
     openDialog('Remove '+label.toLowerCase(),element('p','',`Remove “${item.title}” from Reuse?`),()=>{
-      library[key]=items.filter(value=>value!==item)
+      library[key]=library[key].filter(value=>value.id!==item.id)
       saveLibraryChange()
       refreshStats()
     },'Delete')
