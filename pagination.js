@@ -164,10 +164,33 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     activeLayout=layout
     editor.view.dispatch(editor.state.tr.setMeta(layoutKey,layout).setMeta('addToHistory',false))
   }
+  // Return to the preview zoom, then resize each gap so the next page still starts at the top of its sheet.
+  function alignGaps(gaps) {
+    const widgets=[...root.querySelectorAll('.pagination-gap')]
+    const bottoms=()=>{
+      const {top}=root.getBoundingClientRect()
+      return widgets.map(widget=>widget.getBoundingClientRect().bottom-top)
+    }
+    widgets.forEach((widget,index)=>{widget.style.height=gaps[index].height+'px'})
+    const zoom=getZoom()/100
+    const wanted=zoom===1 ? [] : bottoms()
+    stage.style.zoom=''
+    if (zoom===1) return
+    let corrected=0
+    bottoms().forEach((bottom,index)=>{
+      const drift=wanted[index]-bottom/zoom-corrected
+      widgets[index].style.height=Math.max(0,gaps[index].height+drift)+'px'
+      corrected+=drift
+    })
+  }
   function layout() {
     cancelAnimationFrame(frameId)
     const page=getPage(), pageBody=height-bodyTop-bodyBottom
-    const zoom=getZoom()/100
+    // Browsers round thin borders up at small zooms, which adds up over a long table. Measuring at
+    // 100% keeps the printed page breaks the same whatever the window size or preview zoom.
+    const zoom=1
+    const scroll=viewport && {left:viewport.scrollLeft,top:viewport.scrollTop}
+    stage.style.zoom='1'
     const nextFrames=[{start:0,fragments:[]}]
     const gaps=[]
     let used=0
@@ -499,6 +522,8 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
       lastLayout=signature
       dispatchLayout(nextLayout)
     }
+    alignGaps(gaps)
+    if (scroll) {viewport.scrollLeft=scroll.left;viewport.scrollTop=scroll.top}
     let top=0
     sheets.replaceChildren(...frames.map(({height:sheetHeight},index)=>{
       const sheet=document.createElement('div')

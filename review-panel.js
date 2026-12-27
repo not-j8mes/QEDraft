@@ -168,7 +168,7 @@ export function createReviewPanel({
     open:openReview,leave:leaveReview,print:printWithInstructions,renderSummary:renderReviewSummary,
     get active(){return reviewing},
     get busy(){return reviewing || preparing},
-    // Page breaks can shift slightly with zoom, so a preview that was already open keeps its zoom.
+    // A preview that was already open keeps the zoom the teacher chose.
     get keepsView(){return reviewing && previewBeforeReview},
   }
 }

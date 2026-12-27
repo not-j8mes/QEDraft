@@ -110,7 +110,7 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 
 **Do not change:** pagination, mark rules or Word export.
 
-**Needs a decision: page breaks can depend on zoom.** `pagination.js` measures the page at its on-screen zoom, and browsers round table borders up at small sizes. A table that runs over several pages can break one row earlier at 71% than at 100%, so window size can affect the printout. This was already so before Phase 2. Measuring at 100% every time would fix it, but may move a break in existing tests.
+**Page breaks no longer depend on zoom (approved and fixed 2026-12-26).** `pagination.js` used to measure the page at its on-screen zoom, so a long table could break one row earlier at 71% than at 100%. It now always measures at 100%.
 
 **Left as it is:** at 320 px wide, writing starts at 404 px of a 640 px screen. The top-half target is met from 375 px.
 

@@ -132,6 +132,39 @@ try {
     assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,layout.editorPages.length,name)
     console.log(`${name}: ${layout.editorPages.length} matching pages`)
   }
+  // Printed page breaks must not depend on the preview zoom, and on-screen pages must still line up.
+  for (const {name,content,page:settings} of scenarios.filter(item=>/table|columns/i.test(item.name))) {
+    await page.evaluate(()=>document.querySelector('[data-action=import]').click())
+    await page.locator('#fileInput').setInputFiles({name:'zoom.qedraft',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+      format:'qedraft',version:1,title:name+' zoom',page:{numbers:true,...settings},doc:{type:'doc',content},
+      assessment:{sections:[{title:'',questions:[]}],preface:content},
+    }))})
+    await page.waitForFunction(title=>document.querySelector('#docName').value===title,name+' zoom')
+    const printed=[]
+    for (const zoom of ['100','71','43']) {
+      await page.evaluate(zoom=>{
+        const slider=document.querySelector('#zoomSlider')
+        slider.value=zoom
+        slider.dispatchEvent(new Event('input'))
+      },zoom)
+      await page.waitForFunction(zoom=>document.documentElement.style.getPropertyValue('--zoom')===String(zoom/100),zoom)
+      const {pages,drift}=await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        dispatchEvent(new Event('beforeprint'))
+        const style=getComputedStyle(document.documentElement)
+        const scale=Number(style.getPropertyValue('--zoom')),margin=parseFloat(style.getPropertyValue('--mt'))
+        const sheets=document.querySelectorAll('#sheets .sheet')
+        resolve({
+          pages:[...document.querySelectorAll('#printRoot .print-page')].map(node=>node.textContent),
+          drift:Math.max(...[...document.querySelectorAll('#printEditor .pagination-gap')].map((gap,index)=>
+            Math.abs((gap.getBoundingClientRect().bottom-sheets[index+1].getBoundingClientRect().top)/scale-margin))),
+        })
+      }))))
+      assert(drift<1,`${name} drifts ${drift}px at ${zoom}%`)
+      printed.push(pages)
+    }
+    assert.deepEqual(printed[1],printed[0],name+' at 71%')
+    assert.deepEqual(printed[2],printed[0],name+' at 43%')
+  }
   const prompt=paragraph('Show your solution in the working space.')
   const doc={type:'doc',content:[prompt]}
   const assessment={preface:[],sections:[{title:'',questions:[
