@@ -3458,10 +3458,8 @@ function themeIsDark() {
   return matchMedia('(prefers-color-scheme: dark)').matches
 }
 function applyTheme() {
-  const choice=preferences.theme
-  if (choice==='dark' || choice==='light') document.documentElement.dataset.theme=choice
-  else delete document.documentElement.dataset.theme
   const dark=themeIsDark()
+  document.documentElement.dataset.theme=dark?'dark':'light'
   const button=$('themeToggle')
   button.setAttribute('aria-pressed',String(dark))
   button.title=dark?'Switch to light mode':'Switch to dark mode'

@@ -11,11 +11,11 @@
     (() => {
       const read = key => { try { return JSON.parse(localStorage.getItem(key)) } catch {} }
       const theme = (read('qedraft.preferences.v1') || read('qedraft.library.v1')?.preferences)?.theme
-      if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme
+      document.documentElement.dataset.theme = theme === 'dark' || theme === 'light' ? theme
+        : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
     })()
   </script>
   <link rel="stylesheet" href="./styles.css" />
-  <link rel="stylesheet" href="./ui-refresh.css" />
 </head>
 <body>
   <main class="app-shell">
