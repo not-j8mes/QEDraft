@@ -91,7 +91,7 @@ try {
   assert((await prompt.boundingBox()).y<370,'writing starts in the top half with parts')
   for (const width of [320,375,480,640]) {
     await page.setViewportSize({width,height:740})
-    assert.equal(await page.locator('#previewEdge').isVisible(),false)
+    assert.equal(await page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible').count(),1)
     for (const marks of await page.locator('.question-part .part-marks').all()) {
       await marks.scrollIntoViewIfNeeded()
       assert(await marks.evaluate(node=>{

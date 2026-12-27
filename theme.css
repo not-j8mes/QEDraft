@@ -54,6 +54,7 @@
   --accent-soft-hover: #d8e9ff;
   --accent-ink: #0055b3;
   --focus-ring: 0 0 0 3px rgba(0, 102, 204, 0.28);
+  --focus-color: var(--accent);
 
   /* Semantic Colors (status & destructive only) */
   --danger: #c92a2a;
@@ -70,6 +71,8 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --pane-inset: var(--space-4);
+  --control-gap: var(--space-2);
 
   /* Radii */
   --radius-sm: 6px;
@@ -132,6 +135,7 @@
   --accent-soft-hover: #1e426a;
   --accent-ink: #9bcbff;
   --focus-ring: 0 0 0 3px rgba(110, 174, 255, .45);
+  --focus-color: var(--accent-ink);
   --selection-fill: rgba(255, 255, 255, .19);
   --danger: #ff9c9c;
   --danger-hover: #b32b2b;

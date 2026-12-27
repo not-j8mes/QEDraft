@@ -41,14 +41,21 @@ export function control({key,label,value,type='text',options,min,max,step,placeh
 // An error that belongs to one field, given as the input or its name.
 export const fieldError=(message,field)=>Object.assign(new Error(message),{field})
 let errorCount=0
+// A field can be described by several notes, so an error adds and removes only its own.
+function describe(input,id,add) {
+  const ids=(input.getAttribute('aria-describedby')||'').split(/\s+/).filter(value=>value && value!==id)
+  if (add) ids.unshift(id)
+  if (ids.length) input.setAttribute('aria-describedby',ids.join(' '))
+  else input.removeAttribute('aria-describedby')
+}
 // Marks a field as wrong and puts the reason below it. No message clears both.
 export function markField(input,message='') {
   const place=input.closest('.choice-row')||input.closest('label')||input
   const shown=place.nextElementSibling?.classList.contains('field-error')?place.nextElementSibling:null
   if (!message) {
+    if (shown) describe(input,shown.id,false)
     shown?.remove()
     input.removeAttribute('aria-invalid')
-    input.removeAttribute('aria-describedby')
     return
   }
   const note=shown||element('p','field-error')
@@ -56,15 +63,66 @@ export function markField(input,message='') {
   note.textContent=message
   if (!shown) place.after(note)
   input.setAttribute('aria-invalid','true')
-  input.setAttribute('aria-describedby',note.id)
+  describe(input,note.id,true)
   return note
 }
 // Fields that save as you type: explain a rejected value on leaving it, and clear that once it is right.
+// Calling it again for the same host changes nothing. The result stops listening.
+const explained=new WeakMap()
 export function explainInvalid(host) {
-  host.addEventListener('input',event=>{if (event.target.validity?.valid) markField(event.target)})
-  host.addEventListener('change',event=>{
+  if (explained.has(host)) return explained.get(host)
+  const input=event=>{if (event.target.validity?.valid) markField(event.target)}
+  const change=event=>{
     if (event.target.validity && !event.target.validity.valid) markField(event.target,event.target.validationMessage)
-  })
+  }
+  host.addEventListener('input',input)
+  host.addEventListener('change',change)
+  const dispose=()=>{
+    host.removeEventListener('input',input)
+    host.removeEventListener('change',change)
+    explained.delete(host)
+  }
+  explained.set(host,dispose)
+  return dispose
+}
+/** @param {{label:string,icon?:Element,variant?:'primary'|'secondary'|'icon'|'destructive'|'',onClick?:(event:MouseEvent)=>void}} options */
+export function actionButton({label,icon,variant='',onClick}) {
+  const button=element('button',variant==='icon'?'icon-button':variant)
+  button.type='button'
+  if (variant==='icon') {
+    button.setAttribute('aria-label',label)
+    button.title=label
+  } else button.textContent=label
+  if (icon) button.prepend(icon)
+  if (onClick) button.onclick=onClick
+  return button
+}
+// A button that shows and hides a panel. Escape inside the panel closes it and returns to the button.
+/** @type {(trigger:any,panel:any,options?:{open?:boolean,onChange?:(open:boolean)=>void})=>any} */
+export const bindDisclosure=(trigger,panel,{open=!panel.hidden,onChange}={})=>{
+  let shown=open
+  const show=(value,notify=true)=>{
+    shown=value
+    panel.hidden=!value
+    trigger.setAttribute('aria-expanded',value)
+    if (notify) onChange?.(value)
+  }
+  const click=()=>show(!shown)
+  const key=event=>{
+    if (event.key!=='Escape' || event.defaultPrevented || !shown) return
+    event.preventDefault()
+    event.stopPropagation()
+    show(false)
+    trigger.focus()
+  }
+  if (panel.id) trigger.setAttribute('aria-controls',panel.id)
+  trigger.addEventListener('click',click)
+  panel.addEventListener('keydown',key)
+  show(open,false)
+  return Object.assign(()=>{
+    trigger.removeEventListener('click',click)
+    panel.removeEventListener('keydown',key)
+  },{show})
 }
 export const fields=(definitions,grid=false)=>{
   const content=element('div',grid?'form-grid':'dialog-fields')

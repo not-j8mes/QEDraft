@@ -138,7 +138,7 @@ try {
   assert(position>0)
   await closePreview.click()
   const previewToggle=page.locator('#previewToggle')
-  assert.equal(await page.locator('#previewEdge').isVisible(),true)
+  assert.equal(await page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible').count(),1)
   assert.equal(await previewToggle.evaluate(button=>Boolean(button.closest('.topbar'))),true)
   assert.equal(await previewToggle.getAttribute('aria-expanded'),'false')
   assert.equal(await previewToggle.evaluate(button=>document.activeElement===button),true)

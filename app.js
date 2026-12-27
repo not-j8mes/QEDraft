@@ -43,6 +43,7 @@ import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
 import {createHistory,packTest,unpackTest} from './history.js'
 import {createFind} from './find.js'
 import {createTestName,printedTitle} from './test-name.js'
+import {compactWidth,paneBounds} from './workspace-layout.js'
 import {sample} from './sample.js'
 
 const library=loadLibrary()
@@ -2434,7 +2435,7 @@ const actions={
   find:findDialog,
   selectall:()=>focusedChain().selectAll().run(),
   zoomout:()=>setZoom(zoom-10),zoomin:()=>setZoom(zoom+10),zoomreset:()=>setZoom(100),
-  outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;rememberWorkspace({showOutline:!closed});if (previewRequested) fitAutomaticPreview()},
+  outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;rememberWorkspace({showOutline:!closed});applyPaneWidths();if (previewRequested) fitAutomaticPreview()},
   equation:()=>mathEditor.open(),
   image:()=>chooseFile('image'),
   imageOptions:()=>{
@@ -2711,7 +2712,7 @@ function leaveSetup() {
 }
 $('backToQuestion').onclick=leaveSetup
 const workspacePanels=document.querySelectorAll('[data-workspace-panel]')
-const compactWorkspace=matchMedia('(max-width: 950px)')
+const compactWorkspace=matchMedia(`(max-width: ${compactWidth}px)`)
 let previewRequested=preferences.previewVisible ?? false
 function rememberWorkspace(changes) {
   savePreferences(preferences,changes)
@@ -2724,8 +2725,10 @@ function restorePreviewPosition(position) {
   if (!position) return
   $('pdfPreview').querySelector('.workspace').scrollTo(position)
 }
+let previewOpener=null
 function setPreviewVisibility(enabled,remember=true) {
   const wasOpen=previewRequested
+  if (enabled&&!wasOpen) previewOpener=document.activeElement
   if (!enabled&&wasOpen) {
     drawerPosition=expandedView?.position||capturePreviewPosition()
     dismissExpandedPreview()
@@ -2735,13 +2738,13 @@ function setPreviewVisibility(enabled,remember=true) {
   const toggle=$('previewToggle')
   toggle.setAttribute('aria-expanded',enabled)
   toggle.hidden=enabled
-  $('previewEdge').hidden=enabled
   $('expandQuestion').hidden=!enabled
   if (!enabled && $('assessmentWorkspace').classList.contains('editor-expanded')) {
     $('assessmentWorkspace').classList.remove('editor-expanded')
     updateEditorExpansion(false)
   }
   $('pdfPreview').inert=!enabled
+  applyPaneWidths()
   syncWorkspaceTabs()
   syncDrawerInteraction()
   if (remember) rememberWorkspace({previewVisible:enabled})
@@ -2797,6 +2800,8 @@ function setWorkspaceMode(mode) {
   $('questionsHeading').tabIndex=settingsOpen?-1:0
   $('assessmentSettingsList').hidden=!settingsOpen
   $('questionsList').hidden=settingsOpen
+  // On small screens this button opens whichever list the sidebar is showing.
+  document.querySelector('[data-workspace-panel=outline]').textContent=settingsOpen?'Test details':'Questions'
   if (mode==='setup') {
     workspace.classList.remove('editor-expanded')
     updateEditorExpansion(false)
@@ -2831,6 +2836,7 @@ function updateEditorExpansion(expanded) {
   button.setAttribute('aria-label',label)
   button.title=label
   button.replaceChildren(interfaceIcon(expanded?Minimize2:Maximize2),element('span','header-action-label',label))
+  applyPaneWidths()
 }
 $('expandQuestion').onclick=()=>{
   updateEditorExpansion($('assessmentWorkspace').classList.toggle('editor-expanded'))
@@ -2841,11 +2847,11 @@ function showPreview() {
   $('closePreview').focus({preventScroll:true})
 }
 $('previewToggle').onclick=showPreview
-$('previewEdge').onclick=showPreview
 $('closePreview').onclick=()=>{
   if (review.active) {review.leave();$('printBtn').focus();return}
   setPreviewVisibility(false)
-  const opener=compactWorkspace.matches?document.querySelector('[data-workspace-panel=preview]'):$('previewToggle')
+  const opener=previewOpener!==document.body && previewOpener?.isConnected && previewOpener.getClientRects().length ? previewOpener
+    : compactWorkspace.matches?document.querySelector('[data-workspace-panel=preview]'):$('previewToggle')
   opener.focus({preventScroll:true})
 }
 compactWorkspace.addEventListener('change',()=>{
@@ -3002,24 +3008,49 @@ $('themeToggle').onclick=()=>{
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
   if (preferences.theme!=='light' && preferences.theme!=='dark') applyTheme()
 })
+// Older versions saved the editor's share of the workspace instead of the printed page's.
+function preferredShare(width,outlineOpen) {
+  const {outlineWidth,editorShare,previewShare}=preferences
+  if (Number.isFinite(previewShare)) return previewShare
+  return Number.isFinite(editorShare) ? 100-editorShare-(outlineOpen?(outlineWidth||254)+12:6)/width*100 : undefined
+}
+function currentPanes(changes={}) {
+  const workspace=$('assessmentWorkspace')
+  const width=workspace.clientWidth
+  const outlineOpen=!workspace.classList.contains('outline-closed') && !workspace.classList.contains('editor-expanded')
+  return paneBounds({width,outlineOpen,previewOpen:previewRequested,
+    outlineWidth:preferences.outlineWidth,previewShare:preferredShare(width,outlineOpen),...changes})
+}
+// Fits the saved widths to the space there is now. The saved widths themselves stay as they were.
+function applyPaneWidths(panes=currentPanes()) {
+  const workspace=$('assessmentWorkspace')
+  if (!workspace.clientWidth) return panes
+  const set=(name,value)=>panes.compact||!value ? workspace.style.removeProperty(name) : workspace.style.setProperty(name,value+'px')
+  set('--outline-width',panes.outline)
+  set('--drawer-size',panes.preview)
+  const share=preferredShare(workspace.clientWidth,panes.outline>0)
+  if (Number.isFinite(share)) workspace.style.setProperty('--preview-width',Math.max(20,Math.min(65,share))+'cqw')
+  else workspace.style.removeProperty('--preview-width')
+  for (const divider of document.querySelectorAll('.panel-resize')) {
+    const isOutline=divider.dataset.panel==='outline'
+    const [least,most]=isOutline?panes.outlineRange:panes.previewRange
+    const now=Math.round(isOutline?panes.outline:panes.preview)
+    divider.setAttribute('aria-valuemin',Math.round(least))
+    divider.setAttribute('aria-valuemax',Math.round(most))
+    divider.setAttribute('aria-valuenow',now)
+    divider.setAttribute('aria-valuetext',now+' pixels wide')
+  }
+  return panes
+}
 function applyPreferences() {
   const closed=preferences.showOutline===false
   $('assessmentWorkspace').classList.toggle('outline-closed',closed)
   $('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed
-  const workspace=$('assessmentWorkspace')
-  const {outlineWidth,editorShare,previewShare}=preferences
-  if (Number.isFinite(outlineWidth)) workspace.style.setProperty('--outline-width',Math.max(160,Math.min(380,outlineWidth))+'px')
-  const previousShare=Number.isFinite(editorShare)?100-editorShare-(closed?6:(outlineWidth||254)+12)/workspace.clientWidth*100:undefined
-  const width=previewShare??previousShare
-  if (Number.isFinite(width)) workspace.style.setProperty('--preview-width',Math.max(20,Math.min(65,width))+'cqw')
   setPreviewVisibility(previewRequested,false)
   setWorkspaceMode($('assessmentWorkspace').dataset.mode||'build')
 }
 $('resetWorkspace').onclick=()=>{
   closeMenus()
-  const workspace=$('assessmentWorkspace')
-  workspace.style.removeProperty('--outline-width')
-  workspace.style.removeProperty('--preview-width')
   setPreviewVisibility(false,false)
   rememberWorkspace({previewVisible:undefined,previewFit:undefined,showOutline:undefined,cleanPreview:undefined,
     outlineWidth:undefined,previewShare:undefined,editorShare:undefined})
@@ -3209,56 +3240,38 @@ $('printEditor').addEventListener('pointerdown',event=>{
 for (const divider of document.querySelectorAll('.panel-resize')) {
   const isOutline=divider.dataset.panel==='outline'
   const workspace=$('assessmentWorkspace')
-  const panel=isOutline?$('outlinePanel'):$('previewDrawer')
   const direction=isOutline?1:-1
-  // A screen reader hears the panel's width in pixels, and how far it can go.
-  const largest=()=>isOutline?380:Math.max(332,Math.round(Math.min(workspace.clientWidth-$('outlinePanel').offsetWidth-427,workspace.clientWidth*.65)))
-  divider.setAttribute('aria-valuemin',isOutline?160:332)
-  new ResizeObserver(()=>{
-    divider.setAttribute('aria-valuemax',largest())
-    divider.setAttribute('aria-valuenow',panel.offsetWidth)
-    divider.setAttribute('aria-valuetext',panel.offsetWidth+' pixels wide')
-  }).observe(panel)
+  const width=()=>currentPanes()[isOutline?'outline':'preview']
+  // Returns the width to remember, already within what fits.
   const size=value=>{
-    if (isOutline) {
-      const width=Math.max(160,Math.min(value,380))
-      workspace.style.setProperty('--outline-width',width+'px')
-      return width
-    }
-    const sidebar=$('outlinePanel').offsetWidth
-    const limit=workspace.clientWidth-sidebar-427
-    const share=Math.max(332,Math.min(value,limit,workspace.clientWidth*.65))/workspace.clientWidth*100
-    workspace.style.setProperty('--preview-width',share+'cqw')
-    return share
+    const total=workspace.clientWidth
+    const panes=applyPaneWidths(currentPanes(isOutline?{outlineWidth:value}:{previewShare:value/total*100}))
+    return isOutline?panes.outline:panes.preview/total*100
   }
   const finish=value=>{
     if (value!==undefined) rememberWorkspace({[isOutline?'outlineWidth':'previewShare']:value})
+    applyPaneWidths()
     if (previewRequested) fitAutomaticPreview()
   }
   divider.onpointerdown=event=>{
     divider.setPointerCapture(event.pointerId)
-    workspace.dataset.resizing=''
-    const start=event.clientX,width=panel.offsetWidth
+    const start=event.clientX,before=width()
     let value
-    const move=pointer=>{value=size(width+direction*(pointer.clientX-start))}
+    const move=pointer=>{value=size(before+direction*(pointer.clientX-start))}
     divider.addEventListener('pointermove',move)
     divider.addEventListener('lostpointercapture',()=>{
       divider.removeEventListener('pointermove',move)
-      delete workspace.dataset.resizing
       finish(value)
     },{once:true})
   }
   divider.onkeydown=event=>{
     if (!['ArrowLeft','ArrowRight'].includes(event.key)) return
     event.preventDefault()
-    workspace.dataset.resizing=''
-    const value=size(panel.offsetWidth+direction*(event.key==='ArrowLeft'?-16:16))
-    panel.getBoundingClientRect()
-    delete workspace.dataset.resizing
-    finish(value)
+    finish(size(width()+direction*(event.key==='ArrowLeft'?-16:16)))
   }
 }
 window.addEventListener('resize',()=>{
+  applyPaneWidths()
   if (previewRequested) fitAutomaticPreview()
 })
 window.addEventListener('pagehide',()=>{mathEditor.finish();persist()})
