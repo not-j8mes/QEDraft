@@ -255,6 +255,118 @@ const checks={
   },
 }
 const wanted=process.env.QEDRAFT_CHECK
+// The marks field above the question and the one beside a part follow the same rules.
+const markFields={
+  header:page=>page.locator('#questionMarks'),
+  part:async page=>{
+    const input=page.getByRole('spinbutton',{name:'Marks for part b)'})
+    if (!await input.count()) await page.getByRole('button',{name:/edit marks for part b\)$/}).click()
+    return input
+  },
+}
+for (const [name,open] of Object.entries(markFields)) checks['marks in the '+name+' field']=async()=>{
+  const page=await start()
+  await choose(page,'ALPHA TWO')
+  const part=async()=>(await assessment(page)).sections[0].questions[0].children[1]
+  const total=()=>page.locator('#marksStatus').textContent()
+  assert.equal(await total(),'15 marks')
+  for (const [value,saved,shown] of /** @type {[string,number|null,string][]} */ ([['0.125',.125,'12.125 marks'],['0',0,'12 marks'],['',null,'12 marks'],['9999',9999,'10011 marks']])) {
+    const field=await open(page)
+    await field.fill(value)
+    await field.press('Tab')
+    assert.equal(await total(),shown,value)
+    assert.equal((await part()).marks,saved,value)
+  }
+  await undo(page)
+  assert.equal((await part()).marks,null)
+  await undo(page)
+  assert.equal((await part()).marks,0)
+  let field=await open(page)
+  await field.fill('3')
+  await field.press('Tab')
+  for (const wrong of ['-1','10000']) {
+    field=await open(page)
+    await field.fill(wrong)
+    await field.press('Enter')
+    assert.equal(await field.evaluate(node=>node===document.activeElement),true,'a wrong value can still be edited')
+    assert.equal(await page.locator('.mark-problem').textContent(),'Enter a number from 0 to 9999.')
+    assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute('aria-describedby')).textContent),'Enter a number from 0 to 9999.')
+    assert.equal(await total(),'15 marks')
+    await field.press('Tab')
+    assert.equal(await field.inputValue(),wrong)
+    await page.getByRole('button',{name:'Revert'}).click()
+    assert.equal(await page.locator('.mark-problem').count(),0)
+    assert.equal(await field.inputValue(),'3')
+    await field.press('Tab')
+  }
+  // Tabbing through a calculated total does not turn it into a manual one, and Escape puts everything back.
+  await choose(page,'ALPHA')
+  const header=page.locator('#questionMarks')
+  assert.equal(await header.getAttribute('placeholder'),'5')
+  await header.focus()
+  await header.press('Tab')
+  assert.equal((await assessment(page)).sections[0].questions[0].marks,null)
+  await header.fill('6')
+  await header.press('Tab')
+  await page.getByRole('button',{name:'Keep 6 marks'}).click()
+  const kept=(await assessment(page)).sections[0].questions[0]
+  await header.fill('8')
+  await header.fill('9')
+  await header.press('Escape')
+  const {marks,acceptedMarks}=(await assessment(page)).sections[0].questions[0]
+  assert.deepEqual([marks,acceptedMarks],[6,kept.acceptedMarks])
+  assert.equal(await header.inputValue(),'6')
+  await undo(page)
+  assert.equal((await assessment(page)).sections[0].questions[0].acceptedMarks??null,null,'Escape left nothing to undo')
+  await page.close()
+}
+checks['every total says where it comes from']=async()=>{
+  const file=test()
+  file.assessment.sections[0].questions[1]={...question('BRAVO',4),unmarked:true}
+  const page=await start(file)
+  const why=page.locator('#propertyTotal'),marks=page.locator('#questionMarks')
+  await choose(page,'ALPHA')
+  assert.equal(await why.textContent(),'2 + 3 = 5 marks')
+  await marks.fill('6')
+  assert.match(await why.textContent(),/^Manual 6 · parts 5 /)
+  await page.getByRole('button',{name:'Keep 6 marks'}).click()
+  assert.equal(await why.textContent(),'Manual 6 · parts 5')
+  assert.equal(await why.evaluate(node=>node.classList.contains('mark-warning')),false)
+  await choose(page,'ALPHA TWO')
+  await marks.fill('5')
+  await choose(page,'ALPHA')
+  await page.getByRole('button',{name:'Use 7 marks'}).click()
+  assert.equal(await why.textContent(),'2 + 5 = 7 marks')
+  assert.equal(await page.locator('#marksStatus').textContent(),'20 marks')
+  // A saved test that says both keeps its score and its setting until the teacher chooses.
+  await choose(page,'BRAVO')
+  assert.match(await why.textContent(),/^This counts 4 marks, but No marks is also chosen\./)
+  assert.equal((await assessment(page)).sections[0].questions[1].unmarked,true)
+  await page.getByRole('button',{name:'Turn off No marks'}).click()
+  assert.equal(await why.isVisible(),false)
+  await page.locator('.more-properties summary').click()
+  const none=page.locator('#propertyFields [name=unmarked]')
+  assert(await none.isDisabled())
+  assert.equal(await page.locator('#noMarksAdvice').textContent(),'To choose this, clear Marks first.')
+  await marks.fill('')
+  assert.equal(await why.textContent(),'Marks needed')
+  await marks.fill('0')
+  assert.equal(await why.textContent(),'Zero marks')
+  await marks.fill('')
+  await none.check()
+  assert.equal(await why.textContent(),'No marks')
+  await marks.fill('4')
+  assert.equal(await none.isChecked(),false)
+  await page.locator('#propertyFields [name=markOverride]').check()
+  await page.locator('#propertyFields [name=markFormat]').selectOption({label:'Hidden'})
+  assert.equal(await why.textContent(),'Hidden in print')
+  assert.equal(await page.locator('#marksStatus').textContent(),'20 marks')
+  await choose(page,'ALPHA')
+  await page.locator('.more-properties summary').click()
+  assert(await none.isDisabled())
+  assert.equal(await page.locator('#noMarksAdvice').textContent(),'Choose this in each part instead.')
+  await page.close()
+}
 const results=await Promise.allSettled(Object.entries(checks).filter(([name])=>!wanted||name.includes(wanted)).map(async([name,run])=>{
   try {await run()} catch (error) {throw new Error(`${name}\n${error.stack}`,{cause:error})}
 }))

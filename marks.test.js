@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {explainMarks,marksConflict,marksHidden,noMarksAdvice,readMarks} from './mark-controls.js'
 import {composeAssessment,freshQuestion,freshSection,markIssue,normalizeAssessmentMarks,questionMarks,totals} from './authoring.js'
 
 const text=value=>({type:'text',text:value})
@@ -94,4 +95,39 @@ test('end marks follow all prompt paragraphs and inline equations before diagram
   const childOut=out.content[5].content[0].content[0]
   assert.equal(childOut.type,'question')
   assert.equal(childOut.content[0].content.at(-1).type,'assessmentMark')
+})
+
+test('marks accept blank and 0 to 9999, and nothing else',()=>{
+  for (const [text,value] of /** @type {[string,number|null][]} */ ([['',null],['0',0],['0.125',.125],['9999',9999]])) assert.deepEqual(readMarks(text),{value})
+  for (const text of ['-1','10000','abc','Infinity']) assert.match(readMarks(text).error||'',/0 to 9999/)
+  assert.match(readMarks('',true).error||'',/0 to 9999/)
+})
+test('a total says where it comes from, and a score with No marks is a conflict',()=>{
+  const parent=freshQuestion(doc(text('Stem'))),first=freshQuestion(doc(text('a'))),second=freshQuestion(doc(text('b')))
+  parent.children.push(first,second)
+  const say=(question,hidden=false)=>explainMarks(question,hidden).text
+  assert.equal(say(parent),'The parts have no marks yet')
+  first.marks=2
+  assert.equal(say(parent),'2 + ? = 2 marks')
+  second.marks=.1+.2
+  assert.equal(say(parent),'2 + 0.3 = 2.3 marks')
+  parent.marks=6
+  assert.deepEqual(explainMarks(parent),{text:'Manual 6 · parts 2.3',warning:true,differs:true,conflict:false})
+  assert.equal(say(first),'')
+  assert.equal(say(first,true),'Hidden in print')
+  assert.equal(noMarksAdvice(parent),'Choose this in each part instead.')
+  first.unmarked=true
+  assert(marksConflict(first))
+  assert.equal(questionMarks(first).total,2)
+  first.marks=null
+  assert.equal(say(first),'No marks')
+  assert.equal(noMarksAdvice(first),'')
+  first.allocations=[{value:3,category:'Thinking'},{value:1,category:''}]
+  assert.match(say(first),/^This counts 4 marks/)
+  first.unmarked=false
+  assert.equal(say(first),'3 + 1 = 4 marks')
+  assert.equal(noMarksAdvice(first),'To choose this, enter 0 in Marks first.')
+  const data=dataFor(parent)
+  data.markDisplay=[{enabled:true},{enabled:false}]
+  assert.deepEqual([marksHidden(data,parent,1),marksHidden(data,first,2)],[false,true])
 })

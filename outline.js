@@ -1,9 +1,8 @@
 import {$,element} from './dom.js'
-import {markIssue,questionMarks} from './authoring.js'
+import {formatMarks,markIssue,questionMarks} from './authoring.js'
 import {renderMath,mathRuntime,loadMath} from './math-runtime.js'
 import {ChevronDown,ChevronRight,GripVertical,MoreHorizontal} from 'lucide'
 
-const formatMarks=value=>Number(value.toFixed(2))
 export function questionText(question,schema) {
   const doc=schema.nodeFromJSON(question.content)
   const text=doc.textContent.trim().replace(/\s+/g,' ')

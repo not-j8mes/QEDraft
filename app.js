@@ -4,7 +4,7 @@ import {createDialogs} from './dialogs.js'
 import {renderOutline,questionText as outlineQuestionText,presentQuestion as renderOutlineLabel} from './outline.js'
 import {cleanSubquestionCell,cleanSubquestionLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
 import {Fragment,Slice} from '@tiptap/pm/model'
-import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,isPristineQuestion,migrateAssessment,markSignature,markIssue,questionMarks,totals} from './authoring.js'
+import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,formatMarks,freshQuestion,freshSection,isPristineQuestion,migrateAssessment,markSignature,markIssue,questionMarks,totals} from './authoring.js'
 import {runningSettings} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
@@ -36,6 +36,7 @@ import {hiddenPicture,pictureSource,shrinkSource} from './images.js'
 import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
 import {createLibrary} from './library.js'
+import {bindMarkInput,explainMarks,marksHidden,marksText,noMarksAdvice} from './mark-controls.js'
 import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
 import {testIssues} from './review.js'
@@ -110,8 +111,6 @@ const collapsedQuestions=new Set()
 const collapsedSections=new Set()
 let advancedPropertiesOpen=false
 const runningFields=()=>({course:active.assessment.titleFields?.courseCode||'',title:active.assessment.titleFields?.assessmentTitle||active.title,date:new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(new Date())})
-const formatMarks=value=>Number(value.toFixed(2))
-const partMarkText=value=>`${formatMarks(value)} ${value===1?'mark':'marks'}`
 // Everything that leaves the open equation asks here first, before it changes anything.
 const finishEditing=reason=>mathEditor.finish({reason})
 const focusWriting=()=>currentEntry() ? editor.view.focus() : $('addQuestion').focus()
@@ -515,7 +514,7 @@ function renderQuestionEditors(positions,root) {
         if (selectQuestion(question.id)) focusQuestionProperty('work')
       }
       const editing=marks.querySelector('input')
-      if (!editing || document.activeElement!==editing) {
+      if (!editing || document.activeElement!==editing && !view.markControl?.wrong) {
         showPartMarks(marks,question,label)
         marks.title='Click to change marks'
       } else editing.setAttribute('aria-label',`Marks for part ${label}`)
@@ -542,7 +541,7 @@ function renderQuestionEditors(positions,root) {
 }
 function markLabel(question) {
   const marks=questionMarks(question)
-  return marks.assigned?partMarkText(marks.total):question.unmarked?'No marks':question.children.length?'Total from parts':'Marks needed'
+  return marks.assigned?marksText(marks.total):question.unmarked?'No marks':question.children.length?'Total from parts':'Marks needed'
 }
 function showPartMarks(marks,question,label) {
   const text=markLabel(question)
@@ -554,52 +553,44 @@ function showPartMarks(marks,question,label) {
 }
 function editPartMarks(question,label) {
   if (selectedId!==question.id && !selectQuestion(question.id)) return
-  const marks=questionEditors.get(question)?.marks
+  const view=questionEditors.get(question),marks=view?.marks
   if (!marks || marks.querySelector('input')) {
     marks?.querySelector('input')?.focus()
     return
   }
-  const {total}=questionMarks(question)
+  const {row,context}=view
   const input=document.createElement('input')
   input.type='number'
   input.min='0'
   input.max='9999'
   input.step='any'
   input.setAttribute('aria-label',`Marks for part ${label}`)
-  input.value=question.marks==null ? String(formatMarks(total)) : String(formatMarks(question.marks))
-  const original=question.marks
-  const originalUnmarked=question.unmarked
-  const originalAccepted=question.acceptedMarks
-  const allocations=(question.allocations||[]).map(item=>({...item}))
-  let reverted=false
   marks.classList.add('editing')
-  const unit=document.createTextNode(total===1?' mark':' marks')
+  const unit=document.createTextNode('')
+  const showUnit=()=>{unit.textContent=questionMarks(question).total===1?' mark':' marks'}
   marks.replaceChildren(input,unit)
   marks.removeAttribute('role')
   marks.removeAttribute('tabindex')
+  marks.removeAttribute('aria-label')
+  const control=view.markControl=bindMarkInput(input,{
+    getQuestion:()=>question,
+    describedBy:context.id,
+    place:note=>row.append(note),
+    change:(target,value,step)=>{setQuestionMarks(target,value,step);showUnit()},
+    restore:restoreQuestionMarks,
+    leave:keyboard=>{
+      if (view.markControl!==control) return
+      view.markControl=null
+      control.dispose()
+      if (!marks.isConnected) return
+      showPartMarks(marks,question,label)
+      if (keyboard) marks.focus()
+    },
+  })
+  control.sync(question)
+  showUnit()
   input.focus()
   input.select()
-  input.oninput=()=>{
-    if (reverted || !input.validity.valid) return
-    setQuestionMarks(question,input.value)
-    unit.textContent=questionMarks(question).total===1?' mark':' marks'
-  }
-  input.onkeydown=event=>{
-    if (event.key==='Enter') {event.preventDefault();input.blur()}
-    if (event.key!=='Escape') return
-    event.preventDefault()
-    reverted=true
-    question.marks=original
-    question.unmarked=originalUnmarked
-    question.acceptedMarks=originalAccepted
-    question.allocations=allocations
-    updateAssessment()
-    input.blur()
-  }
-  input.onblur=()=>{
-    marks.classList.remove('editing')
-    if (marks.isConnected && marks.querySelector('input')) showPartMarks(marks,question,label)
-  }
 }
 function updateCheckStatus() {
   const button=$('checkStatus')
@@ -1295,7 +1286,7 @@ const review=createReviewPanel({
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>finishEditing('download'),offerCommitted,
   addDocument,switchDocument,copyDocument,run:name=>actions[name](),
-  saveLibraryChange,questionText,partMarkText,
+  saveLibraryChange,questionText,marksText,
 })
 // When saving has failed, a backup matters more than the open equation. Say plainly that it is left out.
 function offerCommitted(download) {
@@ -1321,6 +1312,10 @@ const findDialog=createFind({
 })
 const testName=createTestName({
   getDocument:()=>active,titleDesign,applyTitleDesign,updateAssessment,openTitleSettings:()=>openSetupEditor('title'),saveSoon,notify,
+})
+const headerMarks=bindMarkInput($('questionMarks'),{
+  getQuestion:()=>currentEntry()?.question,describedBy:'propertyTotal',place:note=>$('propertyTotal').after(note),
+  change:setQuestionMarks,restore:restoreQuestionMarks,
 })
 const mountRunningPanel=createRunningPanel({
   getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,
@@ -2303,37 +2298,23 @@ function renderQuestionProperties(entry) {
   const properties=$('questionProperties')
   properties.hidden=!entry
   $('questionMarksField').hidden=!entry
-  if (!entry) {$('propertyTotal').hidden=true;return}
+  if (!entry) {$('propertyTotal').hidden=true;headerMarks.dispose();return}
   const {question}=entry
-  const {total}=questionMarks(question)
-  const issue=markIssue(question)
-  const mismatch=Boolean(issue && question.children.length)
-  const marks=$('questionMarks')
-  marks.setAttribute('aria-describedby','propertyTotal')
-  if (marks!==document.activeElement) marks.value=question.marks??''
-  if (marks.validity.valid) marks.removeAttribute('aria-invalid')
-  marks.placeholder=total ? String(formatMarks(total)) : 'Auto'
-  $('propertyTotal').hidden=!issue && (!question.children.length || question.marks!==null) && !question.unmarked
-  const parts=question.children.map(child=>formatMarks(questionMarks(child).total))
-  $('propertyTotal').textContent=issue==='Marks are unassigned.'?'Marks needed':issue||
-    (parts.length ? 'Total from parts · '+parts.join(' + ')+' = '+partMarkText(total) : question.unmarked?'No marks':'')
-  $('propertyTotal').classList.toggle('mark-warning',mismatch)
-  if (mismatch) {
-    const calculated=questionMarks(question).calculated
-    for (const [text,action] of [
-      ['Use '+formatMarks(calculated)+' marks',()=>setQuestionMarks(question,'')],
-      ['Edit parts',()=>{if (selectQuestion(question.children[0].id,true)) focusQuestionProperty('marks')}],
-      ['Keep '+formatMarks(total)+' marks',()=>{
-        question.acceptedMarks=markSignature(question)
-        updateAssessment()
-      }],
-    ]) {
-      const button=element('button','secondary',text)
-      button.type='button'
-      button.onclick=action
-      $('propertyTotal').append(' ',button)
-    }
-  }
+  headerMarks.sync(question)
+  const {text,warning,differs,conflict}=explainMarks(question,marksHidden(active.assessment,question,entry.level))
+  $('propertyTotal').hidden=!text
+  $('propertyTotal').textContent=text
+  $('propertyTotal').classList.toggle('mark-warning',warning)
+  /** @type {[string,()=>void][]} */
+  const choices=conflict ? [['Turn off No marks',()=>{question.unmarked=false;updateAssessment()}]] : differs && warning ? [
+    ['Use '+marksText(questionMarks(question).calculated),()=>setQuestionMarks(question,null)],
+    ['Edit parts',()=>{if (selectQuestion(question.children[0].id,true)) focusQuestionProperty('marks')}],
+    ['Keep '+marksText(questionMarks(question).total),()=>{
+      question.acceptedMarks=markSignature(question)
+      updateAssessment()
+    }],
+  ] : []
+  for (const [label,onClick] of choices) $('propertyTotal').append(' ',actionButton({label,variant:'secondary',onClick}))
   const host=$('propertyFields')
   const values=()=>{
     const result={start:0,format:'',...question,height:+(question.height/96).toFixed(2),marks:question.marks??''}
@@ -2381,6 +2362,11 @@ function renderQuestionProperties(entry) {
       field('markFormat','Printed marks',String(question.markFormat),markStyles),
       field('markPlacement','Marks position',question.markPlacement,markPositions),
     ],true))
+    const advice=element('p','field-hint')
+    advice.id='noMarksAdvice'
+    const noMarks=additional.querySelector('[name=unmarked]')
+    noMarks.setAttribute('aria-describedby',advice.id)
+    noMarks.closest('label').after(advice)
     const columns=element('button','secondary','Selected text columns…')
     columns.type='button'
     columns.onclick=()=>actions.columns()
@@ -2427,6 +2413,10 @@ function renderQuestionProperties(entry) {
   sample.style.height=Math.max(20,Math.min(90,question.height/3))+'px'
   host.querySelector('.answer-sizes').hidden=sample.hidden
   const data=values()
+  const advice=noMarksAdvice(question)
+  host.querySelector('[name=unmarked]').disabled=Boolean(advice) && !question.unmarked
+  $('noMarksAdvice').textContent=advice
+  $('noMarksAdvice').hidden=!advice
   host.querySelectorAll('[name]').forEach(input=>{
     if (input.name==='height') {input.disabled=question.work==='None';input.closest('label').hidden=input.disabled}
     if (['markFormat','markPlacement'].includes(input.name)) input.disabled=!question.markOverride
@@ -2507,7 +2497,7 @@ function reuseDialog({heading,label,key,applyLabel,describe,warning,apply}) {
 function questionBankDialog() {
   reuseDialog({
     heading:'Insert a saved question',label:'Saved question',key:'questionBank',applyLabel:'Insert question',
-    describe:item=>questionText(item.question)+' · '+partMarkText(questionMarks(item.question).total),
+    describe:item=>questionText(item.question)+' · '+marksText(questionMarks(item.question).total),
     apply:item=>{
       const section=addingSection()
       const clone=cloneQuestion(item.question)
@@ -3178,24 +3168,18 @@ $('guideButton').onclick=()=>{
   content.append(sample)
   openDialog('Using QEDraft',content,()=>{},'Done')
 }
-function setQuestionMarks(question,value) {
-  question.marks=value===''?null:Number(value)
-  if (value!=='') question.unmarked=false
+function setQuestionMarks(question,value,step=null) {
+  question.marks=value
+  if (value!==null) question.unmarked=false
   delete question.acceptedMarks
-  updateAssessment('marks:'+question.id)
+  updateAssessment(step)
 }
-$('questionMarks').oninput=event=>{
-  const question=currentEntry()?.question
-  if (!question) return
-  if (!event.target.validity.valid) {
-    event.target.setAttribute('aria-invalid','true')
-    $('propertyTotal').hidden=false
-    $('propertyTotal').textContent='Enter a number from 0 to 9999.'
-    $('propertyTotal').classList.add('mark-warning')
-    return
+function restoreQuestionMarks(question,before,step) {
+  for (const [key,value] of Object.entries(before)) {
+    if (value===undefined) delete question[key]
+    else question[key]=value
   }
-  event.target.removeAttribute('aria-invalid')
-  setQuestionMarks(question,event.target.value)
+  updateAssessment(step)
 }
 $('addQuestion').onclick=()=>addQuestion()
 $('addQuestionGroup').onclick=()=>{closeMenus();addQuestion(1,true)}

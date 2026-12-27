@@ -65,3 +65,16 @@ test('a packed test comes back exactly',()=>{
   const value={src:'one',list:[{src:null},{src:7},{src:''},{attrs:{src:'one',href:'src'}}],text:'src'}
   assert.deepEqual(unpackTest(packTest(value)),value)
 })
+test('typing marks is one step however long it takes, and putting them back leaves none',t=>{
+  t.mock.timers.enable({apis:['Date']})
+  const {document,history,view}=setup()
+  const type=(content,group)=>{Object.assign(view,{content});history.record(document,group);t.mock.timers.tick(5000)}
+  type('1','marks:q1:1')
+  type('12','marks:q1:1')
+  type('3','marks:q1:2')
+  type('34','marks:q1:2')
+  type('12','marks:q1:2')
+  assert.equal(view.content,'12')
+  assert.equal(steps(history,document),1)
+  assert.equal(view.content,'')
+})

@@ -26,7 +26,14 @@ export function createHistory(read, restore) {
       const next=read(document)
       if (same(next,history.current)) return
       const now=Date.now()
-      if (!group || group!==history.group || (!group.startsWith('setup:') && now-history.time>800)) {
+      // Marks typed and then put back with Escape leave nothing to undo.
+      if (group?.startsWith('marks:') && group===history.group && history.undo.length && same(next,history.undo.at(-1))) {
+        history.current=history.undo.pop()
+        history.redo.length=0
+        history.group=null
+        return
+      }
+      if (!group || group!==history.group || (!/^(setup|marks):/.test(group) && now-history.time>800)) {
         history.undo.push(history.current)
         // Pictures still in the test, and ones an earlier step already counted, take no extra room.
         const counted=new Set(next.pictures)

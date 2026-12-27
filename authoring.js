@@ -32,6 +32,8 @@ export function cloneQuestion(question) {
   clone.children=question.children.map(cloneQuestion)
   return clone
 }
+// Marks as shown and printed: enough places for any fraction of a mark, without the noise of adding decimals.
+export const formatMarks=value=>Number(value.toFixed(6))
 const paragraph=(text='',attrs={})=>({type:'paragraph',attrs,...(text?{content:[{type:'text',text}]}:{})})
 const printable=node=>node.type==='text' ? Boolean(node.text?.trim()) :
   ['paragraph','heading','hardBreak'].includes(node.type) ? Boolean(node.content?.some(printable)) : true
@@ -179,7 +181,7 @@ export function markSignature(question) {
 export function markIssue(question) {
   const {total,calculated,manual}=questionMarks(question)
   if (manual && question.children.length && Math.abs(total-calculated)>0.000001 && question.acceptedMarks!==markSignature(question))
-    return `Manual total ${Number(total.toFixed(6))} differs from calculated total ${Number(calculated.toFixed(6))} marks.`
+    return `Manual total ${formatMarks(total)} differs from calculated total ${formatMarks(calculated)} marks.`
   if (!total && !question.children.length && !question.unmarked)
     return manual || question.allocations.length ? 'Zero marks assigned.' : 'Marks are unassigned.'
   return ''
@@ -223,7 +225,7 @@ export function composeAssessment(data,draft) {
     const format=question.markOverride?question.markFormat:rule.format
     const placement=question.markOverride?question.markPlacement:rule.placement
     const marks=questionMarks(question)
-    const total=Number(marks.total.toFixed(6))
+    const total=formatMarks(marks.total)
     const showMark=(question.markOverride||rule.enabled) && format!==5 &&
       (!question.unmarked||total>0) && marks.assigned
     const content=draft?.questionId===question.id ? draft.content : question.content
@@ -275,7 +277,7 @@ export function composeAssessment(data,draft) {
     if (section.title) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},content:[{type:'text',text:section.title}]})
     section.questions.forEach((question,index)=>blocks.push(...render(question,1,false,index===0&&section.restartNumbering?1:0)))
   }
-  const total=Number(totals(data).total.toFixed(6))
+  const total=formatMarks(totals(data).total)
   visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={...node.attrs,value:total}})
   return {type:'doc',content:blocks.length?blocks:[paragraph()]}
 }
