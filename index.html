@@ -36,6 +36,11 @@
       <button data-action="export">Download a backup</button><button id="retrySave">Try saving again</button>
       <button id="downloadLibrary" hidden>Download saved library data</button>
     </section>
+    <section id="storageWarning" class="save-problem" hidden aria-label="Browser storage">
+      <span id="storageMessage" role="alert"></span>
+      <button data-action="export">Download a backup</button><button data-action="deleted">Recently deleted…</button>
+      <button id="dismissStorage">Dismiss</button>
+    </section>
     <nav class="workspace-switcher" aria-label="Editing panels">
       <button data-workspace-panel="outline">Questions</button><button data-workspace-panel="editor" aria-pressed="true">Writing</button><button data-workspace-panel="preview" aria-controls="pdfPreview">Printed page</button>
     </nav>

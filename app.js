@@ -33,7 +33,8 @@ import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {categories,cleanPrintStyle,fonts,titleSpecs} from './model.js'
 import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
-import {cleanPage,createDocument,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
+import {pictureSource,shrinkSource} from './images.js'
+import {cleanPage,createDocument,hasRoom,isFull,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
 import {createLibrary} from './library.js'
 import {createReviewPanel} from './review-panel.js'
@@ -193,6 +194,21 @@ function showSaveProblem(message) {
   $('retrySave').hidden=false
   $('saveProblemMessage').textContent=message
 }
+const freeRoom=()=>library.deleted?.length
+  ? 'To make room, permanently remove tests in Recently deleted.'
+  : 'To make room, delete tests you don’t need, then remove them in Recently deleted.'
+// Warn while there is still space for a couple more pictures. Trying costs a moment, so check only
+// when the size of the library has changed noticeably.
+const pictureRoom=850_000
+let checkedSize=0
+function checkRoom() {
+  const size=libraryRecovery(library).raw?.length||0
+  if (Math.abs(size-checkedSize)<100_000) return
+  checkedSize=size
+  const low=!hasRoom(library,pictureRoom)
+  $('storageWarning').hidden=!low
+  if (low) $('storageMessage').textContent='This browser’s storage is almost full. Download backups of tests you want to keep. '+freeRoom()
+}
 function persist() {
   clearTimeout(saveTimer)
   if (!activeDirty && !libraryDirty) return !libraryRecovery(library).error
@@ -202,10 +218,13 @@ function persist() {
     saveStatus('Saved in this browser')
     $('saveProblem').hidden=true
     applyMerge(merged)
+    checkRoom()
     return true
   } catch (error) {
     showSaveProblem(libraryRecovery(library).error
       ? 'Saved tests could not be read. Automatic saving is paused.'
+      : isFull(error)
+      ? 'This browser’s storage is full, so your latest changes aren’t saved. Keep this tab open and download a backup. '+freeRoom()
       : 'Your latest changes haven’t been saved. Keep this tab open.')
     if (error.merged) applyMerge(error.merged)
     return false
@@ -669,6 +688,33 @@ function selectQuestion(id,focus=false) {
     editor.view.dom.scrollIntoView({block:'nearest'})
   }
 }
+const pastedPictures=slice=>{
+  const sources=new Set()
+  slice.content.descendants(node=>{if (node.type.name==='image') sources.add(node.attrs.src)})
+  return [...sources]
+}
+const isLarge=source=>source.length>400_000
+async function pasteSmaller(view,slice) {
+  const target=active
+  try {
+    await showProgress('Adding pictures…')
+    const smaller=new Map()
+    for (const source of pastedPictures(slice)) smaller.set(source,await shrinkSource(source))
+    clearNotice()
+    if (view.isDestroyed || active!==target) return
+    const replace=fragment=>{
+      const nodes=[]
+      fragment.forEach(node=>nodes.push(node.type.name==='image'
+        ? node.type.create({...node.attrs,src:smaller.get(node.attrs.src)},null,node.marks)
+        : node.isLeaf ? node : node.copy(replace(node.content))))
+      return Fragment.fromArray(nodes)
+    }
+    view.dispatch(view.state.tr.replaceSelection(new Slice(replace(slice.content),slice.openStart,slice.openEnd)).scrollIntoView())
+  } catch (error) {
+    clearNotice()
+    showError(error.message,'file')
+  }
+}
 function createQuestionEditor(question,surface) {
   return new Editor({
     element:surface,extensions:editorExtensions(true),content:question?.content||{type:'doc',content:[{type:'paragraph'}]},
@@ -691,10 +737,13 @@ function createQuestionEditor(question,surface) {
         const html=event.clipboardData?.getData('text/html')||''
         if (/<(?:object|embed|iframe|svg|canvas|math|video|audio|v:shape)\b/i.test(html)) {
           openDialog('Check pasted content',element('p','','The clipboard contains an object QEDraft cannot paste. You can paste the readable content, or cancel and keep the original on the clipboard.'),()=>{
-            if (!view.isDestroyed) view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView())
+            if (view.isDestroyed) return
+            if (pastedPictures(slice).some(isLarge)) pasteSmaller(view,slice)
+            else view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView())
           },'Paste readable content')
           return true
         }
+        if (pastedPictures(slice).some(isLarge)) {pasteSmaller(view,slice);return true}
         const paragraphs=[]
         slice.content.forEach(node=>paragraphs.push(node))
         const prefix=/^\s*\d+[.)]\s+/
@@ -1150,6 +1199,7 @@ $('saveState').onclick=()=>{
   openDialog('Where your test is saved',body,()=>{},'Done')
 }
 $('retrySave').onclick=()=>persist()
+$('dismissStorage').onclick=()=>{$('storageWarning').hidden=true;editor.view.focus()}
 $('downloadLibrary').hidden=libraryRecovery(library).raw===null || !libraryRecovery(library).error
 $('downloadLibrary').onclick=()=>downloadFile(libraryRecovery(library).raw,'qedraft-library-recovery.json')
 let wordExportInProgress=false
@@ -1222,16 +1272,12 @@ $('fileInput').onchange=async event=>{
       editor.commands.focus()
       return
     }
-    if (file.size>2_000_000) throw new Error('Choose a picture smaller than 2 MB.')
+    if (file.size>50_000_000) throw new Error('Choose a picture smaller than 50 MB.')
     const target=active
     await showProgress(`Adding “${file.name}”…`)
-    const source=await new Promise((resolve,reject)=>{
-      const reader=new FileReader()
-      reader.onload=()=>resolve(reader.result)
-      reader.onerror=()=>reject(new Error('The selected picture could not be read.'))
-      reader.readAsDataURL(file)
-    })
-    if (!safeImage(source)) throw new Error('Choose a PNG, JPEG, GIF, WebP, AVIF, or BMP picture.')
+    const source=await pictureSource(file)
+    if (hasRoom(library,1) && !hasRoom(library,source.length+10_000))
+      throw new Error('There is no room left in this browser for this picture. '+freeRoom())
     clearNotice()
     if (active===target) insert({type:'image',attrs:{src:source,alt:file.name,width:320}})
   } catch (error) {
@@ -3169,4 +3215,5 @@ switchDocument(active)
 applyTheme()
 applyPreferences()
 if (transientDrafts.has(active)) editor.view.focus()
+checkRoom()
 if (library.damaged?.length) notify('Some saved tests could not be read. Open My tests, then Find a test, to download them.')

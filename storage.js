@@ -204,6 +204,14 @@ export function saveLibrary(library,{hold}={}) {
   read.base=base
   return result
 }
+// Browsers do not say how much room is left, only whether something fits, so try it and take it away again.
+export function hasRoom(library,characters) {
+  const {storage}=libraryReads.get(library), key='qedraft.room'
+  try {storage.setItem(key,' '.repeat(characters));return true}
+  catch {return false}
+  finally {try {storage.removeItem(key)} catch {}}
+}
+export const isFull=error=>['QuotaExceededError','NS_ERROR_DOM_QUOTA_REACHED'].includes(error?.name)
 export function nativeFile(document) {
   return JSON.stringify({format:'qedraft',version:1,title:document.title,page:document.page,doc:document.doc,assessment:document.assessment},null,2)
 }

@@ -3120,6 +3120,7 @@ button.destructive-choice:hover:not(:disabled) {
 }
 .save-problem[hidden] { display: none; }
 .save-problem [role="alert"] { flex-basis: 100%; margin: 0; }
+.save-problem button { min-height: 30px; padding-inline: 12px; border-color: var(--border); }
 .title-link { margin-block-end: 8px; color: var(--accent-ink); min-height: 44px; }
 .question-document .ProseMirror[data-placeholder]:not([data-placeholder=""]):has(> p:only-child > br.ProseMirror-trailingBreak:only-child)::before {
   content: attr(data-placeholder);
