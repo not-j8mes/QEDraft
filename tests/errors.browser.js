@@ -9,6 +9,8 @@ const problems=[]
 const start=async options=>{
   const page=await browser.newPage({viewport:{width:1366,height:860},...options})
   page.on('pageerror',error=>problems.push(error.message))
+  // Keeps Playwright watching for file pickers. Switched on just before a key press, it can miss the picker on a busy computer.
+  page.on('filechooser',()=>{})
   await page.goto(origin)
   await page.locator('#editor .ProseMirror').waitFor()
   return page
