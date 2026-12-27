@@ -91,6 +91,7 @@ export const WorkingSpace=atom('workingSpace','working-space',{kind:'Blank',heig
   dom.replaceChildren(drawWork(attrs.kind,height))
 })
 export const PageBreak=atom('pageBreak','page-break',{},false,dom=>{
+  dom.setAttribute('role','separator')
   dom.setAttribute('aria-label','Page break')
 })
 export const TabCharacter=Node.create({

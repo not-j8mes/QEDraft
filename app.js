@@ -430,11 +430,7 @@ function renderQuestionEditors(positions,root) {
       }
       const editing=marks.querySelector('input')
       if (!editing || document.activeElement!==editing) {
-        marks.classList.remove('editing')
-        marks.replaceChildren(document.createTextNode(markLabel(question)))
-        marks.role='button'
-        marks.tabIndex=0
-        marks.setAttribute('aria-label',`Edit marks for part ${label}`)
+        showPartMarks(marks,question,label)
         marks.title='Click to change marks'
       } else editing.setAttribute('aria-label',`Marks for part ${label}`)
       marks.onclick=event=>{
@@ -460,6 +456,14 @@ function renderQuestionEditors(positions,root) {
 function markLabel(question) {
   const marks=questionMarks(question)
   return marks.assigned?partMarkText(marks.total):question.unmarked?'No marks':question.children.length?'Total from parts':'Marks needed'
+}
+function showPartMarks(marks,question,label) {
+  const text=markLabel(question)
+  marks.classList.remove('editing')
+  marks.replaceChildren(document.createTextNode(text))
+  marks.role='button'
+  marks.tabIndex=0
+  marks.setAttribute('aria-label',`${text}, edit marks for part ${label}`)
 }
 function editPartMarks(question,label) {
   if (selectedId!==question.id) selectQuestion(question.id)
@@ -507,11 +511,7 @@ function editPartMarks(question,label) {
   }
   input.onblur=()=>{
     marks.classList.remove('editing')
-    if (!marks.isConnected || !marks.querySelector('input')) return
-    marks.replaceChildren(document.createTextNode(markLabel(question)))
-    marks.role='button'
-    marks.tabIndex=0
-    marks.setAttribute('aria-label',`Edit marks for part ${label}`)
+    if (marks.isConnected && marks.querySelector('input')) showPartMarks(marks,question,label)
   }
 }
 function updateCheckStatus() {
@@ -832,6 +832,7 @@ function switchDocument(next,saveSelection=true) {
   active.doc=composeAssessment(active.assessment)
   preview=new Editor({
     element:$('printEditor'),extensions:editorExtensions(false),content:active.doc,editable:false,
+    editorProps:{attributes:{role:'document'}},
   })
   paginator=createPaginator(preview,()=>active.page,()=>zoom,runningFields)
   if (previewRequested) fitAutomaticPreview()
@@ -1008,6 +1009,7 @@ function setZoom(value,manual=true) {
   zoom=Math.max(20,Math.min(160,Math.round(value)))
   $('zoomSlider').value=zoom
   $('zoomValue').textContent=zoom+'%'
+  $('zoomValue').setAttribute('aria-label',zoom+'%, reset zoom')
   paginator.settings()
 }
 
@@ -2517,6 +2519,10 @@ for (const menu of menus) {
       if (Math.abs(left-box.left)>1) {pop.style.right='auto';pop.style.left=left-menu.getBoundingClientRect().left+'px'}
     }
   }
+  // Moving on with Tab closes a menu, so it never stays open behind the next control.
+  menu.addEventListener('focusout',event=>{
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) closeMenus()
+  })
   trigger.addEventListener('keydown',event=>{
     if (event.key==='ArrowDown') {
       event.preventDefault()
@@ -2527,13 +2533,22 @@ for (const menu of menus) {
   menu.lastElementChild.addEventListener('keydown',event=>{
     const items=[...menu.lastElementChild.querySelectorAll('button')]
     const index=items.indexOf(document.activeElement)
-    if (event.key==='Escape') {event.preventDefault();closeMenus();trigger.focus()}
     if (event.key==='ArrowDown' || event.key==='ArrowUp') {
       event.preventDefault()
       items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
     }
   })
 }
+// Escape closes an open menu wherever the focus is. A mouse click leaves it in the editor,
+// which handles Escape itself, so this has to see the key first.
+document.addEventListener('keydown',event=>{
+  const open=document.querySelector('.menu-wrap.open')
+  if (event.key!=='Escape' || !open) return
+  event.preventDefault()
+  event.stopPropagation()
+  closeMenus()
+  if (open.contains(document.activeElement)) open.firstElementChild.focus()
+},true)
 document.addEventListener('pointerdown',event=>{
   if (!event.target.closest('.menu-wrap')) closeMenus()
   if (event.target.closest('button[data-cmd],button[data-action],.menu-trigger')) event.preventDefault()
@@ -2630,7 +2645,7 @@ for (const [key,icon] of Object.entries({
 })) {
   document.querySelector(`[data-assessment-editor="${key}"]`).prepend(interfaceIcon(icon))
 }
-const appSettings=document.querySelector('[aria-label="Settings and help"]')
+const appSettings=$('appSettings')
 appSettings.replaceChildren(interfaceIcon(SlidersHorizontal),element('span','settings-help-label','Settings & Help'))
 for (const [id,icon,size=16] of [
   ['modalClose',X,18],
@@ -2746,6 +2761,17 @@ function syncDrawerInteraction() {
   const workspace=$('assessmentWorkspace')
   const covered=previewRequested&&(compactWorkspace.matches||workspace.classList.contains('preview-expanded'))
   for (const panel of workspace.querySelectorAll(':scope > :is(.assessment-outline,.question-panel)')) panel.inert=covered
+}
+$('skipLink').onclick=event=>{
+  event.preventDefault()
+  if (review.active) {$('backToWriting').focus();return}
+  if (compactWorkspace.matches) {
+    if (previewRequested) setPreviewVisibility(false)
+    showWorkspacePanel('editor')
+  }
+  if ($('assessmentWorkspace').dataset.mode==='setup') $('setupPanel').querySelector('#setupContent :is(input,select,textarea,button):not(:disabled)')?.focus()
+  else if (currentEntry()) editor.view.focus()
+  else $('addQuestion').focus()
 }
 function showWorkspacePanel(panel) {
   if (!compactWorkspace.matches) return
@@ -3087,7 +3113,6 @@ document.addEventListener('fullscreenchange',()=>{
 document.addEventListener('keydown',event=>{
   if (event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open]')&&
       $('assessmentWorkspace').classList.contains('preview-expanded')&&!document.fullscreenElement) {
-    if (document.querySelector('.menu-wrap.open')) {closeMenus();return}
     if (review.active) {review.leave();$('printBtn').focus();return}
     dismissExpandedPreview()
     $('expandPreview').focus()
@@ -3182,6 +3207,14 @@ for (const divider of document.querySelectorAll('.panel-resize')) {
   const workspace=$('assessmentWorkspace')
   const panel=isOutline?$('outlinePanel'):$('previewDrawer')
   const direction=isOutline?1:-1
+  // A screen reader hears the panel's width in pixels, and how far it can go.
+  const largest=()=>isOutline?380:Math.max(332,Math.round(Math.min(workspace.clientWidth-$('outlinePanel').offsetWidth-427,workspace.clientWidth*.65)))
+  divider.setAttribute('aria-valuemin',isOutline?160:332)
+  new ResizeObserver(()=>{
+    divider.setAttribute('aria-valuemax',largest())
+    divider.setAttribute('aria-valuenow',panel.offsetWidth)
+    divider.setAttribute('aria-valuetext',panel.offsetWidth+' pixels wide')
+  }).observe(panel)
   const size=value=>{
     if (isOutline) {
       const width=Math.max(160,Math.min(value,380))

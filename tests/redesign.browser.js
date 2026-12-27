@@ -40,7 +40,7 @@ try {
   await page.getByRole('button',{name:'LaTeX source',exact:true}).click()
   await editor.getByRole('textbox',{name:'LaTeX expression'}).fill(String.raw`\sin\left(\frac{\pi}{6}\right)`)
   await editor.getByRole('textbox',{name:'LaTeX expression'}).press('Enter')
-  await page.getByRole('button',{name:'Edit marks for part a)',exact:true}).click()
+  await page.getByRole('button',{name:/edit marks for part a\)$/}).click()
   await page.getByRole('spinbutton',{name:'Marks for part a)',exact:true}).fill('2')
   await page.getByRole('spinbutton',{name:'Marks for part a)',exact:true}).press('Enter')
   assert.equal(await page.locator('#marksStatus').textContent(),'2 marks')
@@ -59,7 +59,7 @@ try {
   assert.equal(await firstPart.locator('.equation-inline').count(),1)
   assert.match(await secondPart.textContent(),/Explain why the reciprocal/)
   await secondPart.click()
-  await page.getByRole('button',{name:'Edit marks for part b)',exact:true}).click()
+  await page.getByRole('button',{name:/edit marks for part b\)$/}).click()
   await page.getByRole('spinbutton',{name:'Marks for part b)',exact:true}).fill('3')
   await page.getByRole('spinbutton',{name:'Marks for part b)',exact:true}).press('Enter')
   await page.locator('#propertyFields [name=work]').selectOption('Lined')
@@ -108,7 +108,7 @@ try {
     context.fillText('Ferris wheel',145,67)
     return canvas.toDataURL().split(',')[1]
   })
-  await page.locator('#questionEditorSurface').getByRole('button',{name:'Insert image'}).click()
+  await page.locator('#questionEditorSurface').getByRole('button',{name:'Insert picture'}).click()
   await page.locator('#fileInput').setInputFiles({
     name:'ferris-wheel.png',mimeType:'image/png',buffer:Buffer.from(diagram,'base64'),
   })
@@ -197,7 +197,7 @@ try {
   assert.equal(await page.locator('#printEditor .subquestion-row[data-grid-separators=true]').count(),1)
   await page.setViewportSize({width:760,height:820})
   await page.locator('#closePreview').click()
-  await page.getByRole('button',{name:'Settings and help',exact:true}).click()
+  await page.getByRole('button',{name:'Settings & Help',exact:true}).click()
   await page.locator('#assessmentSettingsMenu').click()
   await page.getByRole('button',{name:'Printed page',exact:true}).click()
   assert(await page.locator('.preview-panel').isVisible())

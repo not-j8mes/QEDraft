@@ -27,7 +27,7 @@ try {
   await page.locator('#propertyFields [name=work]').selectOption('Graph paper')
   await page.locator('#subquestionQuick').click()
   await edit('Find both roots.')
-  await page.getByRole('button',{name:'Edit marks for part a)',exact:true}).click()
+  await page.getByRole('button',{name:/edit marks for part a\)$/}).click()
   await page.getByRole('spinbutton',{name:'Marks for part a)',exact:true}).fill('4')
   await page.getByRole('spinbutton',{name:'Marks for part a)',exact:true}).press('Enter')
   assert.equal(await page.locator('#marksStatus').textContent(),'6 marks')

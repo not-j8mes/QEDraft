@@ -81,7 +81,7 @@ try {
   await props.locator('[name=category]').selectOption('Thinking')
   await props.getByText('Question options',{exact:true}).click()
   const widthBefore=(await outline.boundingBox()).width
-  await page.getByRole('separator',{name:'Resize question outline'}).focus()
+  await page.getByRole('separator',{name:'Resize sidebar'}).focus()
   await page.keyboard.press('ArrowRight')
   const widened=(await outline.boundingBox()).width
   assert(widened>widthBefore)
@@ -89,7 +89,7 @@ try {
   assert.equal(await outline.locator('.outline-row').count(),0)
   await outline.getByRole('button',{name:'Expand main section'}).click()
   assert((await outline.locator('.outline-row').count())>2)
-  await page.getByRole('separator',{name:'Resize PDF preview'}).focus()
+  await page.getByRole('separator',{name:'Resize printed page'}).focus()
   await page.keyboard.press('ArrowRight')
   const drawerSize=await page.locator('#assessmentWorkspace').evaluate(node=>node.style.getPropertyValue('--preview-width'))
   const splitWidth=(await editor.boundingBox()).width
@@ -132,7 +132,7 @@ try {
   for (const width of [760,430]) {
     await page.setViewportSize({width,height:850})
     if (await page.locator('#closePreview').isVisible()) await page.locator('#closePreview').click()
-    await page.getByRole('button',{name:'Settings and help',exact:true}).click()
+    await page.getByRole('button',{name:'Settings & Help',exact:true}).click()
     await page.locator('#assessmentSettingsMenu').click()
     assert.equal(await page.locator('#setupPanel').isVisible(),true)
     assert.equal(await switcher.isVisible(),true)
@@ -145,7 +145,7 @@ try {
     assert.equal(await typography.getAttribute('aria-current'),'page')
     assert.equal(await page.locator('#setupHeading').textContent(),'Typography')
     assert.equal(await page.locator('#setupPanel').isVisible(),true)
-    await page.getByRole('button',{name:'Settings and help',exact:true}).click()
+    await page.getByRole('button',{name:'Settings & Help',exact:true}).click()
     await page.locator('#assessmentSettingsMenu').click()
     assert.equal(await page.locator('#setupHeading').textContent(),'Typography')
     await page.locator('#backToQuestion').click()

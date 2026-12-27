@@ -18,16 +18,17 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <a class="skip-link" id="skipLink" href="#questionPanel">Skip to writing</a>
   <main class="app-shell">
     <header class="topbar">
-      <div class="brand-mark" aria-label="QEDraft">Q<span>.</span></div>
-      <div class="doc-heading"><input id="docName" value="Untitled assessment" aria-label="Rename"><button type="button" id="saveState" class="save-state" title="Where this test is saved"><i></i> New test</button></div>
+      <h1 class="brand-mark" aria-label="QEDraft">Q<span>.</span></h1>
+      <div class="doc-heading"><input id="docName" value="Untitled assessment" aria-label="Test name"><button type="button" id="saveState" class="save-state" title="Where this test is saved"><i></i> New test</button></div>
       <div class="top-actions" aria-label="Assessment actions">
         <div class="menu-wrap"><button class="menu-trigger" id="fileBtn">My tests</button><div class="menu-pop"><button data-action="new">New test</button><button data-action="open">Find a test…</button><button data-action="import">Open a backup…</button><hr><button data-action="openTemplate">Open assessment template…</button><button data-action="saveTemplate">Save as template…</button><button data-action="sample">Open sample assessment</button><hr><button data-action="rename">Rename…</button><button data-action="duplicate">Make a copy…</button><button class="menu-danger" data-action="delete">Delete test…</button><button data-action="deleted">Recently deleted…</button></div></div>
         <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Export</button><div class="menu-pop"><button data-action="export">Download editable file (.qedraft)</button><button data-action="exportWord">Download as Word (.docx)</button></div></div>
         <button class="print-button" id="printBtn">Review &amp; print</button>
         <button id="previewToggle" type="button" aria-label="Show printed page" title="Show the printed page" aria-controls="pdfPreview" aria-expanded="false">Show printed page</button>
-        <div class="menu-wrap"><button class="menu-trigger" aria-label="Settings and help" title="Application preferences and help">Settings &amp; Help</button><div class="menu-pop"><button type="button" id="themeToggle" aria-label="Dark mode" aria-pressed="false">Dark mode</button><button id="preferencesButton">Application preferences</button><button id="guideButton">Help</button><button id="resetWorkspace">Reset workspace</button><button type="button" id="assessmentSettingsMenu" class="assessment-settings-menu">Assessment settings</button></div></div>
+        <div class="menu-wrap"><button class="menu-trigger" id="appSettings" aria-label="Settings &amp; Help" title="Application preferences and help">Settings &amp; Help</button><div class="menu-pop"><button type="button" id="themeToggle" aria-label="Dark mode" aria-pressed="false">Dark mode</button><button id="preferencesButton">Application preferences</button><button id="guideButton">Help</button><button id="resetWorkspace">Reset workspace</button><button type="button" id="assessmentSettingsMenu" class="assessment-settings-menu">Assessment settings</button></div></div>
       </div>
     </header>
     <section id="saveProblem" class="save-problem" hidden aria-label="Save recovery">
@@ -42,8 +43,8 @@
       <aside class="assessment-outline" id="outlinePanel">
         <div class="sidebar-switch">
           <div class="sidebar-switch-track" role="tablist" aria-label="Sidebar">
-            <button id="assessmentSettings" class="sidebar-section-toggle" role="tab" aria-label="Assessment" aria-expanded="false" aria-selected="false" aria-controls="assessmentSettingsList setupPanel">Test details</button>
-            <button id="questionsHeading" class="sidebar-section-toggle" role="tab" aria-label="Questions" aria-expanded="true" aria-selected="true" aria-controls="questionsList">Questions</button>
+            <button id="assessmentSettings" class="sidebar-section-toggle" role="tab" aria-expanded="false" aria-selected="false" aria-controls="assessmentSettingsList setupPanel">Test details</button>
+            <button id="questionsHeading" class="sidebar-section-toggle" role="tab" aria-expanded="true" aria-selected="true" aria-controls="questionsList">Questions</button>
           </div>
           <button id="closeOutline" title="Hide sidebar" aria-label="Collapse assessment outline"></button>
         </div>
@@ -64,10 +65,10 @@
         <div class="outline-actions outline-bottom"><p id="bankEmpty" class="outline-note">No saved questions yet</p><button id="openBank">Question bank</button></div>
         </div>
       </aside>
-      <div class="panel-resize" data-panel="outline" role="separator" aria-orientation="vertical" aria-label="Resize question outline" tabindex="0"></div>
+      <div class="panel-resize" data-panel="outline" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-controls="outlinePanel" tabindex="0"></div>
       <section class="question-panel" id="questionPanel">
-        <div class="panel-heading"><div class="question-heading"><div class="question-heading-text"><span id="questionTrail"></span><strong id="selectedQuestion">Question</strong></div><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" title="Leave blank to use the total from parts. Hiding marks on paper still counts them." placeholder="Auto"></label></div><div class="question-header-actions"><button id="outlineToggle" hidden>Show outline</button>
-          <button id="locateQuestion" aria-label="Show on page" title="Show this question on the printed page"><span class="header-action-label">Locate</span></button><button id="expandQuestion" hidden aria-label="Expand editor" aria-pressed="false" title="Expand question editor"><span class="header-action-label">Expand</span></button>
+        <div class="panel-heading"><div class="question-heading"><div class="question-heading-text"><span id="questionTrail"></span><h2 id="selectedQuestion">Question</h2></div><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" title="Leave blank to use the total from parts. Hiding marks on paper still counts them." placeholder="Auto"></label></div><div class="question-header-actions"><button id="outlineToggle" hidden>Show outline</button>
+          <button id="locateQuestion" aria-label="Show on page" title="Show this question on the printed page"><span class="header-action-label">Show on page</span></button><button id="expandQuestion" hidden aria-label="Expand editor" aria-pressed="false" title="Expand question editor"><span class="header-action-label">Expand</span></button>
           <div class="question-navigation" aria-label="Navigate questions"><button id="previousQuestion" title="Previous question" aria-label="Previous question">‹</button><span id="questionPosition"></span><button id="nextQuestion" title="Next question" aria-label="Next question">›</button></div>
           <button id="questionActions" title="Duplicate, delete, or save this question" aria-label="Question actions"><span class="sr-only">Question actions</span></button></div><p id="propertyTotal"></p></div>
         <div id="questionScroll" class="question-scroll">
@@ -98,7 +99,7 @@
             <button type="button" id="equationRemove">Remove equation</button>
           </div>
           <div class="command-group content-commands" role="group" aria-label="Insert objects">
-          <button class="insert-icon" data-action="image" title="Insert image" aria-label="Insert image">Image</button><button class="insert-icon" data-action="table" title="Insert table" aria-label="Insert table">Table</button>
+          <button class="insert-icon" data-action="image" title="Insert picture" aria-label="Insert picture">Image</button><button class="insert-icon" data-action="table" title="Insert table" aria-label="Insert table">Table</button>
           <div class="menu-wrap diagram-menu"><button type="button" class="menu-trigger" id="diagramMenuToggle" aria-label="Diagram">Diagram</button><div class="menu-pop"><button type="button" data-action="graph">Graph</button><button type="button" data-action="plane">Coordinate plane</button><button type="button" data-action="geometry">Geometry diagram</button></div></div>
           <button id="insertMenuToggle" aria-controls="questionInsertMenu" aria-expanded="false">Insert <span aria-hidden="true">⌄</span></button>
           <div id="questionInsertMenu" class="menu-pop" hidden>
@@ -116,7 +117,7 @@
           <select id="fontSize" class="size-select" aria-label="Font size"><option>10</option><option>11</option><option selected>12</option><option>14</option><option>16</option><option>18</option><option>24</option><option>36</option></select>
           <div class="tool-group"><button class="tool-icon" data-cmd="bold" title="Bold">B</button><button class="tool-icon" data-cmd="italic" title="Italic">I</button><button class="tool-icon" data-cmd="underline" title="Underline">U</button></div>
           <div class="tool-group"><button class="tool-icon" data-cmd="insertUnorderedList" title="Bulleted list">•≡</button><button class="tool-icon" data-cmd="insertOrderedList" title="Numbered list">1≡</button></div>
-          <div class="menu-wrap format-more"><button class="menu-trigger" aria-label="Text and paragraph styles" title="Text and paragraph styles">Style ⌄</button><div class="menu-pop">
+          <div class="menu-wrap format-more"><button class="menu-trigger" title="Text and paragraph styles">Style ⌄</button><div class="menu-pop">
             <div class="format-palette" aria-label="Text appearance"><button class="tool-icon" data-cmd="strikeThrough" title="Strikethrough">S</button><button class="tool-icon" data-cmd="superscript" title="Superscript">x²</button><button class="tool-icon" data-cmd="subscript" title="Subscript">x₂</button><label class="color-tool" title="Text colour">A<input type="color" id="textColor" aria-label="Text colour" value="#222222"></label><label class="color-tool" title="Highlight">▰<input type="color" id="highlightColor" aria-label="Highlight colour" value="#fff1a6"></label></div>
             <div class="format-palette" aria-label="Paragraph formatting"><button class="tool-icon" data-cmd="justifyLeft" title="Align left">☰</button><button class="tool-icon" data-cmd="justifyCenter" title="Centre">≡</button><button class="tool-icon" data-cmd="justifyRight" title="Align right">☷</button><button class="tool-icon" data-action="indent" title="Indent">⇥</button><button class="tool-icon" data-action="outdent" title="Outdent">⇤</button><button class="tool-icon" data-action="line" title="Line spacing">↕</button></div>
             <hr><button data-action="font">Custom font size…</button><button data-action="heading">Paragraph style…</button><button data-action="keep">Toggle keep with next</button><button data-cmd="justifyFull">Justify</button><button data-action="find">Find and replace… <kbd>⌘ F</kbd></button><button data-action="selectall">Select all <kbd>⌘ A</kbd></button>
@@ -144,17 +145,17 @@
         </div>
       </section>
       <section class="question-panel setup-panel" id="setupPanel" hidden>
-        <div class="panel-heading"><strong id="setupHeading"></strong><div><button id="setupOutlineToggle" hidden>Show outline</button><button id="backToQuestion">Done</button></div></div>
+        <div class="panel-heading"><h2 id="setupHeading"></h2><div><button id="setupOutlineToggle" hidden>Show outline</button><button id="backToQuestion">Done</button></div></div>
         <div id="setupContent" class="setup-content"><p id="setupHint" class="setup-hint"></p></div>
       </section>
-      <div class="panel-resize" data-panel="editor" role="separator" aria-orientation="vertical" aria-label="Resize PDF preview" tabindex="0"></div>
+      <div class="panel-resize" data-panel="editor" role="separator" aria-orientation="vertical" aria-label="Resize printed page" aria-controls="previewDrawer" tabindex="0"></div>
       <button type="button" id="previewEdge" class="preview-edge" hidden aria-label="Show preview" aria-controls="pdfPreview">Preview</button>
       <div id="previewDrawer" class="preview-drawer">
-      <section class="preview-panel" id="pdfPreview" aria-label="PDF preview" inert>
-        <div class="panel-heading preview-heading"><strong id="previewHeading">Printed page</strong><div><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
+      <section class="preview-panel" id="pdfPreview" aria-label="Printed page" inert>
+        <div class="panel-heading preview-heading"><h2 id="previewHeading">Printed page</h2><div><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
         <div class="preview-controls" aria-label="Preview navigation"><span id="pageStatus" class="sr-only" role="status">Page 1 of 1</span>
           <div class="tool-group"><button id="previousPage" title="Previous page" aria-label="Previous page">‹</button><label class="page-picker"><span>Page</span> <select id="previewPage" aria-label="Preview page"><option>1</option></select></label><span id="pageCount">of 1</span><button id="nextPage" title="Next page" aria-label="Next page">›</button></div>
-          <div class="tool-group"><button id="zoomMinus" aria-label="Zoom out">−</button><input id="zoomSlider" type="range" min="20" max="160" value="100" aria-label="Preview zoom"><button id="zoomPlus" aria-label="Zoom in">+</button><button id="zoomValue" title="Reset zoom" aria-label="Reset zoom">100%</button></div>
+          <div class="tool-group"><button id="zoomMinus" aria-label="Zoom out">−</button><input id="zoomSlider" type="range" min="20" max="160" value="100" aria-label="Preview zoom"><button id="zoomPlus" aria-label="Zoom in">+</button><button id="zoomValue" title="Reset zoom" aria-label="100%, reset zoom">100%</button></div>
           <div class="tool-group"><button id="fitPreview" title="Fit width">Fit width</button><button id="fitPage" title="Fit entire page">Fit page</button><button id="cleanPreview" type="button" aria-pressed="false" title="Hide editing indicators and show the print layout">Clean view</button></div>
         </div>
         <div class="review-side">
@@ -168,7 +169,7 @@
         </section>
         <details class="preview-review"><summary id="reviewSummaryHeading">Marks and layout checks</summary><div id="reviewSummary"></div><button data-assessment-editor="totals">Mark breakdown</button></details>
         </div>
-        <div class="preview-context" id="previewContext">Click a question or the title on the page to edit it.</div><div class="workspace"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Assessment print preview"></article></div></div>
+        <div class="preview-context" id="previewContext">Click a question or the title on the page to edit it.</div><div class="workspace" role="region" aria-label="Printed pages" tabindex="0"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Test as it will print"></article></div></div>
       </section>
       </div>
     </div>
