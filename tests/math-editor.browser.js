@@ -124,7 +124,13 @@ try {
   }
   assert(Math.abs(beforeSlots[0].bottom-beforeSlots[5].bottom)<.1)
   await math.evaluate(field=>field.style.fontSize='24px')
-  const enlarged=await slotLayout()
+  // MathLive draws the slots again shortly after they are set, so measure until they are all on the page.
+  let enlarged=await slotLayout()
+  for (let tries=0;tries<40 && enlarged.some(slot=>!slot.width);tries++) {
+    await page.waitForTimeout(50)
+    enlarged=await slotLayout()
+  }
+  assert.equal(enlarged.length,beforeSlots.length)
   assert(enlarged.every((slot,index)=>slot.width>beforeSlots[index].width))
   await math.evaluate(field=>field.style.removeProperty('font-size'))
   const formula=math.locator('.ML__latex')
