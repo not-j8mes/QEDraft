@@ -44,9 +44,23 @@ try {
   assert.equal(await editor.textContent(),questionBefore)
   assert.equal(await settingsList.isVisible(),false)
   assert.equal(await questionList.isVisible(),true)
+  // Clicking the tab that is already open changes nothing.
   await questionsHeader.click()
+  assert.equal(await questionList.isVisible(),true)
+  assert.equal(await editor.isVisible(),true)
+  await settings.click()
   assert.equal(await paper.getAttribute('aria-current'),'page')
   await settings.click()
+  assert.equal(await settingsList.isVisible(),true)
+  assert.equal(await paper.getAttribute('aria-current'),'page')
+  const focused=()=>page.evaluate(()=>document.activeElement.id)
+  await settings.focus()
+  for (const [key,id] of [['ArrowRight','questionsHeading'],['ArrowRight','assessmentSettings'],['ArrowLeft','questionsHeading'],['Home','assessmentSettings'],['End','questionsHeading']]) {
+    await page.keyboard.press(key)
+    assert.equal(await focused(),id,key)
+  }
+  assert.equal(await settingsList.isVisible(),true)
+  await page.keyboard.press('Enter')
   assert.equal(await questionList.isVisible(),true)
   await settings.click()
   await page.locator('#closeOutline').click()

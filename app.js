@@ -2721,6 +2721,8 @@ function setWorkspaceMode(mode) {
   $('questionsHeading').setAttribute('aria-expanded',String(!settingsOpen))
   $('assessmentSettings').setAttribute('aria-selected',String(settingsOpen))
   $('questionsHeading').setAttribute('aria-selected',String(!settingsOpen))
+  $('assessmentSettings').tabIndex=settingsOpen?0:-1
+  $('questionsHeading').tabIndex=settingsOpen?-1:0
   $('assessmentSettingsList').hidden=!settingsOpen
   $('questionsList').hidden=settingsOpen
   if (mode==='setup') {
@@ -2730,12 +2732,17 @@ function setWorkspaceMode(mode) {
   showWorkspacePanel('editor')
   if (previewRequested&&paginator) requestAnimationFrame(fitAutomaticPreview)
 }
-function toggleSidebarSection() {
-  if ($('assessmentWorkspace').dataset.mode==='setup') leaveSetup()
-  else openSetupEditor(lastSetupSection)
-}
-$('assessmentSettings').onclick=toggleSidebarSection
-$('questionsHeading').onclick=toggleSidebarSection
+const sidebarTabs=[$('assessmentSettings'),$('questionsHeading')]
+$('assessmentSettings').onclick=()=>{if ($('assessmentWorkspace').dataset.mode!=='setup') openSetupEditor(lastSetupSection)}
+$('questionsHeading').onclick=()=>{if ($('assessmentWorkspace').dataset.mode==='setup') leaveSetup()}
+// Arrow keys move between the tabs; Enter or Space opens one, because opening replaces the main panel.
+for (const tab of sidebarTabs) tab.addEventListener('keydown',event=>{
+  const index=sidebarTabs.indexOf(tab),last=sidebarTabs.length-1
+  const next={ArrowLeft:index?index-1:last,ArrowRight:index===last?0:index+1,Home:0,End:last}[event.key]
+  if (next===undefined) return
+  event.preventDefault()
+  sidebarTabs[next].focus()
+})
 $('assessmentSettingsMenu').onclick=()=>{
   closeMenus()
   openSetupEditor(lastSetupSection)
