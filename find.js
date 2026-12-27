@@ -1,6 +1,7 @@
 import {EditorState} from '@tiptap/pm/state'
 import {$,element,field,fields} from './dom.js'
 import {entries} from './authoring.js'
+import {replaceInstructionBlocks} from './preface.js'
 import {questionReferences} from './review.js'
 
 const instructionsPart=node=>node.attrs?.qePart==='instructions'
@@ -46,10 +47,7 @@ export function replaceMatches(assessment,matches,replacement) {
     for (const {from,to} of [...group].reverse()) tr.insertText(replacement,from,to)
     const content=tr.doc.toJSON()
     if (question) {question.content=content;changed.push(question)}
-    else {
-      const blocks=[...content.content]
-      assessment.preface=assessment.preface.map(node=>instructionsPart(node)?blocks.shift():node)
-    }
+    else replaceInstructionBlocks(assessment,content.content)
   }
   return changed
 }
@@ -106,7 +104,10 @@ export function createFind({getAssessment,getSchema,getSelectedQuestion,showMatc
       showMatch(matches[current],reveal)
       render()
     }
-    const search=()=>{matches=searchTest(getAssessment(),getSchema(),dialogValue('find'))}
+    const search=()=>{
+      matches=searchTest(getAssessment(),getSchema(),dialogValue('find'))
+      if (!matches.length) showMatch(null,false)
+    }
     function replaceOne() {
       const match=matches[current]
       if (!match) return

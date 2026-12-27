@@ -44,6 +44,13 @@ test('replaces every match without touching the title, equations or other text',
   assert.equal(words(second.content),'Solve  for a square')
   assert.equal(second.content.content[0].content[1].type,'equationInline')
 })
+test('replacing in the instructions updates the older copy of them too',()=>{
+  const assessment={...sample(),titleFields:{assessmentTitle:'Friday quiz',instructions:'Show each triangle.'}}
+  const [instructions]=searchTest(assessment,schema,'triangle')
+  assert.deepEqual(replaceMatches(assessment,[instructions],'square'),[])
+  assert.equal(words(assessment.preface[1]),'Show each square.')
+  assert.deepEqual(assessment.titleFields,{assessmentTitle:'Friday quiz',instructions:'Show each square.'})
+})
 test('replaces one match and leaves the others',()=>{
   const assessment=sample()
   const matches=searchTest(assessment,schema,'triangle')

@@ -121,7 +121,7 @@ function readHistory() {
 
 // An equation in a private editor never reaches the printed page.
 // `reveal` brings the writing panel into view, and `onUnchanged` runs when an equation closes without an edit.
-export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged,isPrivate}) {
+export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged,isPrivate,shortcuts}) {
   const commands=document.querySelector('.math-commands')
   const palette=get('mathPalette')
   const categories=get('mathCategories')
@@ -142,11 +142,8 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
   let draft=null, paletteTrigger=null, mode='symbols', group='Favourites', projectionFrame=0, leaving=0, returning=0, pendingOpen=0
 
   get('quickMath').replaceChildren(...quickMath.slice(0,3).map(mathTile))
-  const onMac=/Mac|iPhone|iPad/.test(navigator.platform)
-  const shortcut=onMac?'⌘⌥E':'Ctrl+Alt+E'
   const start=get('startEquation')
-  start.title='Type an equation ('+shortcut+')'
-  start.setAttribute('aria-keyshortcuts',onMac?'Meta+Alt+E':'Control+Alt+E')
+  shortcuts.describe(start,'equation','Type an equation')
   const startLabel=start.textContent
   function setLoading(loading) {
     start.textContent=loading?'Loading…':startLabel
@@ -337,6 +334,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       return true
     }
     const session=draft
+    if (!cancel && !remove) session.takeEarly()
     const {target,originalType,originalLatex}=session
     const range=draftKey.getState(target.state)
     const value=result(session)
@@ -499,7 +497,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     const originalLatex=existing?.attrs.latex||''
     draft={target,questionId:getQuestionId(),widget,math,source,slotObserver,originalLatex,
       originalType:existing?.type.name,originalMath:'',emptyTemplate:null,block:false,
-      wasSelected:Boolean(existing)&&!nodeElement,place:null,problemValue:null}
+      wasSelected:Boolean(existing)&&!nodeElement,place:null,problemValue:null,takeEarly:()=>{}}
     get('editorCommands').classList.add('math-active')
     actions.hidden=false
     get('equationNext').disabled=false
@@ -523,6 +521,27 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     queueMicrotask(()=>{
       if (draft===session && document.activeElement===target.view.dom) math.focus()
     })
+    // The equation takes a moment to accept the focus. Text typed before that belongs in it, not in the prompt.
+    const opened=performance.now()
+    let early=''
+    const arrived=new AbortController()
+    target.view.dom.addEventListener('keydown',event=>{
+      if (draft!==session || performance.now()-opened>1000) {arrived.abort();return}
+      if (event.key.length>1 || event.isComposing || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      early+=event.key
+    },{capture:true,signal:arrived.signal})
+    math.addEventListener('focusin',()=>{
+      arrived.abort()
+      session.takeEarly()
+    },{once:true})
+    // Also asked for when the equation is finished before it ever had the focus.
+    session.takeEarly=()=>{
+      const typed=early
+      early=''
+      if (typed) math.executeCommand(['typedText',typed,{simulateKeystroke:true}])
+    }
     if (point && existing) {
       const offset=math.getOffsetFromPoint(point.x,point.y)
       if (offset>=0) math.position=offset
@@ -591,7 +610,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
           return
         }
       }
-      const toggle=event.altKey&&(event.ctrlKey||event.metaKey)&&event.code==='KeyE'
+      const toggle=shortcuts.match(event,['prompt'])?.id==='equation'
       if (!toggle && !['Enter','Escape'].includes(event.key)) return
       if (event.key==='Enter' && event.shiftKey && event.target===source) return
       event.preventDefault()
@@ -736,5 +755,12 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     return true
   }
 
-  return {open,finish,project,runHistory,hasDraft,hasPendingChanges}
+  /** Whether the open equation has a step to take back, or nothing when the test's own history applies.
+   * @param {'undo'|'redo'} direction @returns {boolean|undefined} */
+  function canStep(direction) {
+    if (!draft?.source.hidden) return undefined
+    return direction==='undo' ? draft.math.canUndo() : draft.math.canRedo()
+  }
+
+  return {open,finish,project,runHistory,canStep,hasDraft,hasPendingChanges}
 }

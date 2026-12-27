@@ -14,6 +14,7 @@ export function questionText(question,schema) {
       label='Equation: '+expression
     }
     if (!label && node.type.name==='diagram') label=node.attrs.label||node.attrs.kind
+    if (!label && node.type.name==='image') label=node.attrs.alt?.trim()||'Picture'
   })
   return label.slice(0,75)||(question.children.length?'Question group':'Untitled question')
 }
@@ -60,6 +61,31 @@ export function presentQuestion(container,question,schema) {
   }
   container.replaceChildren(...pieces)
 }
+// Draws one question's label again where it is. Every other row keeps its elements, and the focus.
+export function updateOutlineLabel(question,schema) {
+  const button=$('outlineItems').querySelector(`[data-question="${CSS.escape(question.id)}"] .outline-select`)
+  if (!button) return
+  const title=questionText(question,schema)
+  if (button.title!==title) button.title=title
+  presentQuestion(button.querySelector('.outline-label'),question,schema)
+}
+// The control that has the focus, by the row or section it is in and what it does there. Drawing the list again replaces it.
+const roles=['outline-select','outline-expand','outline-more','section-toggle','section-name','section-add']
+function focusedControl(list) {
+  const active=document.activeElement
+  if (!list.contains(active)) return null
+  const role=roles.find(name=>active.classList.contains(name))
+  const place=active.closest('[data-question],[data-section-id]')
+  if (!role || !place) return null
+  const {question,sectionId}=place.dataset
+  return {role,place:question ? `[data-question="${CSS.escape(question)}"]` : `[data-section-id="${CSS.escape(sectionId)}"]`,question}
+}
+function restoreFocus(list,{role,place,question}) {
+  const row=list.querySelector(place)
+  const control=row?.querySelector('.'+role)
+  const next=control && !control.hidden ? control : row?.querySelector(question?'.outline-select':'.section-name')
+  next?.focus({preventScroll:true})
+}
 let dragId
 // A line above or below the row shows where the question will go. Landing elsewhere also shows its new name.
 function dropTarget(element,{place,preview,move}) {
@@ -91,12 +117,12 @@ function dropTarget(element,{place,preview,move}) {
 export function renderOutline({
   positions,summary,sections:documentSections,schema,selectedId,outlineFilter,
   collapsedSections,collapsedQuestions,interfaceIcon,refreshStats,moveQuestion,previewMove,sectionNames,
-  editSection,openQuestion,showQuestionContext,clearSearch,
+  editSection,addHere,openQuestion,showQuestionContext,clearSearch,
 }) {
   const list=$('outlineItems')
   const scroll=list.scrollTop
   const filter=outlineFilter.trim().toLowerCase()
-  const activeRow=document.activeElement?.closest('[data-question]')?.dataset.question
+  const focused=focusedControl(list)
   const sections=documentSections.flatMap(section=>{
     const sectionItems=positions.filter(item=>item.section===section &&
       (!filter||`${item.label} ${questionText(item.question,schema)} ${section.title}`.toLowerCase().includes(filter)))
@@ -104,7 +130,7 @@ export function renderOutline({
 
     const part=element('div')
     const heading=element('div','outline-section')
-    const name=element('button','',sectionNames.get(section))
+    const name=element('button','section-name',sectionNames.get(section))
     name.title='Edit section name'
     name.onclick=()=>editSection(section)
     const closed=collapsedSections.has(section.id)&&!filter
@@ -116,12 +142,20 @@ export function renderOutline({
     toggle.onclick=()=>{
       if (!collapsedSections.delete(section.id)) collapsedSections.add(section.id)
       refreshStats()
-      list.querySelector(`[data-section-id="${CSS.escape(section.id)}"] .section-toggle`)?.focus({preventScroll:true})
     }
     heading.dataset.sectionId=section.id
     heading.append(toggle,name,element('span','',`${formatMarks(summary.sections.get(section.id).total)} marks`))
     dropTarget(heading,{place:{sectionId:section.id,parentId:null,anchorId:null},preview:previewMove,move:moveQuestion})
     part.append(heading)
+    if (!section.questions.length && documentSections.length>1) {
+      const add=element('button','section-add','Add here')
+      add.setAttribute('aria-label',`Add a question to ${sectionNames.get(section)}`)
+      add.onclick=()=>addHere(section)
+      const empty=element('div','section-empty','No questions yet. ')
+      empty.dataset.sectionId=section.id
+      empty.append(add)
+      part.append(empty)
+    }
     for (const item of closed?[]:sectionItems) {
       if (!filter) {
         let ancestor=item.parent
@@ -173,7 +207,7 @@ export function renderOutline({
       more.title='Duplicate, move, or delete'
       more.onclick=()=>{
         const box=more.getBoundingClientRect()
-        showQuestionContext(item,box.left,box.bottom)
+        showQuestionContext(item,box.left,box.bottom,'outline-more')
       }
       row.append(grip,number,button,marks,expand,more)
       row.addEventListener('contextmenu',event=>{
@@ -203,5 +237,5 @@ export function renderOutline({
     list.replaceChildren(empty)
   }
   list.scrollTop=scroll
-  if (activeRow) list.querySelector(`[data-question="${CSS.escape(activeRow)}"] button`)?.focus({preventScroll:true})
+  if (focused) restoreFocus(list,focused)
 }

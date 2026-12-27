@@ -76,9 +76,9 @@
       </aside>
       <div class="panel-resize" data-panel="outline" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-controls="outlinePanel" tabindex="0"></div>
       <section class="question-panel" id="questionPanel">
-        <div class="panel-heading"><div class="question-heading"><div class="question-heading-text"><span id="questionTrail"></span><h2 id="selectedQuestion">Question</h2></div><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" title="Leave blank to use the total from parts. Hiding marks on paper still counts them." placeholder="Auto"></label></div><div class="question-header-actions"><button id="outlineToggle" hidden>Show sidebar</button>
+        <div class="panel-heading"><div class="question-heading"><div class="question-heading-text"><span id="questionTrail"></span><h2 id="selectedQuestion">Question</h2></div><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" title="Leave blank to use the total from parts. Hiding marks on paper still counts them." placeholder="Auto"></label></div><div class="question-header-actions" id="questionHeaderActions" role="toolbar" aria-label="This question"><button id="outlineToggle" hidden>Show sidebar</button>
           <button id="locateQuestion" aria-label="Show on page" title="Show this question on the printed page"><span class="header-action-label">Show on page</span></button><button id="expandQuestion" hidden aria-label="Expand editor" aria-pressed="false" title="Expand question editor"><span class="header-action-label">Expand</span></button>
-          <div class="question-navigation" aria-label="Navigate questions"><button id="previousQuestion" title="Previous question" aria-label="Previous question">‹</button><span id="questionPosition"></span><button id="nextQuestion" title="Next question" aria-label="Next question">›</button></div>
+          <div class="question-navigation" role="group" aria-label="Navigate questions"><button id="previousQuestion" title="Previous question" aria-label="Previous question">‹</button><span id="questionPosition"></span><button id="nextQuestion" title="Next question" aria-label="Next question">›</button></div>
           <button id="questionActions" aria-haspopup="menu" aria-expanded="false" title="Duplicate, delete, or save this question" aria-label="Question actions"><span class="sr-only">Question actions</span></button></div><p id="propertyTotal"></p><p id="numberProblem" class="mark-warning" role="status" hidden></p></div>
         <div id="questionScroll" class="question-scroll">
           <div id="primaryEditorSlot"><button type="button" class="title-link" id="startTitle">Add a title</button><div id="questionEditorSurface">
@@ -129,7 +129,7 @@
           <div class="tool-group"><button class="tool-icon" data-cmd="insertUnorderedList" title="Bulleted list">•≡</button><button class="tool-icon" data-cmd="insertOrderedList" title="Numbered list">1≡</button><button class="tool-icon" data-action="outdent" title="Outdent">⇤</button><button class="tool-icon" data-action="indent" title="Indent">⇥</button></div>
           <div class="tool-group"><button class="tool-icon" data-cmd="justifyLeft" title="Align left">☰</button><button class="tool-icon" data-cmd="justifyCenter" title="Centre">≡</button><button class="tool-icon" data-cmd="justifyRight" title="Align right">☷</button><button class="tool-icon" data-action="line" title="Line spacing">↕</button></div>
           <div class="menu-wrap format-more"><button class="menu-trigger" title="Text and paragraph styles">Style ⌄</button><div class="menu-pop">
-            <button data-action="font">Custom font size…</button><button data-action="heading">Paragraph style…</button><button data-action="keep">Toggle keep with next</button><button data-cmd="justifyFull">Justify</button><button data-action="find">Find and replace… <kbd>⌘ F</kbd></button><button data-action="selectall">Select all <kbd>⌘ A</kbd></button>
+            <button data-action="font">Custom font size…</button><button data-action="heading">Paragraph style…</button><button data-action="keep">Toggle keep with next</button><button data-cmd="justifyFull">Justify</button><button data-action="find">Find and replace… <kbd data-keys="find"></kbd></button><button data-action="selectall">Select all <kbd data-keys="selectall"></kbd></button>
           </div></div>
           </div>
           </div>
@@ -151,7 +151,7 @@
           </div>
         </section>
         <div id="editorEmpty" class="editor-empty" hidden>
-          <h2 class="sr-only">Write your first question</h2>
+          <h2 class="sr-only">Write your first question</h2><button type="button" id="addFirst" class="secondary" hidden>Add your first question</button>
           <div class="start-links"><button data-action="sample">Try an example</button><button data-action="import">Open a backup</button></div>
         </div>
 
@@ -166,7 +166,7 @@
         </div>
           </div></div>
         </div>
-        <div class="writing-actions"><span id="addingTo" class="adding-to" role="status"></span><button id="subquestionQuick" title="Add a part to this question">Add part</button><button id="addQuestion" class="primary">Add question</button></div>
+        <div class="writing-actions" id="writingActions" role="toolbar" aria-label="Add to the test"><span id="addingTo" class="adding-to" role="status"></span><button id="subquestionQuick" title="Add a part to this question">Add part</button><button id="addQuestion" class="primary">Add question</button></div>
       </section>
       <section class="question-panel setup-panel" id="setupPanel" hidden>
         <div class="panel-heading"><h2 id="setupHeading"></h2><div><button id="setupOutlineToggle" hidden>Show sidebar</button><button id="backToQuestion">Done</button></div></div>

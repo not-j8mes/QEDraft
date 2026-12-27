@@ -175,17 +175,6 @@ button.menu-danger:hover:not(:disabled),
 }
 .icon-button:hover { color: var(--text-primary); }
 
-button.destructive-choice {
-  color: var(--danger);
-  border-color: rgba(201, 42, 42, 0.3);
-  background: var(--bg-surface);
-}
-button.destructive-choice:hover:not(:disabled) {
-  background: var(--danger-soft);
-  border-color: rgba(201, 42, 42, 0.5);
-  color: var(--danger-hover);
-}
-
 .teacher-answer { padding: var(--space-2) var(--pane-inset) var(--space-4); }
 .menu-note { margin: 0; padding: 0 10px 6px; color: var(--text-secondary); font-size: var(--text-xs); }
 .teacher-answer[hidden] { display: none; }
@@ -316,7 +305,7 @@ button.destructive-choice:hover:not(:disabled) {
   transition: background-color var(--dur-fast) var(--ease);
 }
 .save-state[data-state="pending"] i { background: var(--text-tertiary, var(--text-secondary)); }
-.save-state[data-state="saving"] i { background: var(--warning); }
+.save-state:is([data-state="saving"], [data-draft]) i { background: var(--warning); }
 .save-state[data-state="error"] { color: var(--danger); }
 .save-state[data-state="error"] i { background: var(--danger); }
 
@@ -789,6 +778,7 @@ button.destructive-choice:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
+.section-empty { display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); }
 .outline-row {
   display: flex;
   align-items: center;
@@ -1691,7 +1681,11 @@ button.destructive-choice:hover:not(:disabled) {
   color: var(--accent-ink);
 }
 
+.editor-empty:has(#addFirst:not([hidden])) { padding: var(--space-6); }
+#addFirst { min-height: var(--control-h); padding: 0 var(--space-3); font-size: var(--text-sm); }
+
 /* Editable question parts */
+.part-answer-space:focus-visible { position: relative; z-index: 1; }
 .question-part {
   margin-inline-start: clamp(8px, calc(var(--part-indent) * 18px), 36px);
   margin-inline-end: var(--space-3);
@@ -2493,8 +2487,16 @@ button.destructive-choice:hover:not(:disabled) {
 .guide-content h3 { font-size: var(--text-sm); font-weight: 650; margin: 0 0 4px; color: var(--text-primary); }
 .guide-content p { font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.5; margin: 0; }
 .guide-content button { justify-self: start; }
+.guide-shortcuts h4 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-xs); font-weight: 600; color: var(--text-secondary); }
 .guide-shortcuts dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; font-size: var(--text-sm); }
 .guide-shortcuts dd { margin: 0; text-align: end; }
+.instructions-choice { display: grid; gap: var(--space-2); }
+.instructions-choice[hidden] { display: none; }
+.instructions-choice .mark-warning { margin: 0; color: var(--warning); font-size: var(--text-sm); }
+.instructions-choice h3 { margin: 0; font-size: var(--text-sm); }
+.instructions-original, .instructions-proposed { padding: var(--space-2) var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.instructions-original, .instructions-original .ProseMirror { min-height: 0; }
+.instructions-proposed { white-space: pre-wrap; }
 .guide-shortcuts kbd { color: var(--text-secondary); }
 .settings-help-label { display: none; }
 @media (min-width: 1200px) { .settings-help-label { display: inline; } }
@@ -2629,6 +2631,7 @@ button.destructive-choice:hover:not(:disabled) {
 #assessmentWorkspace .question[data-question-id]:hover { outline: 1px solid rgba(0, 102, 204, 0.2); outline-offset: 2px; }
 .document [data-assessment-part], .document :is(.mark, .working-space, .diagram) { cursor: pointer; }
 .preview-selected { outline: 1px solid rgba(0, 102, 204, 0.26); outline-offset: 2px; }
+.row-located { background: var(--bg-active); }
 .preview-located { outline: 2px solid var(--accent) !important; outline-offset: 2px; }
 #assessmentWorkspace .working-space[data-qeid]:not([data-qeid='""']):hover { box-shadow: 0 2px rgba(0, 102, 204, 0.45); cursor: ns-resize; }
 #assessmentWorkspace .document :is(.working-space, .diagram) { position: relative; }
@@ -3074,6 +3077,7 @@ button.destructive-choice:hover:not(:disabled) {
 .cover-change { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: 0; }
 .cover-change dt { color: var(--text-secondary); }
 .cover-change dd { margin: 0; font-weight: 600; white-space: pre-wrap; }
+.cover-change dd.field-hint { grid-column: 2; font-weight: 400; }
 .move-result { margin: 0; font-weight: 600; }
 #subquestionQuick { padding: 0 var(--space-4); border: 1px solid var(--border); }
 #subquestionQuick[hidden], .question-editor-row[hidden] { display: none !important; }
@@ -3120,6 +3124,8 @@ button.destructive-choice:hover:not(:disabled) {
 }
 @media (forced-colors: active) {
   .outline-row[aria-current="true"] { outline: 2px solid Highlight; }
+  .panel-resize:focus-visible { outline: 2px solid Highlight; }
+  .sidebar-section-toggle[aria-selected="true"] { border-color: Highlight; box-shadow: inset 0 0 0 1px Highlight; forced-color-adjust: none; color: ButtonText; background: ButtonFace; }
 }
 .equation-draft-actions, .choice-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .equation-draft-actions button { min-height: var(--control-h); padding: 0 10px; border: 1px solid var(--border-subtle); background: var(--bg-surface); font-size: var(--text-xs); }

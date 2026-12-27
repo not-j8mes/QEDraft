@@ -1,13 +1,14 @@
-import {element,control,explainInvalid,fields,field,num} from './dom.js'
+import {actionButton,element,control,explainInvalid,fields,field,num} from './dom.js'
 import {cleanMarkDisplay} from './authoring.js'
 import {cleanSubquestionLayout} from './subquestion-layout.js'
+import {readInstructions,writeInstructions} from './preface.js'
 import {cleanPrintStyle,fonts,markFormats,pageSizes,printStyleFields} from './model.js'
 
 export const markPositions=[['Right margin','right'],['After question text','end'],['Separate line','line']]
 export const markStyles=[...markFormats,'Hidden'].map((label,index)=>[label.replace('4','X'),String(index)])
 
 export function createSetupPanels({
-  getDocument,getSchema,updateAssessment,pageChanged,fitAutomaticPreview,applyAssessmentStyle,styleChanged,layoutChoices,
+  getDocument,createViewer,draftChanged,updateAssessment,pageChanged,fitAutomaticPreview,applyAssessmentStyle,styleChanged,layoutChoices,
 }) {
   function liveFields(panel,definitions,callback) {
     panel.append(fields(definitions,true))
@@ -161,20 +162,50 @@ export function createSetupPanels({
     panel.append(gaps)
   }
   function mountInstructionsPanel(panel) {
-    const data=getDocument().assessment
-    const current=data.titleFields?.instructions ?? data.preface.filter(item=>item.attrs?.qePart==='instructions')
-      .map(item=>getSchema().nodeFromJSON(item).textContent).join('\n')
-    liveFields(panel,[{key:'assessmentInstructions',label:'Instructions printed before the questions',type:'textarea',value:current}],form=>{
-      const value=form.get('assessmentInstructions')
-      data.titleFields ||= {}
-      data.titleFields.instructions=value
-      data.preface=data.preface.filter(node=>node.attrs?.qePart!=='instructions')
-      for (const line of value.trim().split('\n')) {
-        if (line) data.preface.push({type:'paragraph',attrs:{qePart:'instructions'},content:[{type:'text',text:line}]})
-        else if (value.trim()) data.preface.push({type:'paragraph',attrs:{qePart:'instructions'}})
+    const data=()=>getDocument().assessment
+    panel.append(fields([{key:'assessmentInstructions',label:'Instructions printed before the questions',type:'textarea',value:readInstructions(data()).text}],true))
+    const input=panel.querySelector('textarea')
+    // Typed text has no formatting. Where the printed instructions have some, both are shown and nothing changes until one is chosen.
+    const choice=element('section','instructions-choice')
+    choice.setAttribute('aria-label','Replace formatted instructions')
+    choice.hidden=true
+    const reason=element('p','mark-warning')
+    reason.setAttribute('role','alert')
+    const original=element('div','question-document instructions-original')
+    const proposed=element('div','instructions-proposed')
+    const buttons=element('div','modal-tools')
+    choice.append(reason,element('h3','','Now'),original,element('h3','','Becomes'),proposed,buttons)
+    panel.append(choice)
+    let viewer=null
+    const settle=()=>{
+      viewer?.destroy()
+      viewer=null
+      choice.hidden=true
+      reason.textContent=''
+      draftChanged(false)
+    }
+    const save=flatten=>{
+      const {changed,flattens}=writeInstructions(data(),input.value,{flatten})
+      if (!flattens || flatten) {
+        settle()
+        if (changed) updateAssessment()
+        return
       }
-      updateAssessment()
-    })
+      proposed.textContent=input.value
+      if (viewer) return
+      choice.hidden=false
+      reason.textContent='These instructions have formatting or equations that plain text can’t keep. Your change is not saved yet.'
+      viewer=createViewer(original,{type:'doc',content:readInstructions(data()).blocks})
+      draftChanged(true)
+    }
+    buttons.append(actionButton({label:'Replace with plain text',variant:'secondary',onClick:()=>{save(true);input.focus()}}),
+      actionButton({label:'Cancel',variant:'secondary',onClick:()=>{
+        input.value=readInstructions(data()).text
+        settle()
+        input.focus()
+      }}))
+    input.addEventListener('input',()=>save(false))
+    return settle
   }
   return {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
 }
