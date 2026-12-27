@@ -97,7 +97,7 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 
 **Found while doing this, for step 2.3:** larger touch controls push typing further down on phones, so U8 is slightly worse until then. At 320 px the **My tests** menu runs off the left edge (already so before Phase 1).
 
-### Phase 2. Core flows
+### Phase 2. Core flows (done 2026-12-26)
 
 | Step | Files | Done when |
 | --- | --- | --- |
@@ -109,6 +109,10 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 | 2.6 Connect test name, page title and printed heading | `app.js`, `index.html` | The page title follows the test name. If the names differ, the app offers to match them and never overwrites silently (U12, U13) |
 
 **Do not change:** pagination, mark rules or Word export.
+
+**Needs a decision: page breaks can depend on zoom.** `pagination.js` measures the page at its on-screen zoom, and browsers round table borders up at small sizes. A table that runs over several pages can break one row earlier at 71% than at 100%, so window size can affect the printout. This was already so before Phase 2. Measuring at 100% every time would fix it, but may move a break in existing tests.
+
+**Left as it is:** at 320 px wide, writing starts at 404 px of a 640 px screen. The top-half target is met from 375 px.
 
 ### Phase 3. Polish and edge cases
 
