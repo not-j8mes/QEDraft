@@ -79,7 +79,7 @@
         <div class="panel-heading"><div class="question-heading"><div class="question-heading-text"><span id="questionTrail"></span><h2 id="selectedQuestion">Question</h2></div><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" title="Leave blank to use the total from parts. Hiding marks on paper still counts them." placeholder="Auto"></label></div><div class="question-header-actions"><button id="outlineToggle" hidden>Show sidebar</button>
           <button id="locateQuestion" aria-label="Show on page" title="Show this question on the printed page"><span class="header-action-label">Show on page</span></button><button id="expandQuestion" hidden aria-label="Expand editor" aria-pressed="false" title="Expand question editor"><span class="header-action-label">Expand</span></button>
           <div class="question-navigation" aria-label="Navigate questions"><button id="previousQuestion" title="Previous question" aria-label="Previous question">‹</button><span id="questionPosition"></span><button id="nextQuestion" title="Next question" aria-label="Next question">›</button></div>
-          <button id="questionActions" aria-haspopup="menu" aria-expanded="false" title="Duplicate, delete, or save this question" aria-label="Question actions"><span class="sr-only">Question actions</span></button></div><p id="propertyTotal"></p></div>
+          <button id="questionActions" aria-haspopup="menu" aria-expanded="false" title="Duplicate, delete, or save this question" aria-label="Question actions"><span class="sr-only">Question actions</span></button></div><p id="propertyTotal"></p><p id="numberProblem" class="mark-warning" role="status" hidden></p></div>
         <div id="questionScroll" class="question-scroll">
           <div id="primaryEditorSlot"><button type="button" class="title-link" id="startTitle">Add a title</button><div id="questionEditorSurface">
         <div class="editor-command-bar" id="editorCommands" role="toolbar" aria-label="Insert content">
@@ -158,7 +158,7 @@
         </div>
           </div></div>
         </div>
-        <div class="writing-actions"><button id="subquestionQuick" title="Add a part to this question">Add part</button><button id="addQuestion" class="primary">Add question</button></div>
+        <div class="writing-actions"><span id="addingTo" class="adding-to" role="status"></span><button id="subquestionQuick" title="Add a part to this question">Add part</button><button id="addQuestion" class="primary">Add question</button></div>
       </section>
       <section class="question-panel setup-panel" id="setupPanel" hidden>
         <div class="panel-heading"><h2 id="setupHeading"></h2><div><button id="setupOutlineToggle" hidden>Show sidebar</button><button id="backToQuestion">Done</button></div></div>

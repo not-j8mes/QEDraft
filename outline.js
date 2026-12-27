@@ -62,14 +62,36 @@ export function presentQuestion(container,question,schema) {
   container.replaceChildren(...pieces)
 }
 let dragId
-function dropTarget(element,onDrop) {
-  element.ondragover=event=>{if (dragId){event.preventDefault();element.dataset.drop='true'}}
-  element.ondragleave=event=>{if(!element.contains(event.relatedTarget))delete element.dataset.drop}
-  element.ondrop=event=>{event.preventDefault();event.stopPropagation();delete element.dataset.drop;if (dragId) onDrop(dragId)}
+// A line above or below the row shows where the question will go. Landing elsewhere also shows its new name.
+function dropTarget(element,{place,preview,move}) {
+  const clear=()=>{for (const key of ['drop','dropPath','checked']) delete element.dataset[key]}
+  const destination=event=>{
+    const box=element.getBoundingClientRect()
+    return {id:dragId,...place,side:event.clientY>box.top+box.height/2+1?'after':'before'}
+  }
+  element.ondragover=event=>{
+    if (!dragId) return
+    event.preventDefault()
+    const target=destination(event)
+    const shown=dragId+target.side
+    if (element.dataset.checked===shown) return
+    const {reason,path}=preview(target)
+    clear()
+    element.dataset.checked=shown
+    if (!reason) element.dataset.drop=place.anchorId?target.side:'after'
+    if (path) element.dataset.dropPath=path
+  }
+  element.ondragleave=event=>{if (!element.contains(event.relatedTarget)) clear()}
+  element.ondrop=event=>{
+    event.preventDefault()
+    event.stopPropagation()
+    clear()
+    if (dragId) move(destination(event))
+  }
 }
 export function renderOutline({
   positions,summary,sections:documentSections,schema,selectedId,outlineFilter,
-  collapsedSections,collapsedQuestions,interfaceIcon,refreshStats,moveQuestion,
+  collapsedSections,collapsedQuestions,interfaceIcon,refreshStats,moveQuestion,previewMove,sectionNames,
   editSection,openQuestion,showQuestionContext,clearSearch,
 }) {
   const list=$('outlineItems')
@@ -83,13 +105,13 @@ export function renderOutline({
 
     const part=element('div')
     const heading=element('div','outline-section')
-    const name=element('button','',section.title||'Main section')
+    const name=element('button','',sectionNames.get(section))
     name.title='Edit section name'
     name.onclick=()=>editSection(section)
     const closed=collapsedSections.has(section.id)&&!filter
     const toggle=element('button','section-toggle')
     toggle.append(interfaceIcon(closed?ChevronRight:ChevronDown,14))
-    toggle.setAttribute('aria-label',`${closed?'Expand':'Collapse'} ${section.title||'main section'}`)
+    toggle.setAttribute('aria-label',`${closed?'Expand':'Collapse'} ${sectionNames.get(section)}`)
     toggle.setAttribute('aria-expanded',!closed)
     toggle.hidden=!sectionItems.length||Boolean(filter)
     toggle.onclick=()=>{
@@ -99,7 +121,7 @@ export function renderOutline({
     }
     heading.dataset.sectionId=section.id
     heading.append(toggle,name,element('span','',`${formatMarks(summary.sections.get(section.id).total)} marks`))
-    dropTarget(heading,id=>moveQuestion(id,section.questions))
+    dropTarget(heading,{place:{sectionId:section.id,parentId:null,anchorId:null},preview:previewMove,move:moveQuestion})
     part.append(heading)
     for (const item of closed?[]:sectionItems) {
       if (!filter) {
@@ -111,7 +133,7 @@ export function renderOutline({
         }
         if (hidden) continue
       }
-      const {question,label,level,items}=item
+      const {question,label,level}=item
       const row=element('div','outline-row')
       row.draggable=true
       row.style.paddingLeft=(level-1)*12+'px'
@@ -121,6 +143,8 @@ export function renderOutline({
       const number=element('span','outline-number',label)
       const button=element('button','outline-select')
       button.title=questionText(question,schema)
+      // Hovering shows the text. Assistive technology gets where the question sits.
+      button.setAttribute('aria-description',item.description)
       const labelText=element('span','outline-label')
       presentQuestion(labelText,question,schema)
       button.append(labelText)
@@ -146,6 +170,7 @@ export function renderOutline({
       const more=element('button','outline-more')
       more.append(interfaceIcon(MoreHorizontal,16))
       more.setAttribute('aria-label','Actions for question '+label)
+      more.setAttribute('aria-description',item.description)
       more.title='Duplicate, move, or delete'
       more.onclick=()=>{
         const box=more.getBoundingClientRect()
@@ -164,8 +189,8 @@ export function renderOutline({
         }
       })
       row.ondragstart=event=>{dragId=question.id;event.dataTransfer.setData('text/plain',question.id);event.dataTransfer.effectAllowed='move'}
-      row.ondragend=()=>{dragId=null;list.querySelectorAll('[data-drop]').forEach(node=>delete node.dataset.drop)}
-      dropTarget(row,id=>moveQuestion(id,items,question.id))
+      row.ondragend=()=>{dragId=null;list.querySelectorAll('[data-drop]').forEach(node=>{delete node.dataset.drop;delete node.dataset.dropPath})}
+      dropTarget(row,{place:{sectionId:section.id,parentId:item.parent?.id??null,anchorId:question.id},preview:previewMove,move:moveQuestion})
       part.append(row)
     }
     return part

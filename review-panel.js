@@ -1,13 +1,13 @@
 import {$,element} from './dom.js'
-import {entries} from './authoring.js'
 import {prepareGraphic} from './graphics.js'
 import {loadMath,mathRuntime} from './math-runtime.js'
 import {canPrint,testIssues} from './review.js'
+import {indexQuestions} from './question-order.js'
 
 // Checks the finished pages and prints them.
 export function createReviewPanel({
   getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,openIssue,
-  navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,
+  navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,
 }) {
   let reviewing=false, preparing=false, checked=false, assetIssue=''
   let previewBeforeReview=false, cleanBeforeReview=false
@@ -27,16 +27,16 @@ export function createReviewPanel({
     for (const image of $('printEditor').querySelectorAll('img[src]:not(.ProseMirror-separator)')) {
       if (image.complete && !image.naturalWidth) broken.add(image.closest('[data-question-id]')?.dataset.questionId)
     }
-    const positions=entries(assessment)
+    const {rows:positions,byId}=indexQuestions(assessment)
     for (const id of broken) {
-      const entry=positions.find(item=>item.question.id===id)
-      if (entry) issues.push({question:entry.question,reference:'Question '+entry.label,kind:'image',message:'A picture could not be loaded.'})
+      const entry=byId.get(id)
+      if (entry) issues.push({question:entry.question,reference:entry.path,kind:'image',message:'A picture could not be loaded.'})
     }
     const hidden=[...$('printEditor').querySelectorAll('img[data-remote-src]')].map(image=>image.closest('[data-question-id]')?.dataset.questionId)
     for (const id of new Set(hidden)) {
-      const entry=positions.find(item=>item.question.id===id)
+      const entry=byId.get(id)
       const count=hidden.filter(item=>item===id).length
-      issues.push({question:entry?.question,reference:entry?'Question '+entry.label:'Title or instructions',kind:'picture',
+      issues.push({question:entry?.question,reference:entry?entry.path:'Title or instructions',kind:'picture',
         message:count===1?'A picture from another website is hidden.':`${count} pictures from other websites are hidden.`})
     }
     issues.sort((a,b)=>positions.findIndex(item=>item.question===a.question)-positions.findIndex(item=>item.question===b.question))
@@ -49,11 +49,11 @@ export function createReviewPanel({
       validation.append(row)
     }
     for (const issue of issues) {
-      const {question,setup,reference,kind,message}=issue
+      const {question,setup,reference,kind,message,canContinue}=issue
       const row=element('div','review-row')
-      const fix=element('button','secondary',kind==='empty'?'Add question':'Fix')
-      if (kind!=='empty') fix.setAttribute('aria-label','Fix '+reference+' '+kind)
-      fix.onclick=()=>openIssue(issue)
+      const fix=element('button','secondary',kind==='empty'?'Add question':canContinue?'Continue numbering':'Fix')
+      if (kind!=='empty' && !canContinue) fix.setAttribute('aria-label','Fix '+reference+' '+kind)
+      fix.onclick=()=>canContinue?continueNumbering(question):openIssue(issue)
       row.append(element('span','',reference+' · '+message),...(question||setup||kind==='empty'?[fix]:[]))
       validation.append(row)
     }
@@ -73,12 +73,12 @@ export function createReviewPanel({
     })
     const continues=positions.filter(({question,parent})=>!parent && pagePositions.get(question.id)?.length>1)
     if (continues.length && !splitRows) validation.append(element('h3','','Layout suggestions'))
-    for (const {label,question} of continues) {
+    for (const {path,question} of continues) {
       const page=pagePositions.get(question.id)[1]
       const row=element('div','review-row')
       const see=element('button','secondary','See page '+page)
       see.onclick=()=>navigatePreviewPage(page)
-      row.append(element('span','',`Question ${label.replace(/[.)]$/,'')} continues on page ${page}.`),see)
+      row.append(element('span','',`${path} continues on page ${page}.`),see)
       validation.append(row)
     }
     const overflowing=reviewing?[...$('sheets').children].flatMap((sheet,index)=>{

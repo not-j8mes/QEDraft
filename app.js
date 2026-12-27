@@ -1,5 +1,5 @@
 import {createSetupPanels,markPositions,markStyles} from './setup-panels.js'
-import {$,element,option,control,downloadFile,explainInvalid,fields,field,fieldError,fileName,markField,num,showOption} from './dom.js'
+import {$,actionButton,element,option,control,downloadFile,explainInvalid,fields,field,fieldError,fileName,markField,num,showOption} from './dom.js'
 import {createDialogs} from './dialogs.js'
 import {renderOutline,questionText as outlineQuestionText,presentQuestion as renderOutlineLabel} from './outline.js'
 import {cleanSubquestionCell,cleanSubquestionLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
@@ -39,6 +39,7 @@ import {createLibrary} from './library.js'
 import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
 import {testIssues} from './review.js'
+import {indexQuestions,mainSection,moveInAssessment,numberIssues,pathAfter,planMove,shortLabel} from './question-order.js'
 import {createHistory,packTest,unpackTest} from './history.js'
 import {createFind} from './find.js'
 import {createTestName,printedTitle} from './test-name.js'
@@ -78,7 +79,7 @@ const history=createHistory(item=>({
   selectedId=snapshot.selection
   const entry=currentEntry()||entries(active.assessment)[0]
   selectedId=entry?.question.id
-  selectedSection=entry?.section.id||active.assessment.sections[0]?.id
+  pendingSectionId=null
   testName.show()
   $('propertyFields').dataset.question=''
   applyAssessmentStyle()
@@ -93,7 +94,11 @@ const numberingPresets=['','%1.','%a)','(%i)']
 let editor, paginator, zoom=100, saveTimer, fileMode
 let previewSizing='default', drawerPosition=null, expandedView=null
 let outlineFilter=''
-let preview, selectedId, selectedSection
+let preview, selectedId
+// A section that was just added is where the next question goes, once. Otherwise new questions follow the selected one.
+let pendingSectionId=null
+const pendingSection=()=>active.assessment.sections.find(section=>section.id===pendingSectionId)
+const addingSection=()=>pendingSection()||currentEntry()?.section||active.assessment.sections[0]
 const currentEntry=()=>entries(active.assessment).find(item=>item.question.id===selectedId)
 const questionEditors=new Map()
 function questionRoot(entry,positions) {
@@ -395,21 +400,21 @@ function showPictures() {
 function refreshStats() {
   if (!preview) return
   refreshPictureWarning()
-  const positions=entries(active.assessment)
+  const {rows:positions,sections}=indexQuestions(active.assessment)
   const questions=positions.filter(item=>item.level===1)
   const count=questions.length
   const summary=totals(active.assessment)
   $('questionStatus').textContent=`${count} ${count===1?'question':'questions'}`
   $('marksStatus').textContent=`${formatMarks(summary.total)} marks`
   const current=positions.find(item=>item.question.id===selectedId)
-  const root=questionRoot(current,positions)
+  const root=current?.root
   renderQuestionEditors(positions,root)
-  $('selectedQuestion').textContent=root ? 'Question '+root.label.replace(/[.)]$/,'')+(current.parent?', part '+current.label.replace(/[.)]$/,''):'') : 'Select a question'
+  $('selectedQuestion').textContent=current ? current.heading : 'Select a question'
   const index=questions.indexOf(root)
-  $('questionTrail').textContent=root ? root.section.title||'Main section' : ''
+  $('questionTrail').textContent=root ? root.sectionName : ''
   $('questionTrail').title=$('questionTrail').textContent
   $('questionFooter').hidden=false
-  $('questionFooterScope').textContent=current ? (current.parent?'Part '+current.label:'Question '+root.label.replace(/[.)]$/,'')) : ''
+  $('questionFooterScope').textContent=current ? (current.parent?'Part '+current.label:current.heading) : ''
   $('questionPosition').textContent=index>=0?`${index+1} of ${count}`:''
   $('previousQuestion').disabled=index<=0
   $('nextQuestion').disabled=index<0||index>=count-1
@@ -421,6 +426,8 @@ function refreshStats() {
   $('editorCommands').hidden=!current
   $('subquestionQuick').hidden=!current||current.level>2
   $('startTitle').hidden=!current
+  const pending=pendingSection()
+  $('addingTo').textContent=pending?'Adding to '+sections.get(pending):''
   $('subSubquestionQuick').hidden=current?.level!==2
   $('questionStructure').hidden=!current || (current.level===1 && !current.question.children.length)
   const showWelcome=(!current || (editor.isEmpty && positions.length===1))
@@ -432,8 +439,8 @@ function refreshStats() {
   $('outlineSearch').hidden=positions.length<3 && !outlineFilter
   renderOutline({
     positions,summary,sections:active.assessment.sections,schema:editor.schema,selectedId,outlineFilter,
-    collapsedSections,collapsedQuestions,interfaceIcon,refreshStats,moveQuestion,showQuestionContext,
-    editSection:section=>{selectedSection=section.id;sectionDialog(section)},
+    collapsedSections,collapsedQuestions,interfaceIcon,refreshStats,moveQuestion,previewMove,showQuestionContext,sectionNames:sections,
+    editSection:sectionDialog,
     openQuestion:id=>{showWorkspacePanel('editor');selectQuestion(id,true)},
     clearSearch:()=>{
       outlineFilter=''
@@ -443,12 +450,14 @@ function refreshStats() {
     },
   })
   renderQuestionProperties(current)
+  renderNumberProblem(current)
   $('bankEmpty').hidden=Boolean(library.questionBank?.length)
   updateCheckStatus()
   if (previewRequested) review.renderSummary()
 }
 const questionText=question=>outlineQuestionText(question,editor.schema)
 const presentQuestion=(container,question)=>renderOutlineLabel(container,question,editor.schema)
+let contextCount=0
 function renderQuestionEditors(positions,root) {
   const host=$('questionEditors')
   const family=[]
@@ -468,7 +477,7 @@ function renderQuestionEditors(positions,root) {
     view.row.remove()
     questionEditors.delete(question)
   }
-  family.forEach(({question,level,label},index)=>{
+  family.forEach(({question,level,label,description},index)=>{
     let view=questionEditors.get(question)
     if (!view) {
       const row=element('div','question-editor-row')
@@ -478,11 +487,15 @@ function renderQuestionEditors(positions,root) {
       const surface=element('article','question-document')
       surface.spellcheck=true
       heading.append(number,marks)
-      row.append(heading,surface)
+      // The short names on screen repeat between questions, so each control also carries the full one.
+      const context=element('span','sr-only')
+      context.id='questionContext'+ ++contextCount
+      row.append(heading,context,surface)
       const space=element('button','part-answer-space')
       space.type='button'
       heading.append(space)
-      view={row,heading,number,marks,surface,space,editor:createQuestionEditor(question,surface)}
+      space.setAttribute('aria-describedby',context.id)
+      view={row,heading,number,marks,surface,space,context,editor:createQuestionEditor(question,surface)}
       questionEditors.set(question,view)
     }
     const {row,heading,number,marks,surface}=view
@@ -493,6 +506,7 @@ function renderQuestionEditors(positions,root) {
     row.classList.toggle('active-part',part&&selected)
     row.style.setProperty('--part-indent',level-1)
     heading.hidden=!part
+    view.context.textContent=description||''
     if (part) {
       number.textContent='Part '+label
       const answer=question.work==='None'&&!hasSpaceInText(question)?'Add answer space':'Answer space · '+answerSpaceName(question)
@@ -519,6 +533,7 @@ function renderQuestionEditors(positions,root) {
     const prompt=question?.children.length?'Shared directions (optional)':index===0&&positions.length===1?'Type your first question here.':'Type the prompt here.'
     view.editor.view.dom.dataset.placeholder=view.editor.isEmpty?prompt:''
     view.editor.view.dom.setAttribute('aria-placeholder',prompt)
+    view.editor.view.dom.setAttribute('aria-describedby',view.context.id)
     view.editor.view.dom.setAttribute('aria-label',part?'Part '+label+' rich-text editor':'Question rich-text editor')
     surface.id=selected?'editor':''
     if (selected) editor=view.editor
@@ -600,6 +615,7 @@ function openIssue({question,setup,kind}) {
   if (question) {
     selectQuestion(question.id,true)
     if (kind==='marks') focusQuestionProperty('marks')
+    if (kind==='number') focusQuestionProperty('numberingChoice')
     return
   }
   review.leave()
@@ -608,19 +624,98 @@ function openIssue({question,setup,kind}) {
   showWorkspacePanel('editor')
   $('addQuestion').focus()
 }
-function moveQuestion(id,destination,beforeId) {
-  const source=entries(active.assessment).find(item=>item.question.id===id)
-  if (!source || beforeId===id || !finishEditing('move')) return
-  const contains=(items)=>items===destination || items.some(item=>contains(item.children))
-  if (contains(source.question.children)) return
-  const owner=entries(active.assessment).find(item=>item.question.children===destination)
-  const depth=question=>question.children.length?1+Math.max(...question.children.map(depth)):1
-  if ((owner?.level||0)+depth(source.question)>3) return notify('Questions support up to three numbering levels')
-  source.items.splice(source.items.indexOf(source.question),1)
-  const index=beforeId?destination.findIndex(item=>item.id===beforeId):-1
-  destination.splice(index<0?destination.length:index,0,source.question)
-  if (selectedId!==id) selectQuestion(id)
+// Two questions with the same number confuse students, but only the teacher can say which one is right.
+function renderNumberProblem(current) {
+  const host=$('numberProblem')
+  const issue=current && numberIssues(active.assessment).find(({question})=>question===current.question)
+  host.hidden=!issue
+  host.replaceChildren()
+  if (!issue) return
+  host.append(`The number ${issue.label} is used twice. `,actionButton(issue.canContinue
+    ? {label:'Continue numbering',variant:'secondary',onClick:()=>continueNumbering(issue.question)}
+    : {label:'Change numbering',variant:'secondary',onClick:()=>focusQuestionProperty('numberingChoice')}))
+}
+function continueNumbering(question) {
+  if (!finishEditing('numbering')) return
+  question.start=0
   updateAssessment()
+  notify(`Now numbered ${currentName(question.id)}.`)
+}
+const currentName=id=>indexQuestions(active.assessment).byId.get(id)?.path
+const moveRefusals={depth:'Questions support up to three numbering levels',cycle:'A question can’t move inside itself'}
+/** What a drop would do: the reason it cannot, or the new name when that is worth showing.
+ * @param {Parameters<typeof planMove>[1]} move */
+function previewMove(move) {
+  const plan=planMove(active.assessment,move)
+  if (!('changed' in plan)) return {reason:plan.reason}
+  return {reason:plan.changed?'':'same',path:plan.changed && plan.destination!==plan.source.items ? pathAfter(active.assessment,move) : ''}
+}
+/** The one way a question changes place. Going to another numbering level is confirmed first.
+ * @param {Parameters<typeof planMove>[1]} move */
+function moveQuestion(move,confirmed=false) {
+  if (!finishEditing('move')) return false
+  const plan=planMove(active.assessment,move)
+  if (!('changed' in plan)) {
+    if (moveRefusals[plan.reason]) notify(moveRefusals[plan.reason])
+    return false
+  }
+  if (!plan.changed) return false
+  if (plan.levelChanged && !confirmed) {
+    const from=currentName(move.id),to=pathAfter(active.assessment,move)
+    openDialog('Change its level?',element('p','',`“${from}” becomes “${to}”.`),()=>{moveQuestion(move,true)},'Move')
+    return false
+  }
+  if (selectedId!==move.id) selectQuestion(move.id)
+  moveInAssessment(active.assessment,move)
+  pendingSectionId=null
+  const placed=indexQuestions(active.assessment).byId.get(move.id)
+  revealInOutline(placed)
+  updateAssessment()
+  notify(`Moved to ${placed.path}.`)
+  return true
+}
+// Opens whatever the outline has folded or filtered away around a question.
+function revealInOutline(row) {
+  if (outlineFilter && !`${row.label} ${questionText(row.question)} ${row.section.title}`.toLowerCase().includes(outlineFilter.toLowerCase())) {
+    outlineFilter=''
+    $('questionFilter').value=''
+  }
+  collapsedSections.delete(row.section.id)
+  for (let above=row.above;above;above=above.above) collapsedQuestions.delete(above.id)
+}
+// The same places a drag can reach, as two lists.
+function moveDialog(entry) {
+  const {id}=entry.question
+  const index=indexQuestions(active.assessment)
+  const places=[]
+  for (const section of active.assessment.sections) {
+    places.push({sectionId:section.id,parentId:null,items:section.questions,
+      label:active.assessment.sections.length>1||section.title?index.sections.get(section)+', as a main question':'As a main question'})
+    for (const row of index.rows) if (row.section===section && !planMove(active.assessment,{id,parentId:row.id}).reason)
+      places.push({sectionId:section.id,parentId:row.id,items:row.question.children,label:'Under '+row.description})
+  }
+  const here=places.findIndex(place=>place.items===entry.items)
+  const body=fields([field('place','Move to',String(Math.max(0,here)),places.map(({label},place)=>[label,String(place)])),field('anchor','Position','',[])])
+  const place=body.querySelector('[name=place]'),anchor=body.querySelector('[name=anchor]')
+  const result=element('p','move-result')
+  result.setAttribute('role','status')
+  const chosen=()=>({id,sectionId:places[place.value].sectionId,parentId:places[place.value].parentId,anchorId:anchor.value||null})
+  const show=()=>{
+    const {reason}=previewMove(chosen())
+    result.textContent=reason==='same' ? 'It is already there.' : `Becomes ${pathAfter(active.assessment,chosen())}.`
+  }
+  const fill=()=>{
+    const others=places[place.value].items.filter(question=>question.id!==id)
+    anchor.replaceChildren(...others.map(question=>option('Before '+(places[place.value].parentId?'part ':'Question ')+
+      shortLabel(index.byQuestion.get(question).label),question.id)),option('At the end',''))
+    anchor.value=''
+    show()
+  }
+  place.onchange=fill
+  anchor.onchange=show
+  body.append(result)
+  fill()
+  openDialog('Move question',body,()=>{moveQuestion(chosen(),true)},'Move')
 }
 function refreshSelectionTools() {
   const host=$('selectionTools')
@@ -727,7 +822,7 @@ function selectQuestion(id,focus=false) {
     }
   }
   selectedId=id
-  selectedSection=entry.section.id
+  pendingSectionId=null
   history.selection(active,id)
   if (focus) {
     collapsedSections.delete(entry.section.id)
@@ -983,7 +1078,7 @@ function switchDocument(next,saveSelection=true) {
   const positions=entries(active.assessment)
   selectedId=(positions.find(item=>item.question.id===selectionByTest.get(active))||positions[0])?.question.id
   history.open(active)
-  selectedSection=active.assessment.sections[0]?.id
+  pendingSectionId=null
   applyAssessmentStyle()
   active.doc=composeAssessment(active.assessment)
   preview=new Editor({
@@ -1195,7 +1290,7 @@ function setZoom(value,manual=true) {
 const review=createReviewPanel({
   getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
   finishEditing:()=>finishEditing('review'),showError,clearError,openDialog,closeDialog,openIssue,navigatePreviewPage,
-  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,
+  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>finishEditing('download'),offerCommitted,
@@ -1824,11 +1919,10 @@ function sectionDialog(section) {
     remove.onclick=()=>{
       const fallback=sections[sections.indexOf(section)-1]||sections[1]
       closeDialog()
-      openDialog('Remove section',element('p','',`Questions in “${section.title||'Main section'}” will move to “${fallback.title||'Main section'}”.`),()=>{
+      openDialog('Remove section',element('p','',`Questions in “${section.title||mainSection}” will move to “${fallback.title||mainSection}”.`),()=>{
         if (sections.indexOf(fallback)<sections.indexOf(section)) fallback.questions.push(...section.questions)
         else fallback.questions.unshift(...section.questions)
         sections.splice(sections.indexOf(section),1)
-        selectedSection=fallback.id
         updateAssessment()
       },'Keep questions and remove section')
     }
@@ -1841,7 +1935,7 @@ function sectionDialog(section) {
       const next=freshSection(title||'Section '+(sections.length+1))
       next.restartNumbering=form.has('restart')
       sections.push(next)
-      selectedSection=next.id
+      pendingSectionId=next.id
     }
     updateAssessment()
   },section?'Save':'Add')
@@ -1850,7 +1944,7 @@ function addQuestion(level=1,group=false) {
   if (!finishEditing('add')) return false
   let current=currentEntry()
   if (current && level<=2) current=questionRoot(current,entries(active.assessment))
-  const section=active.assessment.sections.find(item=>item.id===selectedSection)||active.assessment.sections[0]
+  const section=addingSection()
   if (level===1 && current?.section!==section) current=null
   let destination=section.questions
   if (level>1 && current) {
@@ -1890,6 +1984,7 @@ function applyQuestionDeletion(entry,fromKeyboard=false) {
   const following=items[index+1]
   const oldSelection=selectedId
   items.splice(index,1)
+  pendingSectionId=null
   const selectionWasDeleted=!currentEntry()
   if (selectionWasDeleted) {
     const next=fromKeyboard
@@ -1928,19 +2023,18 @@ function deleteQuestion(entry) {
 }
 /** @returns {[string,()=>void,boolean?][]} */
 function questionActionsFor(entry) {
-  const {question,items,section,level}=entry
+  const {question,items,section,parent,level}=entry
   const index=items.indexOf(question)
+  const place={id:question.id,sectionId:section.id,parentId:parent?.id??null}
   return [
     ['Edit question',()=>selectQuestion(question.id,true)],
     ['Show on page',()=>{selectQuestion(question.id);locateQuestion()}],
     ['Duplicate question',()=>duplicateQuestion(entry)],
     [level===2?'Divide this part into smaller parts':'Add part',()=>{selectQuestion(question.id);addQuestion(level+1)},level>=3],
-    ['Move up',()=>moveQuestion(question.id,items,items[index-1]?.id),index===0],
-    ['Move down',()=>moveQuestion(question.id,items,items[index+2]?.id),index===items.length-1],
+    ['Move up',()=>moveQuestion({...place,anchorId:items[index-1].id}),index===0],
+    ['Move down',()=>moveQuestion({...place,anchorId:items[index+1].id,side:'after'}),index===items.length-1],
+    ['Move…',()=>moveDialog(entry)],
     [question.breakBefore?'Remove page break':'Start on new page',()=>{question.breakBefore=!question.breakBefore;updateAssessment()}],
-    ['Move to section…',()=>openDialog('Move question to section',fields([
-      field('section','Section',section.id,active.assessment.sections.map(item=>[item.title||'Main section',item.id])),
-    ]),form=>moveQuestion(question.id,active.assessment.sections.find(item=>item.id===form.get('section')).questions))],
     ['Save to question bank…',()=>titleDialog('Save to question bank',questionText(question),title=>{
       library.questionBank ||= []
       library.questionBank.push({id:crypto.randomUUID(),title,question:cloneQuestion(question),...blockedPictures(question)})
@@ -2001,7 +2095,9 @@ function subquestionLayoutDialog(parent) {
   const intro=element('p','layout-intro','Choose how parts sit on the page. Changes are saved as you go.')
   const presetSection=element('section','layout-section layout-choice-section')
   presetSection.append(element('h3','','Choose a layout'),presets)
-  content.append(intro,presetSection,detailed)
+  const status=element('p','sr-only')
+  status.setAttribute('role','status')
+  content.append(intro,presetSection,detailed,status)
   let dragging=null
   function commit(next,redraw=true) {
     parent.subquestionLayout=next?cleanSubquestionLayout(next):null
@@ -2074,17 +2170,32 @@ function subquestionLayoutDialog(parent) {
             const gap=parseFloat(getComputedStyle(strip).columnGap)
             const trackWidth=strip.clientWidth-gap*(layout.columns-1)
             const scale=layout.weights.reduce((a,b)=>a+b,0)/trackWidth
+            // Only the picture of the columns follows the pointer. The test changes once, on letting go.
             let latest=layout.weights
-            const move=pointer=>{
-              latest=adjust((pointer.clientX-start)*scale)
-              strip.style.gridTemplateColumns=template(latest)
-              commit({...layout,weights:latest},false)
+            const show=weights=>{
+              latest=weights
+              for (const line of [strip,...detailed.querySelectorAll('.layout-live-row')]) line.style.gridTemplateColumns=template(weights)
             }
-            handle.addEventListener('pointermove',move)
-            handle.addEventListener('lostpointercapture',()=>{
-              handle.removeEventListener('pointermove',move)
-              commit({...layout,weights:latest})
-            },{once:true})
+            const listening=new AbortController()
+            const finish=keep=>{
+              if (listening.signal.aborted) return
+              listening.abort()
+              if (keep && latest!==layout.weights) commit({...layout,weights:latest})
+              else show(layout.weights)
+              detailed.querySelectorAll('.layout-width-handle')[index]?.focus()
+            }
+            const on=(target,type,run,capture=false)=>target.addEventListener(type,run,{signal:listening.signal,capture})
+            on(handle,'pointermove',pointer=>show(adjust((pointer.clientX-start)*scale)))
+            on(handle,'pointerup',()=>finish(true))
+            on(handle,'pointercancel',()=>finish(false))
+            on(handle,'lostpointercapture',()=>finish(false))
+            // Escape gives up the drag, not the whole dialog.
+            on(document,'keydown',key=>{
+              if (key.key!=='Escape') return
+              key.preventDefault()
+              key.stopPropagation()
+              finish(false)
+            },true)
           }
           handle.onkeydown=event=>{
             if (!['ArrowLeft','ArrowRight'].includes(event.key)) return
@@ -2103,15 +2214,15 @@ function subquestionLayoutDialog(parent) {
     }
     const grid=element('div','layout-live-grid')
     const labels=entries(active.assessment)
-    function move(id,target,after=false) {
-      if (id===target) return
-      const source=parent.children.findIndex(child=>child.id===id)
-      if (source<0) return
-      const [child]=parent.children.splice(source,1)
-      const index=parent.children.findIndex(item=>item.id===target)
-      parent.children.splice(index<0?parent.children.length:index+(after?1:0),0,child)
+    function move(id,anchorId,after=false,control='') {
+      const plan=moveInAssessment(active.assessment,{id,parentId:parent.id,anchorId,side:after?'after':'before'})
+      if (!('changed' in plan) || !plan.changed) return
       updateAssessment()
       render()
+      status.textContent=`Moved to ${currentName(id)}.`
+      if (!control) return
+      const buttons=[...detailed.querySelectorAll(`[data-child="${CSS.escape(id)}"] .layout-order button`)]
+      ;(buttons.find(button=>button.dataset.direction===control && !button.disabled)||buttons.find(button=>!button.disabled))?.focus()
     }
     layout.rows.forEach(row=>{
       const line=element('div','layout-live-row')
@@ -2142,7 +2253,8 @@ function subquestionLayoutDialog(parent) {
         /** @type {[number,string,string][]} */
         const directions=[[-1,'←','earlier'],[1,'→','later']]
         for (const [delta,icon,desc] of directions) {
-          const button=layoutButton(icon,()=>move(question.id,parent.children[index+(delta<0?-1:2)]?.id))
+          const button=layoutButton(icon,()=>move(question.id,parent.children[index+delta].id,delta>0,desc))
+          button.dataset.direction=desc
           button.setAttribute('aria-label',`Move ${label} ${desc}`)
           button.disabled=index+delta<0||index+delta>=parent.children.length
           order.append(button)
@@ -2397,7 +2509,7 @@ function questionBankDialog() {
     heading:'Insert a saved question',label:'Saved question',key:'questionBank',applyLabel:'Insert question',
     describe:item=>questionText(item.question)+' · '+partMarkText(questionMarks(item.question).total),
     apply:item=>{
-      const section=active.assessment.sections.find(item=>item.id===selectedSection)||active.assessment.sections[0]
+      const section=addingSection()
       const clone=cloneQuestion(item.question)
       if (item.picturesBlocked) active.picturesBlocked=true
       const root=questionRoot(currentEntry(),entries(active.assessment))
@@ -2410,7 +2522,7 @@ function questionBankDialog() {
 function markSummary() {
   const summary=totals(active.assessment)
   const contents=element('div','dialog-fields')
-  const pairs=[['Test total',summary.total],...active.assessment.sections.map(section=>[section.title||'Main section',summary.sections.get(section.id).total]),
+  const pairs=[['Test total',summary.total],...active.assessment.sections.map(section=>[section.title||mainSection,summary.sections.get(section.id).total]),
     ...Object.entries(summary.categories),['Uncategorized',Math.max(0,summary.total-Object.values(summary.categories).reduce((a,b)=>a+b,0))]]
   for (const [label,value] of pairs) contents.append(element('div','',`${label} · ${formatMarks(value)} marks`))
   for (const {question,label} of entries(active.assessment)) {
@@ -2846,7 +2958,11 @@ document.querySelectorAll('[data-assessment-editor]').forEach(button=>button.onc
 function leaveSetup() {
   closeSetupEditor()
   setWorkspaceMode('build')
+  const pending=pendingSectionId
   if (currentEntry()) selectQuestion(selectedId,true)
+  if (!pending) return
+  pendingSectionId=pending
+  refreshStats()
 }
 $('backToQuestion').onclick=leaveSetup
 const workspacePanels=document.querySelectorAll('[data-workspace-panel]')

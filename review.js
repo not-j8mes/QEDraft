@@ -1,5 +1,6 @@
 import {entries,markIssue} from './authoring.js'
 import {equationIssue} from './math-notation.js'
+import {indexQuestions,numberIssues} from './question-order.js'
 
 export function emptyPrompt(question) {
   const meaningful=node=>node.type==='text' ? Boolean(node.text?.trim()) :
@@ -9,12 +10,7 @@ export function emptyPrompt(question) {
 }
 // Names each question and part the way a teacher would, such as "Question 2 part a".
 export function questionReferences(assessment) {
-  const labels=new Map()
-  for (const {question,label,parent} of entries(assessment)) {
-    const name=label.replace(/[.)]$/,'')
-    labels.set(question,parent ? labels.get(parent)+' part '+name : 'Question '+name)
-  }
-  return labels
+  return new Map(indexQuestions(assessment).rows.map(({question,path})=>[question,path]))
 }
 const equationIssues=node=>node.type.startsWith('equation')
   ? [equationIssue(node.attrs?.latex)].filter(Boolean).map(issue=>['empty','incomplete'].includes(issue)
@@ -23,7 +19,7 @@ const equationIssues=node=>node.type.startsWith('equation')
 /**
  * Everything a teacher should look at before printing. An issue about one question names it;
  * the others say which part of Test details to open, or that a question is needed.
- * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string}[]}
+ * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string,canContinue?:boolean}[]}
  */
 export function testIssues(assessment) {
   const issues=[]
@@ -32,6 +28,7 @@ export function testIssues(assessment) {
   const positions=entries(assessment)
   if (!positions.length) issues.push({reference:'Test',kind:'empty',message:'Add a question before printing.'})
   const labels=questionReferences(assessment)
+  const repeated=new Map(numberIssues(assessment).map(item=>[item.question,item]))
   for (const {question} of positions) {
     const reference=labels.get(question)
     const add=(kind,message)=>issues.push({question,reference,kind,message})
@@ -41,6 +38,8 @@ export function testIssues(assessment) {
       if (issue) add('marks',issue)
     }
     for (const message of equationIssues(question.content)) add('equation',message)
+    const number=repeated.get(question)
+    if (number) issues.push({question,reference,kind:'number',message:`The number ${number.label} is used twice.`,canContinue:number.canContinue})
   }
   return issues
 }
