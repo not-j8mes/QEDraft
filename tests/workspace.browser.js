@@ -53,7 +53,7 @@ try {
   await page.waitForTimeout(120)
   const sheet=await page.locator('#sheets .sheet').first().evaluate(node=>node.getBoundingClientRect().toJSON())
   await page.mouse.dblclick(sheet.x+51,sheet.y+24)
-  assert.equal(await setup.locator('[data-running-region=header] .ProseMirror').first().evaluate(node=>node===document.activeElement||node.contains(document.activeElement)),true)
+  await page.waitForFunction(()=>document.querySelector('#setupPanel [data-running-region=header] .ProseMirror')?.contains(document.activeElement))
   await page.locator('#backToQuestion').click()
   await page.locator('#questionMarks').fill('5')
   await properties.locator('[name=work]').selectOption('Graph paper')

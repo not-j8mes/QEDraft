@@ -48,8 +48,8 @@ try {
   assert.match(await editor.textContent(),/Draw a triangle/)
   assert.equal(await page.locator('#questionPosition').textContent(),'2 of 3')
   await page.getByRole('button',{name:'Show on page',exact:true}).click()
-  await page.locator('#printEditor .preview-located').waitFor()
-  assert.match(await page.locator('#printEditor .preview-located').textContent(),/Draw a triangle/)
+  // The outline shows for under a second, so find it and check its question in one step.
+  await page.locator('#printEditor .preview-located',{hasText:'Draw a triangle'}).waitFor()
   await page.getByRole('button',{name:'Next question',exact:true}).click()
   assert.match(await editor.textContent(),/Find the hypotenuse/)
   const filter=page.getByRole('searchbox',{name:'Find a question'})
