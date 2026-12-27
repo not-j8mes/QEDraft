@@ -185,7 +185,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
   }
   function layout() {
     cancelAnimationFrame(frameId)
-    const page=getPage(), pageBody=height-bodyTop-bodyBottom
+    const pageBody=height-bodyTop-bodyBottom
     // Browsers round thin borders up at small zooms, which adds up over a long table. Measuring at
     // 100% keeps the printed page breaks the same whatever the window size or preview zoom.
     const zoom=1

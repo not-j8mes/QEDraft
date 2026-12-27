@@ -1,7 +1,7 @@
 import {cleanSubquestionCell,cleanSubquestionLayout} from './subquestion-layout.js'
 import {cleanMarkDisplay,freshQuestion,freshSection,normalizeAssessmentMarks} from './authoring.js'
 import {cleanRunning} from './running.js'
-import {cleanPrintStyle,defaultPage,emptyDoc,pageSizes} from './model.js'
+import {cleanPrintStyle,defaultPage,emptyDoc,fonts,pageSizes,titleSpecs} from './model.js'
 export const storageKey='qedraft.library.v1'
 export const preferencesKey='qedraft.preferences.v1'
 const settings=value=>value && typeof value==='object' && !Array.isArray(value) ? value : null
@@ -276,14 +276,14 @@ function validateAssessment(value,schema) {
     markDisplay:cleanMarkDisplay(value.markDisplay),
     subquestionDefaults:cleanSubquestionLayout(value.subquestionDefaults),
     preface:value.preface.length ? validateDocument({type:'doc',content:value.preface},schema).content : [],
-    font:choose(value.font,['Arial','Times New Roman','Calibri','Georgia','Cambria'],'Arial'),
+    font:choose(value.font,fonts,'Arial'),
     size:numeric(value.size,6,36,12),numbering:choose(value.numbering,['%1.','%1)','%A.','%I.'],'%1.'),
     titleDesign:Array.isArray(value.titleDesign?.items) ? {
       courseWithTitle:value.titleDesign.courseWithTitle===true,
       totalPattern:text(value.titleDesign.totalPattern,80),
       studentDateSameRow:value.titleDesign.studentDateSameRow!==false,
       layout:choose(value.titleDesign.layout,['Classic','Stacked','Compact'],'Classic'),
-      items:value.titleDesign.items.filter(item=>item&&['student','date','courseCode','courseName','assessmentTitle','subtitle','className','teacher','marks','time','calculator'].includes(item.key)).slice(0,11).map(item=>({
+      items:value.titleDesign.items.filter(item=>item&&titleSpecs.some(([key])=>key===item.key)).slice(0,titleSpecs.length).map(item=>({
         key:item.key,value:text(item.value,3500),enabled:item.enabled===true,bold:item.bold===true,linked:item.linked===true,
         alignment:choose(item.alignment,['auto','left','center','right'],'auto'),size:text(item.size,3),
       })),

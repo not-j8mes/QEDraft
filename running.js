@@ -136,11 +136,6 @@ export function withNumbers(cells,enabled,format='number') {
   }
   return clean
 }
-export function toggleNumbers(page) {
-  const running=runningSettings(page)
-  const hasNumber=running.footer.some(cell=>cell.content.some(p=>p.content?.some(part=>part.type==='pageNumber')))
-  return {...running,footer:withNumbers(running.footer,!hasNumber),firstFooter:withNumbers(running.firstFooter,!hasNumber)}
-}
 export function runningRegion(running,region,pageNumber,fields={}) {
   const override=running.pageOverrides?.[pageNumber]
   if (override?.[region]==='hidden') { const hidden=document.createElement('div'); hidden.className='running '+region; hidden.hidden=true; return hidden }

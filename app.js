@@ -1,11 +1,11 @@
 import {createSetupPanels,markPositions,markStyles} from './setup-panels.js'
-import {$,element,option,labelWith,control,explainInvalid,fields,field,fieldError,markField,num} from './dom.js'
+import {$,element,option,control,downloadFile,explainInvalid,fields,field,fieldError,fileName,markField,num,showOption} from './dom.js'
 import {createDialogs} from './dialogs.js'
 import {renderOutline,questionText as outlineQuestionText,presentQuestion as renderOutlineLabel} from './outline.js'
-import {cleanSubquestionCell,cleanSubquestionLayout,effectiveLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
+import {cleanSubquestionCell,cleanSubquestionLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
 import {Fragment,Slice} from '@tiptap/pm/model'
 import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,migrateAssessment,markSignature,markIssue,questionMarks,totals} from './authoring.js'
-import {runningSettings,toggleNumbers} from './running.js'
+import {runningSettings} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -16,26 +16,26 @@ import Superscript from '@tiptap/extension-superscript'
 import Subscript from '@tiptap/extension-subscript'
 import {TableKit} from '@tiptap/extension-table'
 import Image from '@tiptap/extension-image'
-import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, Selection } from '@tiptap/pm/state'
 import {CellSelection} from '@tiptap/pm/tables'
 import {GapCursor} from '@tiptap/pm/gapcursor'
 
 import {createMathEditor,InlineEquationEditor} from './math-editor.js'
 import {
   createElement as lucide, Undo2, Redo2, AlignLeft, AlignCenter, AlignRight, List, ListOrdered,
-  IndentIncrease, IndentDecrease, Printer, Heading, PanelTop, PanelsTopLeft, ListChecks, CheckSquare, Calculator, SlidersHorizontal, Image as ImageIcon, Table2, ChartNoAxesCombined, Grid2X2, Triangle, MoveVertical,
-  FileText, Download, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, Plus, X, Settings2, Type, LayoutGrid, FolderOpen, LocateFixed,
+  IndentIncrease, IndentDecrease, Printer, Heading, PanelTop, PanelsTopLeft, ListChecks, CheckSquare, Calculator, SlidersHorizontal, Image as ImageIcon, Table2, Triangle, MoveVertical,
+  FileText, Download, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, Plus, X, Type, LayoutGrid, FolderOpen, LocateFixed,
   Bold, Italic, Underline, Strikethrough, Superscript as SuperscriptIcon, Subscript as SubscriptIcon,
   ChevronDown, ChevronLeft, ChevronRight, Minus, MoreHorizontal, ArrowUp, ArrowDown,
 } from 'lucide'
 import 'mathlive/fonts.css'
 import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
-import {categories,cleanPrintStyle,pageSizes} from './model.js'
+import {categories,cleanPrintStyle,fonts,titleSpecs} from './model.js'
 import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
 import {cleanPage,createDocument,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
-import {createLibrary,downloadFile} from './library.js'
+import {createLibrary} from './library.js'
 import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
 import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
@@ -586,7 +586,7 @@ function refreshToolbar() {
   if (!editor) return
   refreshSelectionTools()
   const styles=editor.getAttributes('textStyle')
-  $('fontFamily').value=styles.fontFamily || active.assessment?.font || 'Arial'
+  showOption($('fontFamily'),styles.fontFamily || active.assessment?.font || 'Arial')
   const fontSize=$('fontSize')
   const selectedSize=String(parseFloat(styles.fontSize)||active.assessment?.size||12)
   fontSize.querySelector('[data-custom]')?.remove()
@@ -936,17 +936,10 @@ function ancestor(type) {
   }
   return null
 }
-function numberingDialog(target=numberingTarget(editor.state.selection.$from),manual=false) {
-  if (!target) return notify('Place the cursor inside a numbered paragraph')
-  const question=target.node.type.name==='question'
-  const attrs=target.node.attrs
-  const inputs=[num('start',manual?'Number':'Number (0 continues the sequence)',manual ? Math.max(1,attrs.start+(target.index||0)) : attrs.qeContinue ? 0 : attrs.start,manual?1:0,9999)]
-  if (question && !manual) inputs.push({...field('format','Format',attrs.format),placeholder:'%1.   %a)   %i)'})
-  openDialog(manual?'Set numbering value':'Numbering options',fields(inputs),form=>{
-    const format=form.get('format')?.trim()
-    if (format && !/%[1aAiI]/.test(format)) throw new Error('Use %1 for numbers, %a or %A for letters, or %i or %I for Roman numerals.')
-    setNumbering(editor,target,Number(form.get('start')),format?.slice(0,40))
-  })
+function numberingDialog(target) {
+  const start=Math.max(1,target.node.attrs.start+(target.index||0))
+  openDialog('Set numbering value',fields([num('start','Number',start,1,9999)]),form=>
+    setNumbering(editor,target,Number(form.get('start'))))
 }
 let menuReturnFocus=null
 const numberingMenu=element('div','numbering-menu menu-pop')
@@ -978,7 +971,7 @@ $('questionEditors').addEventListener('contextmenu',event=>{
   const items=[
     ['Continue numbering',()=>setNumbering(editor,target,0)],
     ['Restart numbering',()=>setNumbering(editor,target,1)],
-    ['Set numbering value…',()=>numberingDialog(target,true)],
+    ['Set numbering value…',()=>numberingDialog(target)],
   ]
   numberingMenu.replaceChildren(...items.map(([label,run])=>{
     const button=element('button','',label)
@@ -1042,7 +1035,7 @@ const testName=createTestName({
   getDocument:()=>active,titleDesign,applyTitleDesign,updateAssessment,openTitleSettings:()=>openSetupEditor('title'),saveSoon,notify,
 })
 const mountRunningPanel=createRunningPanel({
-  getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,dialog,openDialog,
+  getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,
 })
 const mathEditor=createMathEditor({
   getEditor:()=>editor,
@@ -1188,12 +1181,7 @@ async function downloadWord() {
     } else await saveWord()
     async function saveWord() {
       const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata})
-      const name=title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Test'
-      const link=document.createElement('a')
-      link.href=URL.createObjectURL(blob)
-      link.download=name+'.docx'
-      link.click()
-      setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+      downloadFile(blob,fileName(title,'.docx'))
       persist()
       notify('Word file ready')
     }
@@ -1271,67 +1259,16 @@ document.querySelector('.page-stage').addEventListener('dblclick',event=>{
   openSetupEditor('running',first ? (region==='header'?'firstHeader':'firstFooter') : region)
 })
 
-const titleFields=[
-  ['student','Student name','Name: ____________________________'],
-  ['date','Date','Date: ____________________________'],
-  ['courseCode','Course code',''],['courseName','Course name',''],
-  ['assessmentTitle','Assessment title','Assessment'],
-  ['subtitle','Assessment subtitle or unit name',''],
-  ['marks','Total marks (manual value)',''],['time','Time allowed',''],
-  ['teacher','Teacher name',''],['className','Class or period',''],
-]
 const textNode=(text,marks)=>({type:'text',text,...(marks?{marks}:{})})
 function titleParagraph(text,alignment='left',marks) {
   return {type:'paragraph',attrs:{textAlign:alignment},content:[textNode(text,marks)]}
 }
 function insertTitleNodes(content) {
-  if (!content.length) throw new Error('Enter at least one title field.')
+  if (!content.length) throw new Error('This heading is empty. Choose another one.')
   content.forEach(data=>editor.schema.nodeFromJSON(data).check())
   active.assessment.preface=structuredClone(content)
   updateAssessment()
   paginator.settings()
-}
-function titleDialogInsert() {
-  const defaults=active.assessment.titleFields||{}
-  const content=fields(titleFields.map(([key,label,value])=>field(key,label,defaults[key]??value)),true)
-  const rowOptions=fields([
-    {key:'studentDateSameRow',label:'Place Name and Date on the same row',type:'checkbox',value:defaults.studentDateSameRow!==false},
-    field('studentAlignment','Name alignment',defaults.studentAlignment||'left',[['Left','left'],['Right','right']]),
-    field('dateAlignment','Date alignment',defaults.dateAlignment||'right',[['Left','left'],['Right','right']]),
-  ],true)
-  const rest=element('div','dialog-fields')
-  const linked=control({key:'linkMarks',label:'Link total marks to assessment marks',type:'checkbox',value:defaults.linkMarks})
-  const instructions=control({key:'instructions',label:'Assessment instructions',type:'textarea',value:defaults.instructions})
-  const calculator=control(field('calculator','Calculator permission',defaults.calculator||'Unspecified',['Unspecified','Calculator permitted','Calculator not permitted']))
-  rest.append(content,rowOptions,linked,calculator,instructions)
-  openDialog('Insert Test Title',rest,form=>{
-    const value=key=>String(form.get(key)||'').trim()
-    const result=[]
-    const student=value('student'), date=value('date')
-    if (student && date && form.has('studentDateSameRow')) result.push({type:'columns',attrs:{count:2},content:[titleParagraph(student,form.get('studentAlignment')),titleParagraph(date,form.get('dateAlignment'))]})
-    else if (student && date) { result.push(titleParagraph(student)); result.push(titleParagraph(date,'right')) }
-    else if (student || date) result.push(titleParagraph(student||date,student?'left':'right'))
-    const course=[value('courseCode'),value('courseName')].filter(Boolean).join(' – ')
-    if (course) result.push(titleParagraph(course,'center',[{type:'bold'}]))
-    const title=value('assessmentTitle')
-    if (title) result.push({type:'heading',attrs:{level:1,textAlign:'center'},content:[textNode(title)]})
-    if (value('subtitle')) result.push(titleParagraph(value('subtitle'),'center'))
-    const details=[['teacher','Teacher'],['className','Class / period'],['time','Time allowed']]
-      .filter(([key])=>value(key)).map(([key,label])=>label+': '+value(key))
-    if (details.length) result.push(titleParagraph(details.join('    ·    ')))
-    if (form.has('linkMarks')) result.push({
-      type:'paragraph',attrs:{textAlign:'right'},content:[textNode('Total marks: '),{type:'totalMarks'}],
-    })
-    else if (value('marks')) result.push(titleParagraph('Total marks: '+value('marks'),'right'))
-    for (const line of value('instructions').split('\n')) {
-      if (line) result.push({...titleParagraph(line),attrs:{qePart:'instructions'}})
-      else if (value('instructions')) result.push({type:'paragraph',attrs:{qePart:'instructions'}})
-    }
-    if (value('calculator')!=='Unspecified') result.push(titleParagraph(value('calculator')+'.'))
-    active.assessment.titleFields={...Object.fromEntries(form),studentDateSameRow:form.has('studentDateSameRow'),linkMarks:form.has('linkMarks')}
-    delete active.assessment.titleDesign
-    insertTitleNodes(result)
-  },'Insert')
 }
 function saveTitleTemplate() {
   const content=active.assessment.preface
@@ -1441,28 +1378,24 @@ function mountTemplatePanel(panel) {
     panel.append(button)
   }
 }
-const titleSpecs=[
-  ['student','Student name','Name: ____________________________'],['date','Date','Date: ____________________________'],
-  ['courseCode','Course code',''],['courseName','Course name',''],['assessmentTitle','Test title','Assessment'],
-  ['subtitle','Subtitle',''],['className','Class or period',''],['teacher','Teacher name',''],
-  ['marks','Total marks',''],['time','Time allowed',''],['calculator','Calculator permission',''],
-]
+// Older tests often keep Name and Date in one paragraph, separated by tabs.
+const titleText=node=>node.type==='text'?node.text:node.type==='tabCharacter'?'\t':(node.content||[]).map(titleText).join('')
+const isNameDateRow=node=>node.type==='paragraph'&&/\bName\s*:/i.test(titleText(node))&&/\bDate\s*:/i.test(titleText(node))
+function splitNameDate(node) {
+  const match=titleText(node).match(/(Name\s*:\s*.*?)(?:\s+Date\s*:\s*)(.*)$/i)
+  return match && {student:match[1].trim(),date:'Date: '+match[2].trim()}
+}
 function titleDesign() {
   const stored=active.assessment.titleDesign
   if (stored) return structuredClone(stored)
   const legacy={...(active.assessment.titleFields||{})}
   const preface=active.assessment.preface||[]
-  // Older documents often store Name and Date in one paragraph separated by tabs.
-  // Split only that matching row so the rest of the cover stays untouched.
-  const textOf=node=>node.type==='text'?node.text:node.type==='tabCharacter'?'\t':(node.content||[]).map(textOf).join('')
-  const row=preface.find(node=>node.type==='paragraph'&&/\bName\s*:/i.test(textOf(node))&&/\bDate\s*:/i.test(textOf(node)))
-  if (row) {
-    const text=textOf(row)
-    const match=text.match(/(Name\s*:\s*.*?)(?:\s+Date\s*:\s*)(.*)$/i)
-    if (match) {legacy.student=match[1].trim();legacy.date='Date: '+match[2].trim();legacy.studentDateSameRow=true}
-  }
+  // Only that row is split, so the rest of the cover stays untouched.
+  const row=preface.find(isNameDateRow)
+  const split=row && splitNameDate(row)
+  if (split) Object.assign(legacy,split,{studentDateSameRow:true})
   let totalPattern='Total marks: {total}'
-  const existingTotal=preface.map(textOf).find(text=>/\/\s*\d+\s*marks/i.test(text))
+  const existingTotal=preface.map(titleText).find(text=>/\/\s*\d+\s*marks/i.test(text))
   if (existingTotal) {
     totalPattern=existingTotal.replace(/\/\s*\d+\s*marks/i,'/{total} marks')
     legacy.marks=existingTotal
@@ -1496,16 +1429,13 @@ function applyTitleDesign(design) {
   const data=active.assessment
   if (design.legacyPreface && design.legacyBlocks) {
     const blocks=structuredClone(design.legacyBlocks)
-    const textOf=node=>node.type==='text'?node.text:node.type==='tabCharacter'?'\t':(node.content||[]).map(textOf).join('')
-    const index=blocks.findIndex(node=>node.type==='paragraph'&&/\bName\s*:/i.test(textOf(node))&&/\bDate\s*:/i.test(textOf(node)))
+    const index=blocks.findIndex(isNameDateRow)
     if (index>=0) {
-      const raw=blocks[index]
-      const original=textOf(raw)
-      const match=original.match(/(Name\s*:\s*.*?)(?:\s+Date\s*:\s*)(.*)$/i)
-      if (match) {
+      const split=splitNameDate(blocks[index])
+      if (split) {
         const bold=[{type:'bold'}]
-        const student={type:'paragraph',attrs:{qePart:'title',textAlign:design.items.find(item=>item.key==='student')?.alignment==='right'?'right':'left'},content:[textNode(match[1].trim(),bold)]}
-        const date={type:'paragraph',attrs:{qePart:'title',textAlign:design.items.find(item=>item.key==='date')?.alignment==='left'?'left':'right'},content:[textNode('Date: '+match[2].trim(),bold)]}
+        const student={type:'paragraph',attrs:{qePart:'title',textAlign:design.items.find(item=>item.key==='student')?.alignment==='right'?'right':'left'},content:[textNode(split.student,bold)]}
+        const date={type:'paragraph',attrs:{qePart:'title',textAlign:design.items.find(item=>item.key==='date')?.alignment==='left'?'left':'right'},content:[textNode(split.date,bold)]}
         blocks.splice(index,1,...(design.studentDateSameRow===false?[student,date]:[{type:'columns',attrs:{count:2,titleRow:true,letterWidth:true},content:[student,date]}]))
       }
     }
@@ -2426,9 +2356,6 @@ const actions={
     })
   },
   pagebreak:()=>breakAfterNumberedParagraph(editor) || insert([{type:'pageBreak'},{type:'paragraph'}]),
-  header:()=>mountRunningPanel(),
-  number:()=>pageChanged({running:toggleNumbers(active.page)}),
-  assessmentSettings:()=>openSetupEditor('layout'),testTitle:titleDialogInsert,saveTitle:saveTitleTemplate,insertTitle:insertTitleTemplate,
   columns:()=>{
     const current=ancestor('columns')
     const choices=[['stacked','One column'],['two','Two columns'],['three','Three columns']]
@@ -2444,7 +2371,7 @@ const actions={
     })
   },
   font:()=>openDialog('Font',fields([
-    field('family','Family',$('fontFamily').value,[...$('fontFamily').options].map(item=>item.value)),
+    field('family','Family',$('fontFamily').value,[...new Set([...fonts,$('fontFamily').value])]),
     num('size','Size (pt)',Number($('fontSize').value)||12,6,96),
   ]),form=>editor.chain().focus().setFontFamily(form.get('family')).setFontSize(form.get('size')+'pt').run()),
   heading:()=>openDialog('Paragraph style',fields([field('kind','Style',String(editor.getAttributes('heading').level||0),
@@ -2463,32 +2390,13 @@ const actions={
       num('marginBottom','After (px)',attrs.marginBottom??8,0,96),
     ]),form=>paragraphAttrs(Object.fromEntries([...form].map(([key,value])=>[key,Number(value)]))))
   },
-  margins:()=>{
-    const page=active.page
-    openDialog('Page setup',fields([
-      field('paper','Paper size',page.paper,Object.keys(pageSizes)),field('orientation','Orientation',page.orientation,['Portrait','Landscape']),
-      ...['top','bottom','left','right'].map(key=>num(key,`${key[0].toUpperCase()+key.slice(1)} margin (inches)`,Number((page[key]/96).toFixed(2)),.125,2.39,'any')),
-    ],true),form=>{
-      const attrs=Object.fromEntries(form)
-      for (const key of ['top','bottom','left','right']) attrs[key]=Number(attrs[key])*96
-      pageChanged(attrs)
-    })
-  },
-  tabs:()=>openDialog('Tab stops',fields([num('tab','Repeat interval (inches)',Number((active.page.tab/96).toFixed(2)),.125,2.39,'any')]),
-    form=>pageChanged({tab:Number(form.get('tab'))*96})),
   indent:()=>indent(1),outdent:()=>indent(-1),
-  question:()=>addQuestion(),subquestion:()=>addQuestion(2),roman:()=>addQuestion(3),
-  numbering:()=>numberingDialog(),
+  question:()=>addQuestion(),
   total:()=>insert({type:'totalMarks'}),
   choices:multipleChoice,working:()=>workingDialog(),workingEdit:()=>workingDialog(true),
   answerline:()=>insert({type:'workingSpace',attrs:{kind:'Answer line',height:28}}),
   graphpaper:()=>insert({type:'workingSpace',attrs:{kind:'Graph paper',height:144}}),
   graph:()=>graphDialog(),plane:()=>graphDialog(false,'Coordinate plane'),geometry:()=>graphDialog(false,'Triangle'),graphicEdit:()=>graphDialog(true),
-  wordcount:()=>{
-    const content=element('div','dialog-fields')
-    for (const id of ['questionStatus','marksStatus','pageStatus']) content.append(element('div','',$(id).textContent))
-    openDialog('Document statistics',content,()=>{},'Done')
-  },
 }
 const editableAtoms={
   equationInline:actions.equation,equationBlock:actions.equation,
@@ -2593,6 +2501,7 @@ $('zoomMinus').onclick=actions.zoomout
 $('zoomPlus').onclick=actions.zoomin
 $('zoomValue').onclick=actions.zoomreset
 $('zoomSlider').oninput=event=>setZoom(Number(event.target.value))
+$('fontFamily').append(...fonts.map(font=>option(font)))
 $('fontFamily').onchange=event=>editor.chain().focus().setFontFamily(event.target.value).run()
 $('fontSize').onchange=event=>editor.chain().focus().setFontSize(event.target.value+'pt').run()
 $('textColor').onchange=event=>editor.chain().focus().setColor(event.target.value).run()
@@ -2606,16 +2515,6 @@ document.addEventListener('keydown',event=>{
     if (shortcut==='save') {if (persist()&&!transientDrafts.has(active)) notify('Saved in this browser.')}
     else actions[shortcut]()
   }
-})
-document.querySelectorAll('.margin-handle').forEach(handle=>{
-  handle.addEventListener('pointerdown',event=>{
-    const kind=handle.classList.contains('left')?'left':'right'
-    const start=active.page[kind], x=event.clientX
-    handle.setPointerCapture(event.pointerId)
-    const move=pointer=>pageChanged({[kind]:start+(pointer.clientX-x)/(zoom/100)*(kind==='left'?1:-1)})
-    handle.addEventListener('pointermove',move)
-    handle.addEventListener('lostpointercapture',()=>handle.removeEventListener('pointermove',move),{once:true})
-  })
 })
 for (const [action,icon] of Object.entries({image:ImageIcon,table:Table2})) {
   const button=document.querySelector(`.insert-icon[data-action="${action}"]`)

@@ -12,7 +12,6 @@
   --mr: 72px;
   --mb: 72px;
   --ml: 72px;
-  --gap: 24px;
   --zoom: 1;
 
   /* Typography */
@@ -29,7 +28,6 @@
   --bg-canvas: #f4f6f9;
   --bg-sidebar: #f8f9fc;
   --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
   --bg-topbar: rgba(255, 255, 255, .88);
   --bg-menu: rgba(255, 255, 255, .96);
   --bg-subtle: #efeff4;
@@ -38,7 +36,6 @@
   --bg-preview-canvas: #e5e5ea;
   --bg-controls: #f8f9fc;
   --border-hover: #b8b8be;
-  --layout-handle: #8cbcf2;
   --selection-fill: rgba(0, 0, 0, .13);
 
   --text-primary: #1d1d1f;
@@ -63,7 +60,6 @@
   --danger-hover: #a61e1e;
   --danger-soft: #fff0f0;
   --success: #1e7e34;
-  --success-soft: #edf7ef;
   --warning: #a05a00;
 
   /* Spacing Scale (4px base) */
@@ -96,7 +92,6 @@
 
   /* Control Targets */
   --control-h: 34px;
-  --control-h-lg: 40px;
 
   font-family: var(--font-ui);
   color: var(--text-primary);
@@ -110,7 +105,6 @@
 @media screen and (pointer: coarse) {
   :root {
     --control-h: 44px;
-    --control-h-lg: 44px;
   }
 }
 
@@ -120,7 +114,6 @@
   --bg-canvas: #1c1c20;
   --bg-sidebar: #202024;
   --bg-surface: #27272c;
-  --bg-elevated: #2d2d33;
   --bg-topbar: #27272c;
   --bg-menu: #2d2d33;
   --bg-subtle: #323239;
@@ -139,13 +132,11 @@
   --accent-soft-hover: #1e426a;
   --accent-ink: #9bcbff;
   --focus-ring: 0 0 0 3px rgba(110, 174, 255, .45);
-  --layout-handle: #6191c2;
   --selection-fill: rgba(255, 255, 255, .19);
   --danger: #ff9c9c;
   --danger-hover: #b32b2b;
   --danger-soft: #472629;
   --success: #80d49a;
-  --success-soft: #234132;
   --warning: #ffbc70;
   --shadow-card: 0 1px 4px #0005, 0 0 0 1px #ffffff14;
 }

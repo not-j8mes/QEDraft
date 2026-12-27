@@ -1,9 +1,10 @@
-import {$,element,option,control} from './dom.js'
+import {$,element,option,control,explainInvalid,showOption} from './dom.js'
+import {fonts} from './model.js'
 import {cleanRunning,createRunningEditor,customRunningCells,runningKeys,runningPositions,runningRegion,runningSettings,withNumbers} from './running.js'
 
 // Edits page headers and footers. Mounting returns a function that releases the editors and listeners.
-export function createRunningPanel({getDocument,getPaginator,runningFields,pageChanged,dialog,openDialog}) {
-  return function mountRunningPanel(key='header',panel=null) {
+export function createRunningPanel({getDocument,getPaginator,runningFields,pageChanged}) {
+  return function mountRunningPanel(key,panel) {
     const config=structuredClone(runningSettings(getDocument().page))
     if (String(key).startsWith('first')) config.differentFirst=true
     const content=element('div','running-editor')
@@ -80,7 +81,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     const fontSelect=element('select')
     fontSelect.name='runningFont'
     fontSelect.setAttribute('aria-label','Header and footer font')
-    fontSelect.append(...['Arial','Times New Roman','Georgia','Calibri','Inter'].map(name=>option(name)))
+    fontSelect.append(...fonts.map(name=>option(name)))
     const sizeSelect=element('select')
     sizeSelect.name='runningSize'
     sizeSelect.setAttribute('aria-label','Header and footer text size')
@@ -143,10 +144,8 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       const font=attrs.fontFamily||'Arial'
       let size=parseFloat(attrs.fontSize)||9
       if (attrs.fontSize?.endsWith('px')) size*=.75
-      if (![...fontSelect.options].some(item=>item.value===font)) fontSelect.append(option(font))
-      if (![...sizeSelect.options].some(item=>item.value===String(size))) sizeSelect.append(option(size+' pt',String(size)))
-      if (document.activeElement!==fontSelect) fontSelect.value=font
-      if (document.activeElement!==sizeSelect) sizeSelect.value=String(size)
+      if (document.activeElement!==fontSelect) showOption(fontSelect,font)
+      if (document.activeElement!==sizeSelect) showOption(sizeSelect,String(size),size+' pt')
       if (/^#[\da-f]{6}$/i.test(attrs.color||'')) colourInput.value=attrs.color
       else colourInput.value='#222222'
       const region=focusedKey.toLowerCase().includes('footer')?'Footer':'Header'
@@ -302,7 +301,6 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       pageChanged({running:next})
     }
     function savePanel() {
-      if (!panel) return
       try {
         apply(new FormData(panel))
         content.querySelector('.setup-error')?.remove()
@@ -329,22 +327,21 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
         }
       }
     }
-    if (panel) {
-      panel.append(content)
-      panel.addEventListener('input',event=>{
-        if (event.target.matches('[name=headerDistance],[name=footerDistance]')&&panel.checkValidity()) {savePanel();renderMini()}
-      })
-      panel.addEventListener('change',event=>{
-        if (event.target.matches('[name=overridePage]')) syncOverrideControls()
-        if (event.target.matches('[name=overrideHeader],[name=overrideFooter]')) for(const region of ['header','footer']) for(let index=0;index<3;index++) customInputs[`${region}${index}`].hidden=overrideModes[region].value!=='custom'
-        if (event.target.matches('[name=headerDivider],[name=footerDivider],[name=overridePage],[name=overrideHeader],[name=overrideFooter],[name=overrideHeaderDivider],[name=overrideFooterDivider]')) {savePanel();renderMini()}
-      })
-      panel.addEventListener('input',event=>{if(event.target.matches('[name^="custom-"]')){savePanel();renderMini()}else if(event.target.matches('[name=headerDistance],[name=footerDistance]')&&panel.checkValidity()){savePanel();renderMini()}})
-    } else openDialog('Header and footer',content,apply,'Save')
+    panel.append(content)
+    explainInvalid(panel)
+    panel.addEventListener('input',event=>{
+      if (event.target.matches('[name^="custom-"]') ||
+          event.target.matches('[name=headerDistance],[name=footerDistance]')&&panel.checkValidity()) {savePanel();renderMini()}
+    })
+    panel.addEventListener('change',event=>{
+      if (event.target.matches('[name=overridePage]')) syncOverrideControls()
+      if (event.target.matches('[name=overrideHeader],[name=overrideFooter]')) for(const region of ['header','footer']) for(let index=0;index<3;index++) customInputs[`${region}${index}`].hidden=overrideModes[region].value!=='custom'
+      if (event.target.matches('[name=headerDivider],[name=footerDivider],[name=overridePage],[name=overrideHeader],[name=overrideFooter],[name=overrideHeaderDivider],[name=overrideFooterDivider]')) {savePanel();renderMini()}
+    })
     pageOverride.addEventListener('change',syncOverrideControls)
     const choosePage=event=>{
       const sheet=event.target.closest('.sheet')
-      if(sheet&&panel?.isConnected){pageOverride.value=String([...$('sheets').children].indexOf(sheet)+1);syncOverrideControls()}
+      if(sheet&&panel.isConnected){pageOverride.value=String([...$('sheets').children].indexOf(sheet)+1);syncOverrideControls()}
     }
     $('sheets').addEventListener('click',choosePage)
     syncOverrideControls()
@@ -353,9 +350,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     const observer=new MutationObserver(renderMini)
     observer.observe($('sheets'),{childList:true})
     const dispose=()=>{observer.disconnect();$('sheets').removeEventListener('click',choosePage);editors.forEach(item=>item.destroy())}
-    if (panel) {
-      if (String(key).startsWith('first')) savePanel()
-    } else dialog.addEventListener('close',dispose,{once:true})
+    if (String(key).startsWith('first')) savePanel()
     return dispose
   }
 }

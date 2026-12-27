@@ -1954,13 +1954,6 @@ button.destructive-choice:hover:not(:disabled) {
   min-width: 0;
   gap: var(--space-2);
 }
-.running-distance { max-width: 240px; }
-.running-first {
-  display: grid;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
-}
 .running-zones {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
@@ -2513,7 +2506,6 @@ button.destructive-choice:hover:not(:disabled) {
 .settings-help-label { display: none; }
 @media (min-width: 1200px) { .settings-help-label { display: inline; } }
 .menu-pop button.assessment-settings-menu { display: none; }
-.muted { color: var(--text-secondary); font-size: var(--text-sm); }
 
 /* ==========================================================================
    Printable Document & Pagination Styles (preserved independently)

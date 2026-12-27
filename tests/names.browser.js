@@ -78,7 +78,7 @@ try {
   // Hand-typed title lines are never guessed at or changed.
   await command('import')
   await page.locator('#fileInput').setInputFiles(fileURLToPath(new URL('../output/pdf/MCR3U Trigonometry Part 1.qedraft',import.meta.url)))
-  await page.waitForFunction(()=>document.querySelectorAll('.outline-row').length>10)
+  await page.waitForFunction(()=>document.querySelector('#docName').value.includes('Trig'))
   const typed=await allText()
   await name.fill('Trig retest')
   await name.press('Enter')

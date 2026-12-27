@@ -1,10 +1,18 @@
 export const $=id=>document.getElementById(id)
-export const labelWith=(label,element)=>{
-  const wrapper=document.createElement('label')
-  wrapper.append(document.createTextNode(label),element)
-  return wrapper
-}
 export const option=(text,value=text)=>new Option(text,value)
+// Shows a value in a list, adding it when a saved test uses one the list does not offer.
+export function showOption(select,value,text=value) {
+  if (![...select.options].some(item=>item.value===value)) select.append(option(text,value))
+  select.value=value
+}
+export function downloadFile(data,name) {
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(data instanceof Blob ? data : new Blob([data],{type:'application/json'}))
+  link.download=name
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+export const fileName=(title,ending)=>(title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Test')+ending
 export const element=(tag,className,text)=>{
   const node=document.createElement(tag)
   if (className) node.className=className
@@ -22,7 +30,9 @@ export function control({key,label,value,type='text',options,min,max,step,placeh
   if (max!==undefined) input.max=max
   if (step!==undefined) input.step=step
   if (placeholder) input.placeholder=placeholder
-  return labelWith(label,input)
+  const wrapper=element('label')
+  wrapper.append(document.createTextNode(label),input)
+  return wrapper
 }
 // An error that belongs to one field, given as the input or its name.
 export const fieldError=(message,field)=>Object.assign(new Error(message),{field})

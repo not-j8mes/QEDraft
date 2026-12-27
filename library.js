@@ -1,14 +1,6 @@
-import {element} from './dom.js'
+import {downloadFile,element,fileName} from './dom.js'
 import {migrateAssessment,totals} from './authoring.js'
 import {nativeFile} from './storage.js'
-
-export function downloadFile(data,filename) {
-  const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}))
-  link.download=filename
-  link.click()
-  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-}
 
 // My tests, templates, recently deleted tests and backups.
 export function createLibrary({
@@ -82,8 +74,7 @@ export function createLibrary({
   }
   function downloadEditable() {
     if (!finishEditing()) return
-    const filename=getDocument().title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Test'
-    downloadFile(nativeFile(getDocument()),filename+'.qedraft')
+    downloadFile(nativeFile(getDocument()),fileName(getDocument().title,'.qedraft'))
   }
   function recentlyDeleted() {
     const host=element('div','test-library-list')

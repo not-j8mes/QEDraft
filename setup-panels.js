@@ -1,7 +1,7 @@
-import {$,element,control,explainInvalid,fields,field,num} from './dom.js'
+import {element,control,explainInvalid,fields,field,num} from './dom.js'
 import {cleanMarkDisplay} from './authoring.js'
 import {cleanSubquestionLayout} from './subquestion-layout.js'
-import {cleanPrintStyle,markFormats,pageSizes,printStyleFields} from './model.js'
+import {cleanPrintStyle,fonts,markFormats,pageSizes,printStyleFields} from './model.js'
 
 export const markPositions=[['Right margin','right'],['After question text','end'],['Separate line','line']]
 export const markStyles=[...markFormats,'Hidden'].map((label,index)=>[label.replace('4','X'),String(index)])
@@ -63,7 +63,7 @@ export function createSetupPanels({
   function mountTypographyPanel(panel) {
     const data=getDocument().assessment
     liveFields(panel,[
-      field('font','Default font',data.font,[...$('fontFamily').options].map(item=>item.value)),
+      field('font','Default font',data.font,fonts),
       num('size','Default text size (pt)',data.size,6,36),
       num('mathScale','Math size (% of body text)',cleanPrintStyle(data.printStyle).mathScale,80,180),
       num('tab','Tab interval (inches)',+(getDocument().page.tab/96).toFixed(2),.125,2.39,'any'),
