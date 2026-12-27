@@ -2,12 +2,12 @@ import {$,element} from './dom.js'
 import {entries} from './authoring.js'
 import {prepareGraphic} from './graphics.js'
 import {loadMath,mathRuntime} from './math-runtime.js'
-import {testIssues} from './review.js'
+import {canPrint,testIssues} from './review.js'
 
 // Checks the finished pages and prints them.
 export function createReviewPanel({
-  getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,selectQuestion,
-  focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,
+  getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,openIssue,
+  navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,
 }) {
   let reviewing=false, preparing=false, checked=false, assetIssue=''
   let previewBeforeReview=false, cleanBeforeReview=false
@@ -48,15 +48,13 @@ export function createReviewPanel({
       row.append(element('span','','Hidden pictures print as an empty box. Showing them tells their websites you opened this test.'),show)
       validation.append(row)
     }
-    for (const {question,reference,kind,message} of issues) {
+    for (const issue of issues) {
+      const {question,setup,reference,kind,message}=issue
       const row=element('div','review-row')
-      const fix=element('button','secondary','Fix')
-      fix.setAttribute('aria-label','Fix '+reference+' '+kind)
-      fix.onclick=()=>{
-        selectQuestion(question.id,true)
-        if (kind==='marks') focusQuestionProperty('marks')
-      }
-      row.append(element('span','',reference+' · '+message),...(question?[fix]:[]))
+      const fix=element('button','secondary',kind==='empty'?'Add question':'Fix')
+      if (kind!=='empty') fix.setAttribute('aria-label','Fix '+reference+' '+kind)
+      fix.onclick=()=>openIssue(issue)
+      row.append(element('span','',reference+' · '+message),...(question||setup||kind==='empty'?[fix]:[]))
       validation.append(row)
     }
     if (assetIssue) validation.append(element('p','',assetIssue))
@@ -130,7 +128,8 @@ export function createReviewPanel({
   }
   function setPreparing(value) {
     preparing=value
-    $('reviewPrint').disabled=$('reviewPdf').disabled=value
+    // A title with no questions is not worth printing.
+    $('reviewPrint').disabled=$('reviewPdf').disabled=value || !canPrint(getDocument().assessment)
     $('reviewPrint').textContent=value?'Preparing…':'Print'
     $('reviewProgress').textContent=value?'Preparing the printed pages…':''
     if (value) $('reviewActions').setAttribute('aria-busy','true')

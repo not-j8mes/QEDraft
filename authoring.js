@@ -1,12 +1,31 @@
-import {cellFraction,planSubquestions} from './subquestion-layout.js'
+import {cellFraction,cleanSubquestionCell,planSubquestions} from './subquestion-layout.js'
 import {categories,emptyDoc,numberLabel} from './model.js'
 import {graphicDefaults} from './graphics.js'
 
 const copy=value=>structuredClone(value)
+const questionDefaults={
+  marks:null,category:'',markFormat:0,markPlacement:'right',markOverride:false,
+  work:'None',height:96,columns:1,keep:true,breakBefore:false,
+}
+/** @type {(content?:any)=>any} */
 export const freshQuestion=(content=emptyDoc)=>({
-  id:crypto.randomUUID(),content:copy(content),children:[],marks:null,category:'',markFormat:0,markPlacement:'right',markOverride:false,allocations:[],
-  work:'None',height:96,columns:1,keep:true,breakBefore:false,answer:copy(emptyDoc),scheme:copy(emptyDoc),
+  id:crypto.randomUUID(),content:copy(content),children:[],...questionDefaults,allocations:[],
+  answer:copy(emptyDoc),scheme:copy(emptyDoc),
 })
+// Details a question may lack, and what leaving them out means.
+const optionalDefaults={start:0,format:'',unmarked:false,subquestionLayout:null,acceptedMarks:null}
+const isBlank=doc=>doc?.type==='doc' && doc.content?.length===1 && doc.content[0].type==='paragraph' &&
+  !doc.content[0].content?.length && Object.values(doc.content[0].attrs||{}).every(value=>value==null || value===false)
+// A question exactly as it was created, so removing or replacing it loses nothing.
+// Anything else, including private answers and details this version does not know, must be kept.
+export function isPristineQuestion(question) {
+  const {content,answer,scheme,children,allocations,subquestionCell,...details}=question
+  const defaults={...questionDefaults,...optionalDefaults,id:question.id}
+  const {span,newRow}=cleanSubquestionCell(subquestionCell)
+  return isBlank(content) && [answer,scheme].every(doc=>doc===undefined || isBlank(doc)) &&
+    !children?.length && !allocations?.length && span===1 && !newRow &&
+    Object.entries(details).every(([key,value])=>value==null || value===defaults[key])
+}
 export const freshSection=(title='')=>({id:crypto.randomUUID(),title,questions:[]})
 export function cloneQuestion(question) {
   const clone=migrateQuestionMarks({...copy(question),id:crypto.randomUUID(),children:[]})

@@ -4,7 +4,7 @@ import {nativeFile} from './storage.js'
 
 // My tests, templates, recently deleted tests and backups.
 export function createLibrary({
-  library,getDocument,openDialog,closeDialog,finishEditing,addDocument,switchDocument,copyDocument,run,
+  library,getDocument,openDialog,closeDialog,finishEditing,offerCommitted,addDocument,switchDocument,copyDocument,run,
   saveLibraryChange,questionText,partMarkText,
 }) {
   // An empty list says why it is empty and offers what to do next.
@@ -73,8 +73,9 @@ export function createLibrary({
     openDialog(templatesOnly?'Start from a template':'My tests',content,()=>{},'Done')
   }
   function downloadEditable() {
-    if (!finishEditing()) return
-    downloadFile(nativeFile(getDocument()),fileName(getDocument().title,'.qedraft'))
+    const save=()=>downloadFile(nativeFile(getDocument()),fileName(getDocument().title,'.qedraft'))
+    if (finishEditing()) save()
+    else offerCommitted(save)
   }
   function recentlyDeleted() {
     const host=element('div','test-library-list')

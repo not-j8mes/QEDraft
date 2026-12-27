@@ -69,6 +69,8 @@ try {
       await run(page,'graph')
       await page.locator('[name=xmin]').fill('8')
       await apply.click()
+      // A function graph is checked by the calculator, which loads first.
+      await page.locator('[aria-invalid=true]').waitFor()
       assert.deepEqual(await marked(page),[{name:'xmax',focused:true,reason:'The largest x value must be greater than the smallest.'}])
       // A polygon has no axes, so a wrong axis value must not block it.
       await page.locator('[name=kind]').selectOption('Polygon')

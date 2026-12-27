@@ -79,7 +79,7 @@
         <div class="panel-heading"><div class="question-heading"><div class="question-heading-text"><span id="questionTrail"></span><h2 id="selectedQuestion">Question</h2></div><label id="questionMarksField">Marks <input id="questionMarks" type="number" min="0" max="9999" step="any" aria-label="Question marks" title="Leave blank to use the total from parts. Hiding marks on paper still counts them." placeholder="Auto"></label></div><div class="question-header-actions"><button id="outlineToggle" hidden>Show sidebar</button>
           <button id="locateQuestion" aria-label="Show on page" title="Show this question on the printed page"><span class="header-action-label">Show on page</span></button><button id="expandQuestion" hidden aria-label="Expand editor" aria-pressed="false" title="Expand question editor"><span class="header-action-label">Expand</span></button>
           <div class="question-navigation" aria-label="Navigate questions"><button id="previousQuestion" title="Previous question" aria-label="Previous question">‹</button><span id="questionPosition"></span><button id="nextQuestion" title="Next question" aria-label="Next question">›</button></div>
-          <button id="questionActions" title="Duplicate, delete, or save this question" aria-label="Question actions"><span class="sr-only">Question actions</span></button></div><p id="propertyTotal"></p></div>
+          <button id="questionActions" aria-haspopup="menu" aria-expanded="false" title="Duplicate, delete, or save this question" aria-label="Question actions"><span class="sr-only">Question actions</span></button></div><p id="propertyTotal"></p></div>
         <div id="questionScroll" class="question-scroll">
           <div id="primaryEditorSlot"><button type="button" class="title-link" id="startTitle">Add a title</button><div id="questionEditorSurface">
         <div class="editor-command-bar" id="editorCommands" role="toolbar" aria-label="Insert content">
@@ -88,9 +88,9 @@
             <button class="command-main" id="startEquation" data-action="equation">Equation</button>
             <span class="quick-math" id="quickMath" aria-label="Common math templates"></span>
             <button type="button" id="moreMath" data-math-palette="more" aria-controls="mathPalette" aria-expanded="false">Symbols</button>
-            <button type="button" id="equationOptions" aria-label="Equation options" title="Equation options" aria-controls="equationMenu" aria-expanded="false">···</button>
           </div>
           <section id="mathPalette" class="math-popover" aria-label="Mathematics templates" hidden>
+            <input type="search" id="mathSearch" class="math-search" placeholder="Find, such as square root" aria-label="Find a symbol or template" autocomplete="off">
             <div id="mathPaletteModes" class="math-palette-modes">
               <button type="button" data-math-mode="symbols" aria-pressed="true">Symbols</button>
               <button type="button" data-math-mode="structures" aria-pressed="false">Structures</button>
@@ -104,7 +104,6 @@
             <button type="button" data-equation-placement="inline" aria-pressed="true">Inline</button>
             <button type="button" data-equation-placement="block" aria-pressed="false">Standalone</button>
             <button type="button" id="equationKeyboard" aria-pressed="false">On-screen keyboard</button>
-            <button type="button" id="equationSource" aria-pressed="false">LaTeX source</button>
             <button type="button" id="equationRemove">Remove equation</button>
           </div>
           <div class="command-group content-commands" role="group" aria-label="Insert objects">
@@ -112,25 +111,33 @@
           <div class="menu-wrap diagram-menu"><button type="button" class="menu-trigger" id="diagramMenuToggle" aria-label="Diagram">Diagram</button><div class="menu-pop"><button type="button" data-action="graph">Graph</button><button type="button" data-action="plane">Coordinate plane</button><button type="button" data-action="geometry">Geometry diagram</button></div></div>
           <button id="insertMenuToggle" aria-controls="questionInsertMenu" aria-expanded="false">Insert <span aria-hidden="true">⌄</span></button>
           <div id="questionInsertMenu" class="menu-pop" hidden>
-            <button class="phone-only" data-action="image">Picture…</button><button class="phone-only" data-action="table">Table…</button><button class="phone-only" data-action="graph">Graph…</button><button class="phone-only" data-action="plane">Coordinate plane…</button><button class="phone-only" data-action="geometry">Geometry diagram…</button>
-            <button data-action="choices">Multiple-choice options…</button><button data-action="total">Test mark total</button><button data-action="pagebreak">Page break</button><button data-action="working">Custom working-space block…</button>
+            <button class="narrow-only" data-action="image">Picture…</button><button class="narrow-only" data-action="table">Table…</button>
+            <button data-action="choices">Multiple-choice options…</button><button data-action="total">Test mark total</button><button data-action="pagebreak">Page break</button><button data-action="working">Custom working-space block…</button><button data-action="latex">LaTeX equation</button>
             <p class="menu-label">At the cursor</p>
             <button data-action="answerline">Answer lines</button><button data-action="graphpaper">Graph paper</button>
           </div>
-          <button type="button" id="formatToggle" class="phone-only" aria-controls="formatTools" aria-expanded="false">Format</button>
           </div>
           </div>
-          <div class="toolbar" id="formatTools" role="group" aria-label="Formatting">
-          <div class="tool-group"><button class="tool-icon" data-cmd="undo" title="Undo">↶</button><button class="tool-icon" data-cmd="redo" title="Redo">↷</button></div>
+          <div class="toolbar" id="textTools">
+          <div class="tool-group history-tools" role="group" aria-label="History"><button class="tool-icon" data-cmd="undo" title="Undo">↶</button><button class="tool-icon" data-cmd="redo" title="Redo">↷</button></div>
+          <div class="font-tools" role="group" aria-label="Font">
           <select id="fontFamily" class="font-select" aria-label="Font family"></select>
           <select id="fontSize" class="size-select" aria-label="Font size"><option>10</option><option>11</option><option selected>12</option><option>14</option><option>16</option><option>18</option><option>24</option><option>36</option></select>
-          <div class="tool-group"><button class="tool-icon" data-cmd="bold" title="Bold">B</button><button class="tool-icon" data-cmd="italic" title="Italic">I</button><button class="tool-icon" data-cmd="underline" title="Underline">U</button></div>
-          <div class="tool-group"><button class="tool-icon" data-cmd="insertUnorderedList" title="Bulleted list">•≡</button><button class="tool-icon" data-cmd="insertOrderedList" title="Numbered list">1≡</button></div>
+          </div>
+          <div class="format-tools" id="formatTools" role="group" aria-label="Formatting" hidden>
+          <div class="tool-group"><button class="tool-icon" data-cmd="bold" title="Bold">B</button><button class="tool-icon" data-cmd="italic" title="Italic">I</button><button class="tool-icon" data-cmd="underline" title="Underline">U</button><button class="tool-icon" data-cmd="strikeThrough" title="Strikethrough">S</button><button class="tool-icon" data-cmd="superscript" title="Superscript">x²</button><button class="tool-icon" data-cmd="subscript" title="Subscript">x₂</button><label class="color-tool" title="Text colour">A<input type="color" id="textColor" aria-label="Text colour" value="#222222"></label><label class="color-tool" title="Highlight">▰<input type="color" id="highlightColor" aria-label="Highlight colour" value="#fff1a6"></label></div>
+          <div class="tool-group"><button class="tool-icon" data-cmd="insertUnorderedList" title="Bulleted list">•≡</button><button class="tool-icon" data-cmd="insertOrderedList" title="Numbered list">1≡</button><button class="tool-icon" data-action="outdent" title="Outdent">⇤</button><button class="tool-icon" data-action="indent" title="Indent">⇥</button></div>
+          <div class="tool-group"><button class="tool-icon" data-cmd="justifyLeft" title="Align left">☰</button><button class="tool-icon" data-cmd="justifyCenter" title="Centre">≡</button><button class="tool-icon" data-cmd="justifyRight" title="Align right">☷</button><button class="tool-icon" data-action="line" title="Line spacing">↕</button></div>
           <div class="menu-wrap format-more"><button class="menu-trigger" title="Text and paragraph styles">Style ⌄</button><div class="menu-pop">
-            <div class="format-palette" aria-label="Text appearance"><button class="tool-icon" data-cmd="strikeThrough" title="Strikethrough">S</button><button class="tool-icon" data-cmd="superscript" title="Superscript">x²</button><button class="tool-icon" data-cmd="subscript" title="Subscript">x₂</button><label class="color-tool" title="Text colour">A<input type="color" id="textColor" aria-label="Text colour" value="#222222"></label><label class="color-tool" title="Highlight">▰<input type="color" id="highlightColor" aria-label="Highlight colour" value="#fff1a6"></label></div>
-            <div class="format-palette" aria-label="Paragraph formatting"><button class="tool-icon" data-cmd="justifyLeft" title="Align left">☰</button><button class="tool-icon" data-cmd="justifyCenter" title="Centre">≡</button><button class="tool-icon" data-cmd="justifyRight" title="Align right">☷</button><button class="tool-icon" data-action="indent" title="Indent">⇥</button><button class="tool-icon" data-action="outdent" title="Outdent">⇤</button><button class="tool-icon" data-action="line" title="Line spacing">↕</button></div>
-            <hr><button data-action="font">Custom font size…</button><button data-action="heading">Paragraph style…</button><button data-action="keep">Toggle keep with next</button><button data-cmd="justifyFull">Justify</button><button data-action="find">Find and replace… <kbd>⌘ F</kbd></button><button data-action="selectall">Select all <kbd>⌘ A</kbd></button>
+            <button data-action="font">Custom font size…</button><button data-action="heading">Paragraph style…</button><button data-action="keep">Toggle keep with next</button><button data-cmd="justifyFull">Justify</button><button data-action="find">Find and replace… <kbd>⌘ F</kbd></button><button data-action="selectall">Select all <kbd>⌘ A</kbd></button>
           </div></div>
+          </div>
+          </div>
+          <button type="button" id="formatToggle" aria-controls="formatTools" aria-expanded="false">Format</button>
+          <div id="equationActions" class="equation-draft-actions" role="group" aria-label="Open equation" hidden>
+            <button type="button" id="equationNext">Next box</button><button type="button" id="equationDone">Done</button><button type="button" id="equationCancel">Cancel</button><button type="button" id="equationSource" aria-pressed="false">LaTeX source</button><button type="button" id="equationOptions" aria-label="Equation options" title="Equation options" aria-controls="equationMenu" aria-expanded="false">···</button>
+            <span id="equationStatus" role="status"></span>
+            <span class="equation-problem"><span id="equationProblem" role="alert"></span> <button type="button" id="equationResume" hidden>Resume</button></span>
           </div>
         </div>
         <div id="selectionTools" class="selection-tools" hidden></div>
@@ -144,14 +151,14 @@
         <p id="questionFooterScope" class="footer-scope"></p>
         <div class="question-structure" id="questionStructure" role="toolbar" aria-label="Question structure">
           <h3>Structure</h3>
-          <button id="subquestionQuick" title="Add a part to this question">Add part</button><button id="subSubquestionQuick" title="Divide this part into smaller parts">Divide this part into smaller parts</button>
+          <button id="subSubquestionQuick" title="Divide this part into smaller parts">Divide this part into smaller parts</button>
           <button id="subquestionLayout" hidden>Part layout</button><label id="subquestionSpanField" hidden>Width <select id="subquestionSpan" aria-label="Part width"><option value="1">1 column</option><option value="2">2 columns</option><option value="3">3 columns</option><option value="4">4 columns</option><option value="full">Full width</option></select></label>
         </div>
         <div class="question-properties" id="questionProperties"><h3>On the page</h3><div id="propertyFields"></div></div>
-        <div class="writing-actions"><button id="addQuestion" class="primary">Add question</button></div>
         </div>
           </div></div>
         </div>
+        <div class="writing-actions"><button id="subquestionQuick" title="Add a part to this question">Add part</button><button id="addQuestion" class="primary">Add question</button></div>
       </section>
       <section class="question-panel setup-panel" id="setupPanel" hidden>
         <div class="panel-heading"><h2 id="setupHeading"></h2><div><button id="setupOutlineToggle" hidden>Show sidebar</button><button id="backToQuestion">Done</button></div></div>

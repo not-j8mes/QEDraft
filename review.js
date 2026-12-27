@@ -1,4 +1,5 @@
 import {entries,markIssue} from './authoring.js'
+import {equationIssue} from './math-notation.js'
 
 export function emptyPrompt(question) {
   const meaningful=node=>node.type==='text' ? Boolean(node.text?.trim()) :
@@ -15,10 +16,23 @@ export function questionReferences(assessment) {
   }
   return labels
 }
+const equationIssues=node=>node.type.startsWith('equation')
+  ? [equationIssue(node.attrs?.latex)].filter(Boolean).map(issue=>['empty','incomplete'].includes(issue)
+    ? 'An equation has an empty box.' : 'An equation is not finished. Open it and check its LaTeX.')
+  : (node.content||[]).flatMap(equationIssues)
+/**
+ * Everything a teacher should look at before printing. An issue about one question names it;
+ * the others say which part of Test details to open, or that a question is needed.
+ * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string}[]}
+ */
 export function testIssues(assessment) {
   const issues=[]
+  for (const node of assessment.preface||[]) for (const message of equationIssues(node))
+    issues.push({setup:node.attrs?.qePart==='instructions'?'instructions':'title',reference:'Title or instructions',kind:'equation',message})
+  const positions=entries(assessment)
+  if (!positions.length) issues.push({reference:'Test',kind:'empty',message:'Add a question before printing.'})
   const labels=questionReferences(assessment)
-  for (const {question} of entries(assessment)) {
+  for (const {question} of positions) {
     const reference=labels.get(question)
     const add=(kind,message)=>issues.push({question,reference,kind,message})
     if (emptyPrompt(question)) add('prompt','Enter a prompt.')
@@ -26,12 +40,12 @@ export function testIssues(assessment) {
       const issue=markIssue(question)
       if (issue) add('marks',issue)
     }
-    const visit=node=>{
-      if (node.type.startsWith('equation') && (!node.attrs?.latex?.trim() || /\\placeholder\b/.test(node.attrs.latex)))
-        add('equation','An equation has an empty box.')
-      node.content?.forEach(visit)
-    }
-    visit(question.content)
+    for (const message of equationIssues(question.content)) add('equation',message)
   }
   return issues
+}
+// An imported test can have its material above the first question, and that still prints.
+export function canPrint(assessment) {
+  return entries(assessment).length>0 ||
+    (assessment.preface||[]).some(node=>!node.attrs?.titleRow && !['title','instructions'].includes(node.attrs?.qePart))
 }

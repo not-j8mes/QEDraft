@@ -54,7 +54,7 @@ try {
   assert.equal(await page.getByRole('button',{name:/^(Solution|Marking scheme)$/}).count(),0)
   assert.equal(await page.getByLabel('Print version').count(),0)
   await page.locator('#questionActions').click()
-  await page.getByRole('button',{name:'Save to question bank…'}).click()
+  await page.getByRole('menuitem',{name:'Save to question bank…'}).click()
   await page.locator('[name=title]').fill('Quadratic roots')
   await apply()
   await page.locator('.outline-create').getByRole('button',{name:'More',exact:true}).click()
