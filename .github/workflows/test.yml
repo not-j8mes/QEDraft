@@ -27,8 +27,8 @@ jobs:
       - run: npm run build
   browser:
     name: Browser tests
-    # Page breaks depend on the fonts, and this one has Arial and Chrome like the computers these tests were written on.
-    runs-on: macos-latest
+    # Linux starts at once, while a Mac can take longer to arrive than the tests take to run.
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -37,6 +37,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Page breaks depend on the fonts. Liberation Sans has the same letter widths as Arial.
+      - run: sudo apt-get update && sudo apt-get install -y fonts-liberation && fc-match Arial | grep Liberation
       - run: npm run test:browser
         env:
           QEDRAFT_TEST_JOBS: 3
