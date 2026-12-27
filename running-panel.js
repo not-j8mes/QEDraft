@@ -3,7 +3,7 @@ import {fonts} from './model.js'
 import {cleanRunning,createRunningEditor,customRunningCells,runningKeys,runningPositions,runningRegion,runningSettings,withNumbers} from './running.js'
 
 // Edits page headers and footers. Mounting returns a function that releases the editors and listeners.
-export function createRunningPanel({getDocument,getPaginator,runningFields,pageChanged}) {
+export function createRunningPanel({getDocument,getPaginator,runningFields,pageChanged,onLayout}) {
   return function mountRunningPanel(key,panel) {
     const config=structuredClone(runningSettings(getDocument().page))
     if (String(key).startsWith('first')) config.differentFirst=true
@@ -24,8 +24,17 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     const pageOverride=element('select'); pageOverride.setAttribute('aria-label','Page override'); pageOverride.name='overridePage'
     pageOverride.dataset.pageOverride=''
     pageOverride.append(option('All pages','all'))
-    const availablePages=new Set([1,2,...Array.from({length:Math.max(0,$('sheets').children.length)},(_,index)=>index+1),...Object.keys(config.pageOverrides||{}).map(Number).filter(Number.isFinite)])
-    for(const n of [...availablePages].sort((a,b)=>a-b)) pageOverride.append(option(`Page ${n}`,String(n)))
+    // Every page that exists can be chosen, and so can one that has its own settings already.
+    const listPages=()=>{
+      const wanted=[...new Set([1,2,...Array.from({length:getPaginator().getSnapshot().pageCount},(_,index)=>index+1),
+        ...Object.keys(config.pageOverrides||{}).map(Number).filter(Number.isFinite)])].sort((a,b)=>a-b).map(String)
+      const selected=pageOverride.value
+      if (selected!=='all' && !wanted.includes(selected)) wanted.push(selected)
+      if ([...pageOverride.options].slice(1).map(item=>item.value).join()===wanted.join()) return
+      pageOverride.replaceChildren(option('All pages','all'),...wanted.map(value=>option('Page '+value,value)))
+      pageOverride.value=selected
+    }
+    listPages()
     const overrideModes={}
     for (const region of ['header','footer']) {
       const select=element('select'); select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} on selected page`); select.name=`override${region[0].toUpperCase()+region.slice(1)}`
@@ -235,7 +244,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     }
     function renderMini() {
       collect()
-      const count=Math.max(1,$('sheets').children.length)
+      const count=getPaginator().getSnapshot().pageCount
       const page=first||!config.differentFirst?1:Math.min(2,count)
       // A one-page assessment can still preview the template for later pages.
       const settings={...(first?config:{...config,differentFirst:false}),pageOverrides:config.pageOverrides}
@@ -351,9 +360,8 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     syncOverrideControls()
     showPage(first)
     activeEditor()?.commands.focus('end')
-    const observer=new MutationObserver(renderMini)
-    observer.observe($('sheets'),{childList:true})
-    const dispose=()=>{observer.disconnect();$('sheets').removeEventListener('click',choosePage);editors.forEach(item=>item.destroy())}
+    const stopLayout=onLayout(()=>{listPages();renderMini()})
+    const dispose=()=>{stopLayout();$('sheets').removeEventListener('click',choosePage);editors.forEach(item=>item.destroy())}
     if (String(key).startsWith('first')) savePanel()
     return dispose
   }

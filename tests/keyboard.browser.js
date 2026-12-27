@@ -57,7 +57,9 @@ try {
       assert.equal(await focused(page),'backToWriting')
       await tabTo(page,'reviewPrint')
       await page.keyboard.press('Enter')
-      assert.equal(await page.locator('#modalTitle').textContent(),'Print test')
+      // The second question has no marks yet, so printing asks once.
+      assert.equal(await page.locator('#modalTitle').textContent(),'Print with 1 item to check?')
+      assert.equal(await focused(page),'modalCancel')
       await tabTo(page,'modalApply')
       await page.keyboard.press('Enter')
       await page.waitForFunction(()=>window.qedraftPrinted)

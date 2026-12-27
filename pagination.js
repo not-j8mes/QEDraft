@@ -97,8 +97,52 @@ function cleanPrintClone(clone,pageIndex) {
   return clone
 }
 
-export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
+// Which questions each page shows, in reading order with the questions that hold them, and which of those began on
+// an earlier page. A row of side-by-side parts counts as split only when pieces of it are really on two pages.
+function describePages(frames) {
+  const begun=new Set(),rowsBegun=new Set()
+  return frames.map(({start,fragments},index)=>{
+    const questions=new Set(),rows=new Map()
+    const visit=(node,pos,owner)=>{
+      if (node.type.name==='question' && node.attrs.qeId) questions.add(owner=node.attrs.qeId)
+      if (node.type.name==='subquestionRow') rows.set(pos,owner)
+      return owner
+    }
+    const descend=(node,pos,owner)=>{
+      const inside=visit(node,pos,owner)
+      node.forEach((child,offset)=>descend(child,pos+1+offset,inside))
+    }
+    const read=(fragment,owner)=>{
+      const {block:{node,pos},children}=fragment
+      if (!children) return fragment.kind==='whole' ? descend(node,pos,owner) : visit(node,pos,owner)
+      const inside=visit(node,pos,owner)
+      children.forEach(child=>read(child,inside))
+    }
+    fragments.forEach(fragment=>read(fragment,null))
+    const page={page:index+1,start,questions:[...questions],continues:[...questions].filter(id=>begun.has(id)),
+      splitRows:[...rows].filter(([pos,owner])=>owner&&rowsBegun.has(pos)).map(([,owner])=>owner)}
+    questions.forEach(id=>begun.add(id))
+    for (const pos of rows.keys()) rowsBegun.add(pos)
+    return page
+  })
+}
+const edgeItems='.print-content :is(p,h1,h2,h3,img,table,.diagram,.working-space,.question-label,.mark,.equation-inline > .ML__latex,.equation-block > .ML__latex)'
+// Finds the question that holds something on the page, and where it comes among the same things in that question.
+function ownPlace(element,selector) {
+  const owner=element.closest('[data-question-id]')
+  const within=owner||element.closest('.ProseMirror')
+  const same=[...within?.querySelectorAll(selector)||[]].filter(item=>item.closest('[data-question-id]')===owner)
+  return {questionId:owner?.dataset.questionId||null,occurrence:Math.max(0,same.indexOf(element))}
+}
+
+/**
+ * @param {any} editor
+ * @param {(layout:any)=>void} changed Called after the pages are laid out, and when another page comes into view.
+ */
+export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),changed=()=>{}) {
   let frames=[], lastLayout='', frameId=0
+  /** @type {{revision:number,currentPage:number,pageCount:number,pages:any[],fits:any[]}} */
+  let snapshot=Object.freeze({revision:0,currentPage:1,pageCount:1,pages:[],fits:[]}),measured=null,signed=''
   let activeLayout={gaps:[],wide:[]}
   let width=816,height=1056,bodyTop=72,bodyBottom=72
   let running=runningSettings(getPage())
@@ -124,7 +168,11 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     if (top+bottom>height-96) throw new Error('Leave at least one inch of printable space for the questions.')
   }
   function regions(number) {
-    return [runningRegion(running,'header',number,{...getFields(),pageCount:frames.length}),runningRegion(running,'footer',number,{...getFields(),pageCount:frames.length})]
+    return ['header','footer'].map(region=>{
+      const band=runningRegion(running,region,number,{...getFields(),pageCount:frames.length})
+      band.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'))
+      return band
+    })
   }
   function settings() {
     const page=getPage()
@@ -156,9 +204,48 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     } else {
       for (let i=1;i<frames.length;i++) if (frames[i].start<=from) current=i
     }
-    const status=document.querySelector('#pageStatus')
-    const label=`Page ${current+1} of ${frames.length || 1}`
-    if (status.textContent!==label) status.textContent=label
+    if (snapshot.currentPage===current+1) return
+    snapshot=Object.freeze({...snapshot,currentPage:current+1})
+    changed(snapshot)
+  }
+  // The revision only moves when the pages themselves change, so zooming keeps the results of a check.
+  function publish() {
+    const pages=describePages(frames)
+    const fits=[]
+    for (const holder of root.querySelectorAll('.equation-inline,.equation-block')) {
+      const ratio=Number(/** @type {any} */(holder.querySelector(':scope > .ML__latex'))?.style.zoom)
+      if (!ratio || ratio>=.995) continue
+      const pos=editor.view.posAtDOM(holder,0)
+      fits.push({...ownPlace(holder,'.equation-inline,.equation-block'),percent:Math.floor(ratio*100),
+        page:Math.max(1,frames.findLastIndex(frame=>frame.start<=pos)+1)})
+    }
+    const {doc}=editor.state
+    const signature=JSON.stringify([frames.map(frame=>frame.start),pages,fits,width,height,bodyTop,bodyBottom,getPage()])
+    const revision=snapshot.revision+(doc===measured&&signature===signed?0:1)
+    measured=doc
+    signed=signature
+    snapshot=Object.freeze({revision,currentPage:Math.min(snapshot.currentPage,frames.length),pageCount:frames.length,pages,fits})
+    const before=snapshot
+    updateStatus()
+    if (snapshot===before) changed(snapshot)
+  }
+  // Compares what is on each finished page with its margins. The pages have to be on screen for this.
+  function findEdges() {
+    const found=[]
+    const zoom=getZoom()/100,{left,right}=getPage()
+    ;[...sheets.children].forEach((sheet,index)=>{
+      const frame=sheet.getBoundingClientRect()
+      const limits={left,top:bodyTop,right:width-right,bottom:height-bodyBottom}
+      for (const item of sheet.querySelectorAll(edgeItems)) {
+        const box=item.getBoundingClientRect()
+        // Only the visible part of an answer space that continues on another page is on this one.
+        if (!box.width || !box.height || item.parentElement.closest('.working-space')) continue
+        const at={left:(box.left-frame.left)/zoom,right:(box.right-frame.left)/zoom,top:(box.top-frame.top)/zoom,bottom:(box.bottom-frame.top)/zoom}
+        for (const side of ['left','top']) if (at[side]<limits[side]-2) found.push({page:index+1,side,questionId:ownPlace(item,'*').questionId})
+        for (const side of ['right','bottom']) if (at[side]>limits[side]+2) found.push({page:index+1,side,questionId:ownPlace(item,'*').questionId})
+      }
+    })
+    return found
   }
   function dispatchLayout(layout) {
     activeLayout=layout
@@ -528,6 +615,8 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
     sheets.replaceChildren(...frames.map(({height:sheetHeight},index)=>{
       const sheet=document.createElement('div')
       sheet.className='sheet'
+      sheet.setAttribute('role','group')
+      sheet.setAttribute('aria-label',`Page ${index+1} of ${frames.length}`)
       sheet.dataset.start=frames[index].start
       sheet.style.top=top+'px'
       sheet.style.height=sheetHeight+'px'
@@ -536,7 +625,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
       return sheet
     }))
     stage.style.minHeight=Math.max(height,top-sheetGap)+'px'
-    updateStatus()
+    publish()
   }
   function schedule() {
     cancelAnimationFrame(frameId)
@@ -568,7 +657,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
   root.addEventListener('asset-ready',schedule)
   viewport?.addEventListener('scroll',updateStatus,{passive:true})
   document.fonts.addEventListener('loadingdone',schedule)
-  return {settings,schedule,updateStatus,preparePrint,validateRunning,destroy(){
+  return {settings,schedule,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
     cancelAnimationFrame(frameId)
     window.removeEventListener('beforeprint',preparePrint)
     root.removeEventListener('load',schedule,true)

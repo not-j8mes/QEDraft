@@ -2633,7 +2633,17 @@ button.destructive-choice:hover:not(:disabled) {
 #printRoot { display: none; }
 .sheet > .print-content { display: none; }
 .clean-preview #printEditor { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-.clean-preview .sheet > .print-content { display: flex; }
+/* Laid out at full size and then scaled, because borders and text round differently at small zooms. The page
+   on screen then has every line where the paper has it. */
+.clean-preview .sheet > .print-content {
+  display: flex;
+  box-sizing: border-box;
+  width: var(--pw);
+  height: var(--ph);
+  zoom: calc(1 / var(--zoom));
+  transform: scale(var(--zoom));
+  transform-origin: 0 0;
+}
 .sheet > .print-content, .print-page > .print-content {
   padding: var(--mt) var(--mr) var(--mb) var(--ml);
 }
@@ -3074,21 +3084,29 @@ button.destructive-choice:hover:not(:disabled) {
 .test-library-row { display: grid; gap: 4px; text-align: left; padding: 10px; white-space: normal; }
 .test-library-row span { color: var(--text-secondary); }
 .test-library-empty { display: grid; gap: var(--space-3); padding: var(--space-3) 0; }
-.answer-sample { display: block; min-height: 20px; grid-column: 1 / -1; margin-block: 4px; }
-.answer-sample[data-work="Answer line"] { border-bottom: 1px solid currentColor; }
-.answer-sample[data-work="Blank"] { border: 1px dashed var(--border-subtle); }
-.answer-sample[data-work="Lined"], .answer-sample[data-work="Graph paper"], .answer-sample[data-work="Coordinate plane"] {
-  background: repeating-linear-gradient(to bottom, transparent 0 13px, var(--border) 13px 14px);
-}
-.answer-sample[data-work="Graph paper"], .answer-sample[data-work="Coordinate plane"] {
-  background: repeating-linear-gradient(to bottom, transparent 0 13px, var(--border) 13px 14px),
-                repeating-linear-gradient(to right, transparent 0 13px, var(--border) 13px 14px);
-}
+.answer-sample { display: block; flex: none; box-sizing: border-box; max-width: 100%; grid-column: 1 / -1; margin-block: 4px; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: #fff; color: #000; }
+.answer-sample[data-work="Blank"] { border-style: dashed; }
+.answer-sample-paper > svg { display: block; }
+.answer-caption { grid-column: 1 / -1; margin: 0; }
+.page-choices { flex: 1 0 100%; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
+#propertyFields .page-choices label { flex: none; width: auto; }
+.answer-sizes :is(button, summary) { min-height: var(--control-h); font-size: var(--text-sm); }
+.answer-sizes button { padding: 0 10px; }
+.answer-sizes summary { align-content: center; cursor: pointer; }
+.page-choices .field-hint { flex-basis: 100%; margin: 0; }
 @media (max-width: 650px) {
   .doc-heading { min-width: 0; }
   #printBtn { order: -1; }
 }
-.review-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.review-checks .review-row { margin-block: 0 var(--space-2); }
+.setup-form .more-properties summary { font-size: var(--text-sm); font-weight: 600; }
+.review-row-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.review-note { margin: 0; padding: 6px var(--space-3); color: var(--text-secondary); font-size: var(--text-xs); }
+.review-failure { margin: 0; padding: 8px var(--space-3); color: var(--danger); font-size: var(--text-sm); }
+.review-failure:empty { display: none; }
+.print-warnings { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.print-warnings li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .answer-sizes { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
 .answer-sizes[hidden], .answer-sample[hidden] { display: none; }
 #questionEditors .part-answer-space { grid-column: 2; grid-row: 2; justify-self: start; margin-inline-start: -8px; font: inherit; font-size: var(--text-xs); color: var(--text-secondary); }

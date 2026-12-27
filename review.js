@@ -13,19 +13,23 @@ export function emptyPrompt(question) {
 export function questionReferences(assessment) {
   return new Map(indexQuestions(assessment).rows.map(({question,path})=>[question,path]))
 }
-const equationIssues=node=>node.type.startsWith('equation')
-  ? [equationIssue(node.attrs?.latex)].filter(Boolean).map(issue=>['empty','incomplete'].includes(issue)
-    ? 'An equation has an empty box.' : 'An equation is not finished. Open it and check its LaTeX.')
-  : (node.content||[]).flatMap(equationIssues)
+const equations=node=>node.type.startsWith('equation') ? [node] : (node.content||[]).flatMap(equations)
+// Says which equation it is, counting from the first in the same prompt, so it can be opened again.
+const equationIssues=node=>equations(node).flatMap((item,occurrence)=>{
+  const issue=equationIssue(item.attrs?.latex)
+  return issue ? [{occurrence,message:['empty','incomplete'].includes(issue)
+    ? 'An equation has an empty box.' : 'An equation is not finished. Open it and check its LaTeX.'}] : []
+})
 /**
  * Everything a teacher should look at before printing. An issue about one question names it;
  * the others say which part of Test details to open, or that a question is needed.
- * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string,canContinue?:boolean,canLink?:boolean}[]}
+ * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string,occurrence?:number,canContinue?:boolean,canLink?:boolean}[]}
  */
 export function testIssues(assessment) {
   const issues=[]
-  for (const node of assessment.preface||[]) for (const message of equationIssues(node))
-    issues.push({setup:node.attrs?.qePart==='instructions'?'instructions':'title',reference:'Title or instructions',kind:'equation',message})
+  for (const [index,node] of (assessment.preface||[]).entries()) for (const {message,occurrence} of equationIssues(node))
+    issues.push({setup:node.attrs?.qePart==='instructions'?'instructions':'title',reference:'Title or instructions',kind:'equation',message,
+      occurrence:index*100+occurrence})
   const cover=coverTotal(assessment)
   if (cover) issues.push({setup:'title',reference:'Title',kind:'total',canLink:Boolean(cover.link),
     message:`Cover says ${cover.stated} marks. Questions total ${cover.total}.`})
@@ -41,7 +45,7 @@ export function testIssues(assessment) {
       const issue=markIssue(question)
       if (issue) add('marks',issue)
     }
-    for (const message of equationIssues(question.content)) add('equation',message)
+    for (const {message,occurrence} of equationIssues(question.content)) issues.push({question,reference,kind:'equation',message,occurrence})
     const number=repeated.get(question)
     if (number) issues.push({question,reference,kind:'number',message:`The number ${number.label} is used twice.`,canContinue:number.canContinue})
   }

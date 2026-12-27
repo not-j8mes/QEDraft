@@ -31,7 +31,7 @@ import 'mathlive/fonts.css'
 import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {categories,cleanPrintStyle,fonts,titleSpecs} from './model.js'
-import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
+import {drawGraphic,drawWork,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
 import {hiddenPicture,pictureSource,shrinkSource} from './images.js'
 import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
@@ -42,7 +42,6 @@ import {bindMarkInput,explainMarks,marksHidden,marksText,noMarksAdvice} from './
 import {coverTotal,linkedPattern} from './cover-total.js'
 import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
-import {testIssues} from './review.js'
 import {indexQuestions,mainSection,moveInAssessment,numberIssues,pathAfter,planMove,shortLabel} from './question-order.js'
 import {createHistory,packTest,unpackTest} from './history.js'
 import {createFind} from './find.js'
@@ -199,7 +198,7 @@ function saveStatus(message,state='saved') {
   status.title=message
 }
 // A test stays as it is on screen while a dialog, equation or review is using it.
-const busyTest=()=>dialog.open || review.busy || mathEditor.hasDraft() ? active.id : undefined
+const busyTest=()=>dialog.open || review.active || mathEditor.hasDraft() ? active.id : undefined
 function applyMerge({updated,removed,copies}) {
   if (copies.includes(active.id)) {
     testName.show()
@@ -268,7 +267,14 @@ function syncOtherTabs() {
   try {applyMerge(syncLibrary(library,{hold:busyTest()}))}
   catch {showSaveProblem('The saved tests could not be read after a change in another tab. Download a backup to keep this test.')}
 }
+// Moves with every change to the open test, so work that takes a while can tell whether it is still about this version.
+let editRevision=0
+function touch() {
+  editRevision++
+  review.changed()
+}
 function saveSoon(group=null,record=true) {
+  touch()
   if (record) history.record(active,setupEditor?'setup:'+setupSession:group)
   if (transientDrafts.has(active)) {
     transientDrafts.delete(active)
@@ -417,8 +423,7 @@ function showPictures() {
   }
   refreshPictureWarning()
   saveSoon(null,false)
-  if (review.active) review.open()
-  else editor.view.focus()
+  if (!review.active) editor.view.focus()
 }
 function refreshStats() {
   if (!preview) return
@@ -617,25 +622,55 @@ function editPartMarks(question,label) {
   input.focus()
   input.select()
 }
-function updateCheckStatus() {
+// The question being written is only counted once the teacher pauses or leaves it, so a half-typed one is not a problem.
+let checkTimer,checkedQuestion
+function renderCheckStatus(includeCurrent) {
+  clearTimeout(checkTimer)
+  checkedQuestion=selectedId
+  showWordLimits()
   const button=$('checkStatus')
-  const issues=testIssues(active.assessment).filter(({question})=>!question || question.id!==selectedId)
+  const issues=review.checks().filter(({severity,questionId})=>severity==='warning' && (includeCurrent || !questionId || questionId!==selectedId))
   button.hidden=!issues.length || (Boolean(currentEntry()) && !$('editorEmpty').hidden)
-  button.textContent=issues.length+' '+(issues.length===1?'item':'items')+' to check'
-  button.onclick=()=>issues.length&&openIssue(issues[0])
+  const label=issues.length+' '+(issues.length===1?'item':'items')+' to check'
+  if (button.textContent!==label) button.textContent=label
+}
+function updateCheckStatus() {
+  const writing=$('questionEditors').contains(document.activeElement)
+  if (!writing) {renderCheckStatus(true);return}
+  if (checkedQuestion!==selectedId) renderCheckStatus(false)
+  clearTimeout(checkTimer)
+  checkTimer=setTimeout(()=>renderCheckStatus(true),500)
+}
+$('questionEditors').addEventListener('focusout',()=>queueMicrotask(updateCheckStatus))
+$('checkStatus').onclick=()=>{
+  const issue=review.checks().find(({severity})=>severity==='warning')
+  if (issue) openIssue(issue)
+}
+// Selects the numbered equation, picture or diagram of the open question. Parts have their own editors.
+function selectNth(types,occurrence=0) {
+  let count=0,found=null
+  editor.state.doc.descendants((node,pos)=>{
+    if (found===null && types.includes(node.type.name) && count++===occurrence) found=pos
+  })
+  if (found===null) return false
+  editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc,found)).scrollIntoView())
+  return true
 }
 // Goes to the place where something can be put right.
-/** @param {{question?:any,setup?:string,kind:string}} issue */
-function openIssue({question,setup,kind}) {
+/** @param {import('./print-checks.js').PrintCheck} issue */
+function openIssue({target}) {
   if (!finishEditing('issue')) return
-  if (question) {
-    selectQuestion(question.id,true)
-    if (kind==='marks') focusQuestionProperty('marks')
-    if (kind==='number') focusQuestionProperty('numberingChoice')
+  review.leave()
+  if (target?.setup) {openSetupEditor(target.setup);return}
+  if (target?.questionId) {
+    if (!selectQuestion(target.questionId,true)) return
+    const {field,occurrence}=target
+    if (field==='equation') {if (selectNth(['equationInline','equationBlock'],occurrence)) mathEditor.open()}
+    else if (field==='image'||field==='diagram') selectNth([field],occurrence)
+    else if (field==='layout') $('subquestionLayout').focus()
+    else if (field && field!=='prompt') focusQuestionProperty(field)
     return
   }
-  review.leave()
-  if (setup) {openSetupEditor(setup);return}
   if ($('assessmentWorkspace').dataset.mode==='setup') leaveSetup()
   showWorkspacePanel('editor')
   $('addQuestion').focus()
@@ -1150,6 +1185,13 @@ const answers=createAnswerPanel({
     return true
   },openDialog,closeDialog,dialog,
 })
+// Most spacing only changes how the page is drawn. `recompose` is for the sizes that are part of its rows.
+function styleChanged(recompose) {
+  applyAssessmentStyle()
+  paginator.settings()
+  if (recompose) updateAssessment()
+  else saveSoon()
+}
 function applyAssessmentStyle() {
   const {font,size,printStyle}=active.assessment
   const style=document.documentElement.style
@@ -1164,6 +1206,7 @@ function switchDocument(next,saveSelection=true) {
   if (!finishEditing('switch') || !canSwitchTest()) return false
   answers.close()
   review.leave()
+  editRevision++
   dismissExpandedPreview()
   if (preview) {
     selectionByTest.set(active,selectedId)
@@ -1204,7 +1247,7 @@ function switchDocument(next,saveSelection=true) {
     element:$('printEditor'),extensions:editorExtensions(false),content:active.doc,editable:false,
     editorProps:{attributes:{role:'document'}},
   })
-  paginator=createPaginator(preview,()=>active.page,()=>zoom,runningFields)
+  paginator=createPaginator(preview,()=>active.page,()=>zoom,runningFields,layoutChanged)
   if (previewRequested) fitAutomaticPreview()
   paginator.settings()
   paintSelection()
@@ -1247,6 +1290,7 @@ function pageChanged(attrs) {
   active.page=cleanPage({...active.page,...attrs})
   paginator.settings()
   saveSoon()
+  showWordLimits()
 }
 function restoreSelection() {
   const returnSelection=dialogs.selection
@@ -1408,13 +1452,18 @@ function setZoom(value,manual=true) {
 }
 
 const review=createReviewPanel({
-  getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
+  getDocument:()=>active,getRevision:()=>editRevision,getPreview:()=>preview,getPaginator:()=>paginator,captureView,restoreView,
   finishEditing:()=>{
     if (!finishEditing('review')) return false
+    cancelDrag()
     answers.close()
     return true
-  },showError,clearError,openDialog,closeDialog,openIssue,navigatePreviewPage,
-  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,linkTotal,
+  },openDialog,closeDialog,openIssue,navigatePreviewPage,checksChanged:()=>{if (preview) renderCheckStatus(true)},
+  setPreviewVisibility,previewExpanded,setCleanPreview,fitPreview,syncOtherTabs,showPictures,linkTotal,
+  continueNumbering:id=>{
+    const entry=entries(active.assessment).find(({question})=>question.id===id)
+    if (entry) continueNumbering(entry.question)
+  },
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>finishEditing('download'),offerCommitted,
@@ -1451,7 +1500,7 @@ const headerMarks=bindMarkInput($('questionMarks'),{
   change:setQuestionMarks,restore:restoreQuestionMarks,
 })
 const mountRunningPanel=createRunningPanel({
-  getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,
+  getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,onLayout,
 })
 const mathEditor=createMathEditor({
   getEditor:surfaceEditor,isPrivate:target=>target===answers.editor,
@@ -1588,43 +1637,40 @@ $('keepHidden').onclick=()=>{keptHidden.add(active);refreshPictureWarning();edit
 $('dismissStorage').onclick=()=>{$('storageWarning').hidden=true;editor.view.focus()}
 $('downloadLibrary').hidden=libraryRecovery(library).raw===null || !libraryRecovery(library).error
 $('downloadLibrary').onclick=()=>downloadFile(libraryRecovery(library).raw,'qedraft-library-recovery.json')
+// Word has no setting for these, so it falls back to the usual one.
+function wordLimits() {
+  const limits=[]
+  const overrides=Object.values(runningSettings(active.page).pageOverrides||{})
+  if (overrides.some(page=>['header','footer'].some(region=>page[region]||page.divider||page[region+'DividerMode'])))
+    limits.push('Headers and footers set for one page only are not kept.')
+  const aligned=node=>node.type==='diagram' && ['Center','Right'].includes(node.attrs?.position) || Boolean(node.content?.some(aligned))
+  if (aligned(active.doc)) limits.push('Diagrams move to the left.')
+  return limits.length ? limits.join(' ')+' For the exact pages, print or save a PDF.' : ''
+}
+function showWordLimits() {
+  const text=wordLimits()
+  for (const note of document.querySelectorAll('.word-limits')) {
+    note.textContent=text
+    note.hidden=!text
+  }
+}
 let wordExportInProgress=false
 async function downloadWord() {
   if (wordExportInProgress || !finishEditing('download')) return
   wordExportInProgress=true
-  const title=active.title
+  wordExportInProgress=true
+  const test=active,title=active.title
   const page=structuredClone(active.page)
   const {font,size}=active.assessment
-  const doc=preview.state.doc
+  const doc=editor.schema.nodeFromJSON(active.doc)
+  const names=new Map(indexQuestions(active.assessment).rows.map(({id,path})=>[id,path]))
   const {picturesBlocked}=active
   const metadata=runningFields()
   const style=getComputedStyle(document.documentElement)
   const margins={top:parseFloat(style.getPropertyValue('--mt'))||page.top,
     bottom:parseFloat(style.getPropertyValue('--mb'))||page.bottom}
-  await showProgress('Preparing Word file…')
-  try {
-    const {exportWordFile,wordEquationFallbacks}=await import('./word-export.js')
-    const fallback=await wordEquationFallbacks(doc)
-    if (fallback.size) {
-      const labels=[...fallback].map(id=>{
-        const item=entries(active.assessment).find(({question})=>question.id===id)
-        return item?'Question '+item.label:'Title or instructions'
-      })
-      const body=element('div','dialog-fields')
-      body.append(element('p','','Word will show some equations as editable source text. Page breaks may change. Use Review & print to preserve the printed appearance.'),
-        element('p','',[...new Set(labels)].join(', ')))
-      clearNotice()
-      openDialog('Check Word download',body,()=>saveWord(),'Download for Word')
-    } else await saveWord()
-    async function saveWord() {
-      let leftOut=0
-      const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata,picturesBlocked,leaveOut:()=>{leftOut++}})
-      downloadFile(blob,fileName(title,'.docx'))
-      persist()
-      if (!leftOut) notify('Word file ready')
-      else notify(`Word file ready. ${leftOut===1?'1 picture':leftOut+' pictures'} from other websites ${leftOut===1?'was':'were'} left out${picturesBlocked?' because pictures are hidden':''}.`,null,12000)
-    }
-  } catch (error) {
+  const release=()=>{wordExportInProgress=false}
+  const failed=error=>{
     console.error(error)
     clearNotice()
     const body=element('div','dialog-fields')
@@ -1633,8 +1679,38 @@ async function downloadWord() {
     backup.onclick=downloadEditable
     body.append(element('p','','The Word file could not be prepared. Your test is still open.'),backup)
     openDialog('Word download failed',body,()=>{closeDialog();downloadWord()},'Try again')
-  } finally {
-    wordExportInProgress=false
+  }
+  try {
+    await showProgress('Preparing Word file…')
+    const {exportWordFile,wordEquationFallbacks}=await import('./word-export.js')
+    const fallback=await wordEquationFallbacks(doc)
+    const saveWord=async()=>{
+      try {
+        let leftOut=0
+        const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata,picturesBlocked,leaveOut:()=>{leftOut++}})
+        downloadFile(blob,fileName(title,'.docx'))
+        persist()
+        if (!leftOut) notify('Word file ready')
+        else notify(`Word file ready. ${leftOut===1?'1 picture':leftOut+' pictures'} from other websites ${leftOut===1?'was':'were'} left out${picturesBlocked?' because pictures are hidden':''}.`,null,12000)
+      } catch (error) {failed(error)}
+      finally {release()}
+    }
+    if (!fallback.size) {await saveWord();return}
+    clearNotice()
+    // Another test was opened while this one was being checked, so its question no longer belongs on screen.
+    if (active!==test) {release();return}
+    const body=element('div','dialog-fields')
+    body.append(element('p','','Word will show some equations as editable source text. Page breaks may change. Use Review & print to preserve the printed appearance.'),
+      element('p','',[...new Set([...fallback].map(id=>names.get(id)||'Title or instructions'))].join(', ')))
+    if (wordLimits()) body.append(element('p','mark-warning',wordLimits()))
+    let confirmed=false
+    openDialog('Check Word download',body,()=>{confirmed=true;closeDialog();saveWord()},'Download for Word')
+    // Cancelling, or a dialog that could not open, lets the download be started again.
+    if (dialog.open) dialog.addEventListener('close',()=>{if (!confirmed) release()},{once:true})
+    else release()
+  } catch (error) {
+    release()
+    failed(error)
   }
 }
 let filePlace=null
@@ -1682,7 +1758,7 @@ $('fileInput').onchange=async event=>{
   }
 }
 document.querySelector('.page-stage').addEventListener('dblclick',event=>{
-  if (dialog.open) return
+  if (dialog.open || review.active) return
   const style=getComputedStyle(document.documentElement)
   const zoom=Number(style.getPropertyValue('--zoom'))
   const top=parseFloat(style.getPropertyValue('--mt'))*zoom
@@ -1734,7 +1810,7 @@ function insertTitleTemplate() {
 }
 const {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
   =createSetupPanels({getDocument:()=>active,getSchema:()=>editor.schema,updateAssessment,pageChanged,
-    fitAutomaticPreview,applyAssessmentStyle,layoutChoices})
+    fitAutomaticPreview,applyAssessmentStyle,styleChanged,layoutChoices})
 const setupTitles={typography:'Typography',templates:'Templates',markDisplay:'Marks & numbering',totals:'Mark totals',defaults:'Question defaults',title:'Test title & student information',running:'Page headers & footers',layout:'Page layout & formatting',instructions:'Student instructions'}
 function closeSetupEditor() {
   disposeSetup()
@@ -1748,6 +1824,7 @@ function closeSetupEditor() {
 let lastSetupSection='title'
 function openSetupEditor(kind,variant) {
   if (!finishEditing('setup')) return
+  review.leave()
   if (!setupEditor) {
     setupSnapshot={assessment:structuredClone(active.assessment),page:structuredClone(active.page)}
     setupSession++
@@ -2456,6 +2533,39 @@ const answerSpaces=[
   ['None','None',96],['One line','Answer line',28],['Lined space','Lined',96],
   ['Room for working','Blank',144],['Graph paper','Graph paper',144],['Coordinate plane','Coordinate plane',144],
 ]
+// How small and how tall each kind can print. A saved height outside this prints at the nearest one.
+const spaceLimits=work=>work==='Coordinate plane'?[65,650]:[16,768]
+const printedHeight=({work,height})=>{
+  const [least,most]=spaceLimits(work)
+  return Math.max(least,Math.min(most,height))
+}
+const inches=pixels=>+(pixels/96).toFixed(2)
+// Draws the space the way it prints, small enough for the panel.
+function drawSpaceSample(host,{work,height}) {
+  const scale=Math.min(.45,110/height)
+  const paper=element('div','answer-sample-paper')
+  const width=work==='Coordinate plane'?graphicDefaults.width:480
+  paper.style.cssText=`zoom:${scale};width:${width}px`
+  host.style.width=Math.ceil(width*scale)+2+'px'
+  paper.append(work==='Coordinate plane'?drawGraphic({...graphicDefaults,height}):drawWork(work,height))
+  host.style.height=Math.ceil(height*scale)+2+'px'
+  host.replaceChildren(paper)
+}
+// Says what a page choice does when the page itself decides otherwise.
+function renderPageChoices() {
+  const entry=currentEntry(),hint=$('pageChoiceHint')
+  if (!entry || !hint) return
+  const {question,parent}=entry
+  const pages=paginator.getSnapshot().pages.filter(page=>page.questions.includes(question.id))
+  const lines=[]
+  if (question.breakBefore && parent) lines.push('Parts beside this one move to the new page too.')
+  if (question.keep && pages.length>1 && !parent && !holdsBreak(question))
+    lines.push(`This question is too tall for one page, so it continues on page ${pages[1].page}.`)
+  hint.textContent=lines.join(' ')
+  hint.hidden=!lines.length
+}
+const holdsNode=(node,type)=>node.type===type || Boolean(node.content?.some(child=>holdsNode(child,type)))
+const holdsBreak=question=>holdsNode(question.content,'pageBreak') || question.children.some(child=>child.breakBefore || holdsBreak(child))
 // Lines or graph paper can also be placed in the question itself, apart from the answer space below it.
 const holdsSpace=node=>node.type==='workingSpace' || Boolean(node.content?.some(holdsSpace))
 const hasSpaceInText=question=>holdsSpace(question.content)
@@ -2483,7 +2593,7 @@ function renderQuestionProperties(entry) {
   for (const [label,onClick] of choices) $('propertyTotal').append(' ',actionButton({label,variant:'secondary',onClick}))
   const host=$('propertyFields')
   const values=()=>{
-    const result={start:0,format:'',...question,height:+(question.height/96).toFixed(2),marks:question.marks??''}
+    const result={start:0,format:'',...question,height:inches(printedHeight(question)),marks:question.marks??''}
     return result
   }
   if (host.dataset.question!==question.id) {
@@ -2497,11 +2607,16 @@ function renderQuestionProperties(entry) {
     const sample=element('div','answer-sample')
     sample.setAttribute('aria-hidden','true')
     const sizes=element('div','answer-sizes')
+    const caption=element('p','field-hint answer-caption')
+    caption.id='answerSpaceNote'
+    basics.querySelector('[name=work]').setAttribute('aria-describedby',caption.id)
     for (const [label,delta] of [['Less space',-24],['More space',24]]) {
       const button=element('button','secondary',label)
       button.type='button'
       button.onclick=()=>{
-        question.height=Math.max(16,Math.min(768,question.height+delta))
+        const height=printedHeight({work:question.work,height:Number(printedHeight(question))+Number(delta)})
+        if (height===question.height) return
+        question.height=height
         updateAssessment()
       }
       sizes.append(button)
@@ -2509,14 +2624,18 @@ function renderQuestionProperties(entry) {
     const custom=element('details')
     custom.append(element('summary','','Custom size'),control(num('height','Height (inches)',data.height,16/96,8,'any')))
     sizes.append(custom)
-    basics.append(sample,sizes)
+    const placing=element('fieldset','page-choices')
+    const hint=element('p','field-hint')
+    hint.id='pageChoiceHint'
+    placing.append(element('legend','sr-only','Page breaks'),
+      ...[['keep','Keep together'],['breakBefore','Start on a new page']].map(([key,label])=>control({key,label,type:'checkbox',value:data[key]})),hint)
+    for (const input of placing.querySelectorAll('input')) input.setAttribute('aria-describedby',hint.id)
+    basics.append(sample,caption,sizes,placing)
     host.replaceChildren(basics)
     const additional=element('details','more-properties')
     additional.open=advancedPropertiesOpen
     additional.ontoggle=()=>{if (additional.isConnected) advancedPropertiesOpen=additional.open}
     additional.append(element('summary','','Question options'),fields([
-      {key:'keep',label:'Keep question together',type:'checkbox',value:data.keep},
-      {key:'breakBefore',label:'Start on a new page',type:'checkbox',value:data.breakBefore},
       {key:'unmarked',label:'No marks',type:'checkbox',value:question.unmarked},
       field('category','Category',data.category,categories.map(name=>[name||'None',name])),
       num('start','Start number (0 continues)',question.start||0,0,9999),
@@ -2554,7 +2673,11 @@ function renderQuestionProperties(entry) {
         return
       }
       if (name==='work') {question.work=value;question.height=answerSpaces.find(([,key])=>key===value)[2]}
-      else if (name==='height'&&value) question.height=Math.round(Number(value)*96)
+      else if (name==='height'&&value) {
+        // The size shown is rounded, so leaving it as it was keeps the exact one.
+        if (Number(value)===inches(printedHeight(question))) return
+        question.height=printedHeight({work:question.work,height:Math.round(Number(value)*96)})
+      }
       else if (['start','markFormat'].includes(name)) question[name]=Number(value)
       else if (name==='format') {
         if (value&&!/%[1aAiI]/.test(value)) {
@@ -2574,9 +2697,20 @@ function renderQuestionProperties(entry) {
   }
   host.querySelector('[name=work] [value=None]').textContent=hasSpaceInText(question)?'In the text':'None'
   const sample=host.querySelector('.answer-sample')
-  sample.dataset.work=question.work
   sample.hidden=question.work==='None'
-  sample.style.height=Math.max(20,Math.min(90,question.height/3))+'px'
+  const height=printedHeight(question)
+  if (sample.dataset.work!==question.work || sample.dataset.height!==String(height)) {
+    sample.dataset.work=question.work
+    sample.dataset.height=String(height)
+    if (sample.hidden) sample.replaceChildren()
+    else drawSpaceSample(sample,{work:question.work,height})
+  }
+  $('answerSpaceNote').textContent=!sample.hidden ? `Below the prompt · ${inches(height)} in tall`
+    : hasSpaceInText(question) ? 'In the text. Select it in the prompt to change it.' : ''
+  $('answerSpaceNote').hidden=!$('answerSpaceNote').textContent
+  const [least,most]=spaceLimits(question.work)
+  Object.assign(host.querySelector('[name=height]'),{min:String(Math.ceil(least/96*100)/100),max:String(Math.floor(most/96*100)/100)})
+  renderPageChoices()
   host.querySelector('.answer-sizes').hidden=sample.hidden
   const data=values()
   const advice=noMarksAdvice(question)
@@ -2801,7 +2935,7 @@ const tableActions={
   'Toggle header row':'toggleHeaderRow','Merge selected cells':'mergeCells','Split cell':'splitCell','Delete table':'deleteTable',
 }
 function changeHistory(direction) {
-  if (finishEditing('history')) history.step(active,direction)
+  if (!review.active && finishEditing('history')) history.step(active,direction)
 }
 const actions={
   undo:()=>changeHistory('undo'),redo:()=>changeHistory('redo'),
@@ -2814,7 +2948,7 @@ const actions={
   exportWord:downloadWord,
   answerKey:()=>answers.list(),
   import:()=>chooseFile('import'),
-  print:()=>review.open(),
+  print:()=>review.active ? review.print($('reviewPrint')) : review.open(),
   deleted:recentlyDeleted,
   delete:()=>openDialog('Delete test',element('p','',`Move “${active.title}” to Recently deleted?`),()=>{
     if (!canSwitchTest()) return false
@@ -3001,10 +3135,18 @@ $('docName').addEventListener('change',()=>testName.offerPrinted())
 $('outlineToggle').onclick=$('setupOutlineToggle').onclick=actions.outline
 $('closeOutline').onclick=actions.outline
 $('printBtn').onclick=actions.print
-$('printFromPreview').onclick=()=>review.active?review.print(false):review.open()
-$('reviewPrint').onclick=()=>review.print(false)
-$('reviewPdf').onclick=()=>review.print(true)
-$('backToWriting').onclick=()=>{review.leave();focusWriting()}
+$('printFromPreview').onclick=actions.print
+for (const id of ['reviewPrint','reviewPdf']) $(id).onclick=()=>review.print($(id))
+$('reviewRetry').onclick=review.retry
+$('backToWriting').onclick=()=>{
+  const opener=review.leave()
+  if ($('assessmentWorkspace').dataset.mode==='setup') returnFocus(opener)
+  else focusWriting()
+}
+const returnFocus=opener=>{
+  const usable=opener!==document.body && opener?.isConnected && !opener.closest('[inert]') && opener.checkVisibility()
+  ;(usable ? opener : $('printBtn')).focus({preventScroll:true})
+}
 $('zoomMinus').onclick=actions.zoomout
 $('zoomPlus').onclick=actions.zoomin
 $('zoomValue').onclick=actions.zoomreset
@@ -3014,7 +3156,8 @@ document.addEventListener('keydown',event=>{
   if (event.defaultPrevented || dialog.open || event.target.closest?.('.inline-equation-editor') || (!event.metaKey&&!event.ctrlKey)) return
   const shortcut={f:'find',n:'new',o:'open',p:'print',s:'save',z:event.shiftKey?'redo':'undo',y:'redo'}[event.key.toLowerCase()]
   if (['undo','redo'].includes(shortcut) && event.target.matches('input,textarea')) return
-  if (shortcut && !event.altKey && !(shortcut==='find' && setupEditor)) {
+  // While pages are being checked, the browser's own Find is the useful one.
+  if (shortcut && !event.altKey && !(shortcut==='find' && (setupEditor || review.active))) {
     event.preventDefault()
     if (shortcut==='save') {if (persist()&&!transientDrafts.has(active)) notify('Saved in this browser.')}
     else actions[shortcut]()
@@ -3135,6 +3278,25 @@ function capturePreviewPosition() {
 function restorePreviewPosition(position) {
   if (!position) return
   $('pdfPreview').querySelector('.workspace').scrollTo(position)
+}
+// What the screen looked like before Review took it over.
+function captureView() {
+  const workspace=$('assessmentWorkspace')
+  return {shown:previewRequested,expanded:workspace.classList.contains('preview-expanded'),clean:cleanPreview.getAttribute('aria-pressed')==='true',
+    zoom,sizing:previewSizing,position:capturePreviewPosition(),opener:document.activeElement,
+    scroll:[...workspace.querySelectorAll('.assessment-outline *,.question-panel,.question-panel *')].filter(node=>node.scrollTop).map(node=>[node,node.scrollTop])}
+}
+function restoreView(view) {
+  setCleanPreview(view.clean)
+  setPreviewVisibility(view.shown,false)
+  if (!view.expanded) dismissExpandedPreview()
+  else {
+    previewSizing=view.sizing
+    setZoom(view.zoom,false)
+    $('printFromPreview').hidden=false
+    requestAnimationFrame(()=>restorePreviewPosition(view.position))
+  }
+  for (const [node,top] of view.scroll) node.scrollTop=top
 }
 let previewOpener=null
 function setPreviewVisibility(enabled,remember=true) {
@@ -3259,7 +3421,7 @@ function showPreview() {
 }
 $('previewToggle').onclick=showPreview
 $('closePreview').onclick=()=>{
-  if (review.active) {review.leave();$('printBtn').focus();return}
+  if (review.active) {returnFocus(review.leave());return}
   setPreviewVisibility(false)
   const opener=previewOpener!==document.body && previewOpener?.isConnected && previewOpener.getClientRects().length ? previewOpener
     : compactWorkspace.matches?document.querySelector('[data-workspace-panel=preview]'):$('previewToggle')
@@ -3448,6 +3610,9 @@ const cleanPreview=$('cleanPreview')
 function setCleanPreview(clean) {
   $('pdfPreview').classList.toggle('clean-preview',clean)
   cleanPreview.setAttribute('aria-pressed',String(clean))
+  // Both copies of the pages stay in place, but only the visible one is read out.
+  if (clean) {$('sheets').removeAttribute('aria-hidden');$('printEditor').setAttribute('aria-hidden','true')}
+  else {$('sheets').setAttribute('aria-hidden','true');$('printEditor').removeAttribute('aria-hidden')}
   $('previewContext').hidden=clean
 }
 setCleanPreview(preferences.cleanPreview===true)
@@ -3457,15 +3622,23 @@ cleanPreview.onclick=()=>{
   rememberWorkspace({cleanPreview:clean})
 }
 const previewPage=$('previewPage')
-function syncPreviewPage() {
-  const [current,count]=($('pageStatus').textContent.match(/\d+/g)||[1,1]).map(Number)
-  if (previewPage.options.length!==count)
-    previewPage.replaceChildren(...Array.from({length:count},(_,index)=>option(String(index+1))))
-  previewPage.value=String(current)
-  $('pageCount').textContent='of '+count
-  $('previousPage').disabled=current<=1
-  $('nextPage').disabled=current>=count
-  if (previewRequested) review.renderSummary()
+const layoutListeners=new Set()
+function onLayout(listener) {
+  layoutListeners.add(listener)
+  return ()=>layoutListeners.delete(listener)
+}
+function layoutChanged({currentPage,pageCount}) {
+  const label=`Page ${currentPage} of ${pageCount}`
+  if ($('pageStatus').textContent!==label) $('pageStatus').textContent=label
+  if (previewPage.options.length!==pageCount)
+    previewPage.replaceChildren(...Array.from({length:pageCount},(_,index)=>option(String(index+1))))
+  previewPage.value=String(currentPage)
+  $('pageCount').textContent='of '+pageCount
+  $('previousPage').disabled=currentPage<=1
+  $('nextPage').disabled=currentPage>=pageCount
+  if (previewRequested) review.layoutChanged()
+  renderPageChoices()
+  layoutListeners.forEach(listener=>listener())
 }
 function navigatePreviewPage(value) {
   const target=$('sheets').children[Number(value)-1]
@@ -3476,8 +3649,6 @@ function navigatePreviewPage(value) {
 previewPage.onchange=()=>navigatePreviewPage(previewPage.value)
 $('previousPage').onclick=()=>navigatePreviewPage(Number(previewPage.value)-1)
 $('nextPage').onclick=()=>navigatePreviewPage(Number(previewPage.value)+1)
-new MutationObserver(syncPreviewPage).observe($('pageStatus'),{childList:true,subtree:true,characterData:true})
-syncPreviewPage()
 $('fitPreview').onclick=()=>{previewSizing='width';fitPreview()}
 $('fitPage').onclick=()=>{previewSizing='page';fitPreview(true)}
 const fullscreenWorkspace=document.querySelector('.app-shell')
@@ -3524,7 +3695,7 @@ document.addEventListener('fullscreenchange',()=>{
 document.addEventListener('keydown',event=>{
   if (event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open]')&&
       $('assessmentWorkspace').classList.contains('preview-expanded')&&!document.fullscreenElement) {
-    if (review.active) {review.leave();$('printBtn').focus();return}
+    if (review.active) {returnFocus(review.leave());return}
     dismissExpandedPreview()
     $('expandPreview').focus()
   }
@@ -3545,6 +3716,8 @@ function previewAtom(element,type) {
   return found
 }
 let suppressPreviewClick=false
+// Puts back an answer space or diagram that is still being dragged.
+let cancelDrag=()=>{}
 $('printEditor').addEventListener('click',event=>{
   if (suppressPreviewClick) return
   if (review.active) return
@@ -3565,7 +3738,7 @@ $('printEditor').addEventListener('click',event=>{
 })
 $('printEditor').addEventListener('pointerdown',event=>{
   const target=event.target.closest('.working-space,.diagram')
-  if (!target) return
+  if (!target || review.active) return
   const box=target.getBoundingClientRect()
   const generated=target.dataset.qeid ? JSON.parse(target.dataset.qeid) : ''
   const diagram=target.classList.contains('diagram')&&!generated
@@ -3581,7 +3754,8 @@ $('printEditor').addEventListener('pointerdown',event=>{
   const previous=target.style[property]
   const original=generated?question.height:JSON.parse(target.dataset[property])
   let moved=false
-  const dimension=pointer=>Math.max(diagram?100:16,Math.min(diagram?1200:768,
+  const [least,most]=diagram?[100,1200]:spaceLimits(generated?question.work:'Blank')
+  const dimension=pointer=>Math.max(least,Math.min(most,
     Math.round(original+((diagram?pointer.clientX:pointer.clientY)-start)/(zoom/100))))
   const move=pointer=>{
     moved ||= Math.abs((diagram?pointer.clientX:pointer.clientY)-start)>3
@@ -3591,6 +3765,7 @@ $('printEditor').addEventListener('pointerdown',event=>{
     document.removeEventListener('pointermove',move)
     document.removeEventListener('pointerup',finish)
     document.removeEventListener('pointercancel',cancel)
+    cancelDrag=()=>{}
   }
   const finish=pointer=>{
     cleanup()
@@ -3610,6 +3785,7 @@ $('printEditor').addEventListener('pointerdown',event=>{
     }
   }
   const cancel=()=>{cleanup();target.style[property]=previous}
+  cancelDrag=cancel
   document.addEventListener('pointermove',move)
   document.addEventListener('pointerup',finish,{once:true})
   document.addEventListener('pointercancel',cancel,{once:true})
