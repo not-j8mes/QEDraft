@@ -14,7 +14,6 @@ try {
  const page=await browser.newPage({viewport:{width:1500,height:1000},acceptDownloads:true})
  const errors=[]; page.on('pageerror',e=>errors.push(e.message))
  await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'})
- const menu=async(name,action)=>{await page.locator('.top-actions').getByRole('button',{name,exact:true}).click(); await page.locator(`.menu-wrap.open [data-action="${action}"]`).first().click()}
  await page.locator('.top-actions').getByRole('button',{name:'My tests',exact:true}).click()
  await page.getByRole('button',{name:'Open a backup…',exact:true}).click()
  await page.locator('#fileInput').setInputFiles(`${source}/MCR3U Trigonometry Part 1.qedraft`)
@@ -38,7 +37,7 @@ try {
    const editor=page.locator('#editor .ProseMirror')
    const selected=await editor.evaluate(node=>{
      const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT); let text
-     while(text=walker.nextNode()){const match=text.textContent.match(/\s*\[\d+(?:\s+marks?)?\]\s*$/i);if(match){const hard=text.previousSibling?.tagName==='BR'||Boolean(text.previousSibling?.classList?.contains('hard-break'));node.focus();const range=document.createRange();range.setStart(text,match.index);range.setEnd(text,text.length);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);return hard?'hard':true}}
+     while((text=walker.nextNode())){const match=text.textContent.match(/\s*\[\d+(?:\s+marks?)?\]\s*$/i);if(match){const hard=text.previousSibling?.tagName==='BR'||Boolean(text.previousSibling?.classList?.contains('hard-break'));node.focus();const range=document.createRange();range.setStart(text,match.index);range.setEnd(text,text.length);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);return hard?'hard':true}}
      return false
    })
    if(selected) {await page.keyboard.press('Backspace');if(i===12||selected==='hard')await page.keyboard.press('Backspace')}

@@ -86,10 +86,12 @@ export function createSetupPanels({
       updateAssessment()
     }
     panel.append(numbering)
-    for (const [index,label,options] of [
+    /** @type {[number,string,string[][]][]} */
+    const partStyles=[
       [0,'Part numbering',[['a)  b)  c)','%a)'],['a.  b.  c.','%a.'],['(a)  (b)  (c)','(%a)']]],
       [1,'Smaller part numbering',[['i)  ii)  iii)','%i)'],['i.  ii.  iii.','%i.'],['(i)  (ii)  (iii)','(%i)']]],
-    ]) {
+    ]
+    for (const [index,label,options] of partStyles) {
       const setting=control(field('partNumbering',label,data.partNumbering?.[index]||options[0][1],options))
       setting.querySelector('select').onchange=event=>{
         data.partNumbering ||= []

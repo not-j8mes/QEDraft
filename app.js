@@ -318,7 +318,7 @@ const Keybindings=Extension.create({
       },
       'Mod-Enter':()=>actions.pagebreak(),
       'Mod-Alt-e':()=>actions.equation(),
-      'Mod-Alt-q':()=>actions.question(),
+      'Mod-Alt-q':()=>{actions.question();return true},
       'Mod-Alt-m':()=>{
         const current=currentEntry()
         if (!current) return false
@@ -993,6 +993,7 @@ function insert(node,replace=false) {
   if (editor.state.selection instanceof NodeSelection) {
     const {doc,selection:{to}}=editor.state
     const after=doc.resolve(to)
+    // @ts-expect-error The library does not list `valid` in its types.
     const next=!after.nodeAfter?.isTextblock && GapCursor.valid(after) ? new GapCursor(after) : Selection.findFrom(after,1,true)
     if (next) editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView())
   }
@@ -1056,6 +1057,7 @@ $('questionEditors').addEventListener('contextmenu',event=>{
   if (!target) return
   event.preventDefault()
   menuReturnFocus=editor.view.dom
+  /** @type {[string,()=>void][]} */
   const items=[
     ['Continue numbering',()=>setNumbering(editor,target,0)],
     ['Restart numbering',()=>setNumbering(editor,target,1)],
@@ -1804,6 +1806,7 @@ function deleteQuestion(entry) {
     applyQuestionDeletion(entry)
   },'Delete')
 }
+/** @returns {[string,()=>void,boolean?][]} */
 function questionActionsFor(entry) {
   const {question,items,section,level}=entry
   const index=items.indexOf(question)
@@ -2035,7 +2038,9 @@ function subquestionLayoutDialog(parent) {
         item.ondragend=()=>{dragging=null;grid.querySelectorAll('[data-drop]').forEach(node=>delete node.dataset.drop)}
         const index=parent.children.indexOf(question)
         const order=element('div','layout-order')
-        for (const [delta,icon,desc] of [[-1,'←','earlier'],[1,'→','later']]) {
+        /** @type {[number,string,string][]} */
+        const directions=[[-1,'←','earlier'],[1,'→','later']]
+        for (const [delta,icon,desc] of directions) {
           const button=layoutButton(icon,()=>move(question.id,parent.children[index+(delta<0?-1:2)]?.id))
           button.setAttribute('aria-label',`Move ${label} ${desc}`)
           button.disabled=index+delta<0||index+delta>=parent.children.length
@@ -2230,6 +2235,7 @@ function focusQuestionProperty(key) {
   if (group) group.open=true
   input?.focus()
 }
+/** @param {{heading:string,label:string,key:string,applyLabel:string,describe:(item:any)=>string,warning?:string,apply:(item:any)=>void}} options */
 function reuseDialog({heading,label,key,applyLabel,describe,warning,apply}) {
   const items=library[key]||[]
   if (!items.length) return openDialog(heading,element('p','','Nothing saved for reuse yet.'),()=>{},'Done')
@@ -2644,14 +2650,14 @@ for (const [key,icon] of Object.entries({
 }
 const appSettings=$('appSettings')
 appSettings.replaceChildren(interfaceIcon(SlidersHorizontal),element('span','settings-help-label','Settings & Help'))
-for (const [id,icon,size=16] of [
+/** @type {[string,any,number][]} */
+const smallIcons=[
   ['modalClose',X,18],
   ['previousQuestion',ChevronLeft,16],['nextQuestion',ChevronRight,16],
   ['previousPage',ChevronLeft,15],['nextPage',ChevronRight,15],
   ['zoomMinus',Minus,15],['zoomPlus',Plus,15],
-]) {
-  $(id)?.replaceChildren(interfaceIcon(icon,size))
-}
+]
+for (const [id,icon,size] of smallIcons) $(id)?.replaceChildren(interfaceIcon(icon,size))
 $('questionActions').prepend(interfaceIcon(MoreHorizontal,16))
 document.querySelector('.outline-create .menu-trigger')?.prepend(interfaceIcon(ChevronDown,14))
 $('insertMenuToggle')?.replaceChildren(document.createTextNode('Insert '),interfaceIcon(ChevronDown,14))
@@ -2896,6 +2902,7 @@ $('outlineItems').addEventListener('keydown',event=>{
 })
 $('guideButton').onclick=()=>{
   const content=element('div','guide-content')
+  /** @type {[string,string,(()=>void)?][]} */
   const steps=[
     ['How do I add answer lines?','Choose One line or Lined space in Answer space. The sample shows what will appear beneath the prompt.',()=>{leaveSetup();focusQuestionProperty('work')}],
     ['Where is my test?','Open My tests in this browser on this computer. Download a backup to open an editable copy elsewhere.',()=>chooseDocument()],

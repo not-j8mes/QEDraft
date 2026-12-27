@@ -15,6 +15,7 @@ export const markFormats = ['[4 marks]','[4]','(4 marks)','/4','(4)']
 export function markText({value,format}) {
   return (markFormats[format] || markFormats[0]).replace('4',String(value)).replace(' marks',value===1?' mark':' marks')
 }
+/** @type {[number,string][]} */
 const romanValues = [[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']]
 function roman(n) {
   let text = ''
@@ -69,6 +70,7 @@ export function assessment(doc) {
   return {labels,questionCount,total:Number(total.toFixed(6))}
 }
 
+/** @type {[string,string,number,number,number][]} */
 export const printStyleFields = [
   ['mathScale','Math size (% of body text)',112,80,180],
   ['labelWidth','Main number gutter (em)',2.35,1.5,8],

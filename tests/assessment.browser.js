@@ -14,10 +14,6 @@ try {
   await page.goto(process.env.QEDRAFT_TEST_URL || 'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded',timeout:30000})
   const editor=page.locator('#editor .ProseMirror')
   await editor.waitFor()
-  const menu=async (name,action)=>{
-    await page.getByRole('button',{name,exact:true}).click()
-    await page.locator(`.menu-wrap.open [data-action="${action}"]`).click()
-  }
   const inputDocument=async (title,content)=>{
     await page.evaluate(({title,content})=>{
       const file={format:'qedraft',version:1,title,page:{},doc:{type:'doc',content}}

@@ -23,6 +23,7 @@ export function savePreferences(preferences,changes,storage) {
   } catch {}
 }
 export function cleanPage(raw) {
+  /** @type {any} */
   const page={...defaultPage}
   if (!raw || typeof raw!=='object') return page
   if (Object.hasOwn(pageSizes,raw.paper)) page.paper=raw.paper
@@ -170,6 +171,7 @@ function mergeLibrary(library,read,theirs,hold) {
   return {result,stored}
 }
 // Bring in what other tabs saved, without writing anything.
+/** @param {any} library @param {{hold?:string}} [options] */
 export function syncLibrary(library,{hold}={}) {
   const read=libraryReads.get(library)
   if (read.error) throw read.error
@@ -179,6 +181,7 @@ export function syncLibrary(library,{hold}={}) {
   read.raw=current
   return result
 }
+/** @param {any} library @param {{hold?:string}} [options] */
 export function saveLibrary(library,{hold}={}) {
   const read=libraryReads.get(library)
   if (read.error) throw read.error

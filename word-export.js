@@ -21,6 +21,7 @@ const borderless={top:noBorder,bottom:noBorder,left:noBorder,right:noBorder,insi
 const transparentMargins={top:0,bottom:0,left:0,right:0}
 
 function mathElement(name,children) {
+  // @ts-expect-error The library marks this as abstract, but it writes any tag.
   const result=new XmlComponent('m:'+name)
   for (const child of children) result.addChildElement(child)
   return result
@@ -211,6 +212,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
     let pendingLabel=context.label
     for (const node of nodes||[]) {
       const attrs=node.attrs||{}
+      /** @type {any} */
       const next={...context,label:pendingLabel}
       if (pendingLabel && !['paragraph','heading','question','assessmentGroup','columns','subquestionRow'].includes(node.type)) {
         blocks.push(paragraph({},next,{keepNext:true}))
@@ -313,7 +315,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
         }
         case 'image': {
           const remote=isRemote(attrs.src)
-          const source=remote && picturesBlocked ? null : await fetch(attrs.src).catch(error=>{if (!remote) throw error})
+          const source=remote && picturesBlocked ? null : await fetch(attrs.src).catch(error=>{if (!remote) throw error;return null})
           if (!source?.ok) {
             // Many websites do not let other pages copy their pictures. Say where it was and carry on.
             if (!remote) throw new Error('A picture could not be loaded for the Word file.')

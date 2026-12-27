@@ -40,7 +40,7 @@ export function presentQuestion(container,question,schema) {
       renderMath(math,node.attrs.latex)
       const unit=element('span','outline-equation-unit')
       const previous=pieces.at(-1)
-      const opening=previous?.nodeType===Node.TEXT_NODE && previous.data.match(/[(\[{]+$/)
+      const opening=previous?.nodeType===Node.TEXT_NODE && previous.data.match(/[([{]+$/)
       if (opening) {
         previous.deleteData(opening.index,opening[0].length)
         unit.append(document.createTextNode(opening[0]))

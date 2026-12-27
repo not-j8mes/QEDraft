@@ -1,3 +1,5 @@
+// Every page element has its own kind of properties, so these are left unchecked.
+/** @type {(id:string)=>any} */
 export const $=id=>document.getElementById(id)
 export const option=(text,value=text)=>new Option(text,value)
 // Shows a value in a list, adding it when a saved test uses one the list does not offer.
@@ -13,12 +15,14 @@ export function downloadFile(data,name) {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 export const fileName=(title,ending)=>(title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Test')+ending
+/** @type {(tag:string,className?:string,text?:any)=>any} */
 export const element=(tag,className,text)=>{
   const node=document.createElement(tag)
   if (className) node.className=className
   if (text!==undefined) node.textContent=text
   return node
 }
+/** @param {{key?:string,label?:string,value?:any,type?:string,options?:any[],min?:any,max?:any,step?:any,placeholder?:string}} definition */
 export function control({key,label,value,type='text',options,min,max,step,placeholder}) {
   const input=element(options ? 'select' : type==='textarea' ? 'textarea' : 'input')
   input.name=key
@@ -68,4 +72,5 @@ export const fields=(definitions,grid=false)=>{
   return content
 }
 export const field=(key,label,value,options)=>({key,label,value,options})
+/** @type {(key:string,label:string,value:any,min?:number,max?:number,step?:number|'any')=>any} */
 export const num=(key,label,value,min,max,step=1)=>({key,label,value,type:'number',min,max,step})

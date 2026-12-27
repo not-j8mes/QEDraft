@@ -243,6 +243,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     return content ? {questionId:draft.questionId,content} : null
   }
 
+  /** @param {{cancel?:boolean,focus?:boolean,before?:boolean,remove?:boolean,mapPosition?:(mapping:any)=>void}} [options] */
   function finish({cancel=false,focus=false,before=false,remove=false,mapPosition}={}) {
     if (!draft) {
       pendingOpen++
@@ -394,7 +395,8 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     controls.className='equation-draft-actions'
     const message=document.createElement('span')
     message.setAttribute('role','status')
-    for (const [label,action] of [
+    /** @type {[string,()=>void][]} */
+    const choices=[
       ['Next box',()=>{math.focus();math.executeCommand('moveToNextPlaceholder')}],
       ['Done',()=>{
         const value=source.hidden?math.value:source.value
@@ -404,7 +406,8 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
         } else finish({focus:true})
       }],
       ['Cancel',()=>finish({cancel:true,focus:true})],
-    ]) {
+    ]
+    for (const [label,action] of choices) {
       const button=document.createElement('button')
       button.type='button'
       button.textContent=label
@@ -595,7 +598,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
   function commitAfterFocusChange() {
     if (!draft || leaving) return
     const session=draft
-    leaving=setTimeout(()=>{
+    leaving=window.setTimeout(()=>{
       leaving=0
       if (draft===session && !document.activeElement?.closest(mathArea)) finish()
     },0)
