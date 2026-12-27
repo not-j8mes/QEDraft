@@ -114,7 +114,7 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 
 **Left as it is:** at 320 px wide, writing starts at 404 px of a 640 px screen. The top-half target is met from 375 px.
 
-### Phase 3. Polish and edge cases
+### Phase 3. Polish and edge cases (done 2026-12-26)
 
 | Step | Files | Done when |
 | --- | --- | --- |
@@ -125,6 +125,12 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 | 3.5 Remove dead code and share duplicates | `app.js`, `dom.js`, `model.js`, `styles.css` | One font list, title list and download routine. Fonts in saved tests still work |
 
 **Do not change:** saved field names, even where the visible wording changes.
+
+**Result:** the axe scan went from 16 kinds of violation to 1. The one left is the power button, which shows the symbol xⁿ and is named "Power". WCAG 2.5.3 exempts symbols, so it stays. A first test can be written, marked, reviewed and printed without a mouse. Printed pages and saved data match the end of Phase 2 at 100% zoom, and each version opens tests saved by the other.
+
+**Also changed:** "part" replaces "subquestion" in labels. The four per-page header and footer menus appear only once a page is chosen, because they did nothing for All pages.
+
+**Left as it is:** the printed default "Assessment" for the title of an older unnamed test, because changing it would change printed output.
 
 ### Phase 4. Hardening
 
