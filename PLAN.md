@@ -1,386 +1,395 @@
-# QEDraft audit and phased overhaul
+# QEDraft · From first question to printed test
 
-Audited 2026-12-26 against the uncommitted working tree on `main` (after `6c9fddb`). No application code was changed.
+**Audit of `4475af6` on `main`, 27 December 2026. Planning only.** This plan supersedes the completed phases. The original product notes remain available with `git show 4475af6:PLAN.md`. All paths below are relative to the repository root. Line numbers refer to that revision. Use the named functions as anchors after edits.
 
-This part covers the audit, phases and verification. The original product plan is kept word for word under **Product direction** below. Where the two disagree on order, the phases here replace its section 9.
+**Outcome.** A teacher can start typing immediately, insert a fraction, assign marks and space, rearrange questions, verify the student pages and print. A revision should require changing the content once. Numbering, totals, page flow and a separate teacher key should follow. The final section defines how to measure speed against Word.
 
-**How findings were checked.** *Measured* means reproduced in Chrome against an isolated copy. *Code* means read from source and not reproduced. All 12 unit tests, the build and all 16 browser suites pass today, so none of these findings is caught by the current tests.
+**Proposed answer-key decision for the pilot.** Use answers entered by the teacher. Generate an ordered key from the existing `question.answer` documents, with a separate, explicitly labelled print/PDF action. Leave `question.scheme` private and unchanged. Never solve questions, infer a correct choice, or change the student handout to show answers. This recommendation awaits teacher feedback. Keep entry and synchronization (Phase 3 steps 8–10) and isolated printing (Phase 4 steps 10–11) independently reversible. The data safeguards apply either way.
 
-**Assumed context** (the request's context fields were blank). Users are teachers making printable maths tests. The stack is plain JavaScript, Vite, Tiptap, MathLive and docx, with data in `localStorage` and no server, accounts or database. Existing `qedraft.library.v1` data and version 1 `.qedraft` files must keep working.
+**Execution map.** Read the shared contract, then implement one phase at a time. Each phase includes its own file list, ordered edits, boundaries, checks and rollback. All five are pending.
 
-## A. Usability audit
+| Phase | First change | Exit condition |
+| --- | --- | --- |
+| [1. Shell](#phase-1--design-tokens-layout-shell-and-unified-ui-primitives) | Isolate print content | No chrome on paper, no clipping in the shell |
+| [2. Authoring](#phase-2--streamlined-test-editor-and-fast-math-input) | Protect nonempty records | One completion rule for keyboard, pointer, save and export |
+| [3. Organization](#phase-3--organization-automatic-numbering-marks-and-teacher-answers) | Resolve order and selection by ID | Reorder once, preserve scores and private answers |
+| [4. Output](#phase-4--print-fidelity-spacing-controls-and-separate-key-output) | Refresh all affected print settings | Clean pages match student print and the key prints separately |
+| [5. Polish](#phase-5--keyboard-flow-feedback-resilience-and-cleanup) | Consolidate shortcuts | Keyboard, recovery, accessibility and large-test gates pass |
 
-### Critical: teachers can lose work
+## 1. UX diagnosis and principles
 
-| # | Finding | Evidence | Cause |
+### Six things that still cost teachers time
+
+| Priority | Where Word creates work | What happens in QEDraft today | Required outcome |
 | --- | --- | --- | --- |
-| U1 | Typing right after inserting a picture, diagram or answer line deletes it. Inserting a second picture replaces the first. Undo does bring a deleted diagram back. | Measured | `insert()` leaves the new object selected (`app.js:864`) |
-| U2 | Undo moves the cursor to the start of the question. Typing "?" after an undo gave "?What is 6 x 7". | Measured | History stores the question ID but no cursor position, and restoring rebuilds every editor (`app.js:53`, `history.js`) |
-| U3 | With two tabs open, showing the preview or switching to dark mode in one tab stops the other from saving. **Try saving again** cannot succeed. | Measured | Preferences and all tests share one key, compared as one string (`storage.js:51`, `app.js:3168`) |
-| U4 | After **Save as a separate test**, further typing is not saved until the tab is reloaded. | Measured | The tab keeps its stale library (`app.js:1291`) |
-| U5 | One 1.85 MB picture nearly fills browser storage (4.94M characters). A second one in another question fails to save, though the app accepts pictures up to 2 MB. | Measured | Each picture is stored twice, in `doc` and in `assessment` |
-| U6 | One unreadable test makes every saved test unavailable. Data is preserved, but nothing can be opened. | Measured | All-or-nothing check (`storage.js:37`) |
+| 1 | Rebuilding content after an accidental edit | A visually blank prompt can hold answers, marks and layout. Backspace or accepting a numbered paste can discard them. An image can land in another question. | Protect the entire record and insertion target before simplifying authoring. Phases 2, 5 |
+| 2 | Fighting equation boxes and alignment | MathLive already edits in place. Done rejects a half fraction, Enter saves it, and the floating actions can cover the expression. | One completion rule for every exit, no overlap, visible draft status, fast keyboard and visual routes. Phase 2 |
+| 3 | Hunting through formatting controls | A fresh desktop editor exposes 19 command controls. At narrow split widths the bar reaches 206 px. The primary action can be below the fold. | Keep the prompt, marks, math and next question together. Shorten the keyboard route. Phases 1, 2, 5 |
+| 4 | Renumbering and retotalling after a move | The selected question can move without its insertion target. Two branches can both be called “Question 1, part i”. A typed cover total can disagree with calculated marks. | One ordered tree, unambiguous references and a visible distinction between linked and typed values. Phase 3 |
+| 5 | Maintaining a second answer document | Private fields survive normal save/load but there is no teacher key workflow. Student answer space is a different concept. | Edit once by question ID. Rebuild the teacher key in current order with gaps identified. Phases 3, 4 |
+| 6 | Rechecking every page after changing spacing | Review still admits some edits. A spacing setting can lag behind the form. Chrome actually prints an app link. DOCX has a different layout engine. | Make the clean student pages authoritative for browser printing, surface exceptions and explain Word reflow. Phases 1, 4 |
 
-### High: main tasks are harder than they should be
+### Walkthrough and evidence
 
-| # | Finding | Evidence |
+**Method.** Traced the entry point, every production module, CSS and configuration, existing test coverage and sample files. Ran the production build, the Node and Chrome suites and additional Playwright probes on a disposable copy. Inspected fresh Chrome PDFs and unzipped DOCX XML. “Observed” below means reproduced in this environment. “Source” names a code path or a risk inferred from it. No physical printer, desktop Word session, assistive technology user study or timed teacher comparison was run.
+
+| Step | Observed | Source and implication |
 | --- | --- | --- |
-| U7 | On a 375 × 740 phone, Review & print leaves 48 px for the page at 20% zoom. At 1366 × 800 the page starts 433 px down and shows at 29%. | Measured |
-| U8 | On phones the top bar is 163 px tall and typing starts about 566 px down a 740 px screen. The floating **Preview** tab covers marks, row menus and header fields. | Measured |
-| U9 | **Review & print**, the main action, has dark text on blue at 3.02:1 in light mode (4.5:1 needed). A more specific rule at `styles.css:278` overrides the white text set at `ui-refresh.css:17`. | Measured |
-| U10 | Clicking the sidebar tab that is already selected switches to the other one. Arrow keys do nothing. | Measured, `app.js:3242` |
-| U11 | Find and replace searches only the current question or part, and reports "No matches" for text elsewhere in the test. | Measured, `app.js:1146` |
-| U12 | The page title never changes, so browsers that name PDFs after it will suggest the same name for every test. | Title measured, PDF name inferred |
-| U13 | Renaming a test does not set its printed heading, and nothing says so. | Measured |
+| Open, name and reuse | A blank test already focuses Question 1. A saved test has a skip link. Example and backup actions exist. Removing the only blank question can leave a disabled prompt, focus on the body and “No issues found” for zero questions. | `app.js` `newDraft`, `switchDocument`, `renderQuestionEditors` and `refreshStats`, `library.js`, `test-name.js`. Keep transient drafts, sample-on-edit, search, recent recovery, separate file/printed names and opt-in matching. Explain the difference between Add a title and full Test details. |
+| Write and format | At 1366×800 with preview closed the prompt began at y=353, toolbar height 97. Opening preview put it at 426 with a 170 px bar. At 951×768 split the heading crowded Marks, the prompt began at 491 and Add question ended at 895. At 375×740 touch the action ended at 804 with the scroll area ending at 710. “Auto” was clipped. | `index.html:78–151`, `styles.css` including overrides after line 2845. Top preview button, edge tab, Show on page, expansion, Clean view and Review lack clear distinctions. The header opens a ten-action dialog. The outline opens a different menu for the same actions. |
+| Use the keyboard and math | From a typed one-paragraph prompt at 1366×800 it took 23 Shift+Tabs to Marks, then 27 Tabs to Add question. At 1366 and 375 the centre of the first math field hit Next box or Done. Enter committed `\frac{2}{}` after Done requested the missing denominator. Review reported no issues with 3 marks assigned. | `math-editor.js` `result`, `project`, `finish` and widget handlers, `review.js` `testIssues`. Placeholders are stripped before some checks. Only three quick tiles are exposed on desktop. Source is behind Equation options. The catalogue has categories but no search. Help lists Mod+Alt+E for Equation but omits Mod+Alt+M for Marks and Mod+Alt+Q for Add question. |
+| Add objects, choices and prose | Graph and Coordinate plane both opened a coordinate plane, with 13 visible fields, focus on Close and long decimal dimensions. Delaying image decode, switching from Q1 to Q2 and resuming put Q1’s image in Q2. Replacing “ink” with “pencil” in instructions changed the print text but reopening Setup still showed “ink”. | `app.js` `graphDialog`, `pasteSmaller`, file input, `multipleChoice` and `tableOptions`. Pasted choices take precedence over typed rows and become an A–D style list. Extra table operations require a select and Apply. `find.js` changes `preface` while `setup-panels.js` prefers a cached instruction string. Editing that string rebuilds rich blocks. |
+| Arrange, mark and recover | Moving selected A1 to Part B then adding placed the new question in Main. Duplicating explicit start 7 yielded two 7s. A part worth 0.125 printed correctly but showed 0.13 in the UI. Enter on −1 closed the part control without a reason. No marks could coexist with a positive total. | `app.js:508–589`, `addQuestion`, `questionActionsFor`, `outline.js` and `authoring.js`. Dragging targets before a row or the end of a section. Part layout has another move implementation. A six-event column drag from 1/1 to 1.257/0.743 undid to 1.214/0.786. One gesture must equal one undo. |
+| Keep private work | On an imported empty prompt with `PRIVATE42` in the answer and `SCHEME42` in the scheme, both Backspace and splitting “1. First / 2. Second” lost the private fields. | `app.js:339`, numbered paste in `createQuestionEditor` and `addQuestion` apply different emptiness tests. `tests/authoring.browser.js` explicitly checks that Solution, Marking scheme and Print version controls are absent. The proposed teacher action is a deliberate, isolated extension to that baseline. |
+| Set paper and space | Changing inherited part spacing from 6 to 24 pt left the first row at 8 px until typing, then it became 32 px. One setup screen contains 17 controls. | `mountLayoutPanel` applies CSS and page settings but skips recomposition of row attributes. Whole-form updates can round untouched margins. Work samples approximate height and conflate grid and plane. Generated work and inserted `workingSpace` atoms have different owners. |
+| Check and print | In Review, turning Clean off allowed a drag from 96 to 158 px. Mark breakdown could open Setup with Review still active. Clean pages exposed only the empty “Printed pages” region in Chrome’s accessibility snapshot. Before the system window a clean desktop print takes three app activations. Compact PDF takes four. | `app.js:3041–3210`, `review-panel.js`, `pagination.js`. The click guard misses pointer and header paths. Page state is parsed from status text. Reading counts from DOM and excluding the selected question in `updateCheckStatus` gives different counts. A stale preparation can return early and its caller still print. |
+| Export and reopen | On both trigonometry backups QEDraft counted 66 but a literal `/64 marks` printed. The linked example also exported that text to Word. Chrome put “Skip to writing” on pages 1–5 of both fresh six-page PDFs. It can overlap a footer. | `styles.css:2658` hides the shell and dialogs, leaving the body-level link. `word-export.js` separately emits math, images, tables and breaks. Page-specific running overrides and diagram alignment lack equivalent mapping. A .qedraft file includes private data. Treat it as a teacher backup. |
+| Work for a full lesson | Ten selection changes raised delegated input/change listener registrations on `#propertyFields` from 4 to 24. With 100 simple questions, 20 characters at 65 ms intervals caused 20 replacements of the outline section and 40 mutation batches inside the hidden print editor. | `explainInvalid` is repeatedly attached to a stable host. `updateAssessment` recomposes and calls `setContent`, then `refreshStats` traverses the tree and rebuilds the outline. Measure typing latency separately in Phase 5. |
 
-### Medium: consistency, states and accessibility
-
-- **Tap targets.** On touch screens, 31 of 54 visible controls are under 44 px at 320–375 px. Toolbar buttons are 34 px high, and question navigation is 28 × 30. The touch rules at `styles.css:2672` lose to more specific rules in `ui-refresh.css`. **Question options** is 20 px high.
-- **Hidden controls.** Header/footer formatting scrolls sideways on phones with no cue. At 375 px, strikethrough, text colour, test title and date are off screen.
-- **Keyboard.** With focus reset to the top of the page, the editor is the 49th Tab stop and there is no skip link. Escape does not close a menu while focus is on its button. The preview scroll area cannot be focused.
-- **Screen readers.** The outline resizer has no `aria-valuenow` (axe: critical). There is no level-one heading. Several spoken names differ from the visible label, such as "Assessment" for **Test details** and "Insert image" for **Picture**. The test name field is announced as "Rename".
-- **Errors.** Import and picture errors vanish after 5 seconds. Dialog errors do not mark or focus the field. Invalid marks show a message without `aria-invalid`.
-- **Loading.** Import has no progress state. Review only disables its buttons. Word export relies on a brief notice.
-- **Empty states.** My tests says only "No tests found", with no next step. Each click on the sample saves another copy with the same name.
-- **Mixed wording.** "Test", "assessment" and "document" are used interchangeably. **Back to writing** shows as the selected tab while already writing. A part can show answer lines while its label says "Answer space · None", because inserted lines and the answer-space setting are separate.
-- **Small text.** Save status, section name, totals and the status bar are 10–11 px.
-- **Dark mode** had no contrast failures in the screens scanned.
-
-## B. Architecture and code health
-
-| # | Finding | Detail |
-| --- | --- | --- |
-| C1 | Tangled state | `app.js` is 3,686 lines holding library, selection, history, review, layout and dialogs in shared module variables. `active`, `selectedId`, `editor` and `previewRequested` are changed from many places. |
-| C2 | Two copies of content | `active.doc` is derived from `active.assessment` yet saved beside it. This causes U5. |
-| C3 | Fragile saves | Every save rewrites the whole library as one string, including templates, the question bank and deleted tests. |
-| C4 | Costly history | Undo keeps full copies, pictures included, up to about 12 MB. One large picture would leave only two or three undo steps (*code*). |
-| C5 | Repeated full rebuilds (the local version of N+1) | Each keystroke rebuilds the whole printed document, preview, pagination and undo copy, and `entries()` is recalculated many times. It is acceptable now: 32 ms median, or 80 ms median and 136 ms at the 95th percentile with a 6× slower CPU on the 6-page trigonometry test. Leave it until there is evidence of a problem. |
-| C6 | Listener leak | Each visit to Headers & footers adds a click handler to `#sheets` that is never removed (6 visits, 6 handlers; `app.js:1729`). |
-| C7 | Duplicated logic | Two title field lists (`app.js:1763`, `1933`), three font lists that disagree, two download routines, and repeated title-matching rules. |
-| C8 | Dead code | `titleDialogInsert` has no route in the interface, nor do nine other actions (`header`, `number`, `margins`, `tabs`, `numbering`, `wordcount`, `subquestion`, `roman`, `assessmentSettings`). The margin-handle code has no matching markup. |
-| C9 | Competing stylesheets | `ui-refresh.css` overrides `styles.css`, with 65 identical selectors in both. This causes U9 and most tap-target failures. Dark colours are defined twice in `theme.css`. |
-| C10 | Remote pictures | Opening a `.qedraft` file that links to a web picture contacts that server at once (*measured*). A shared file could reveal who opened it. |
-| C11 | Missing safety net | No linter, type check, CI or single command for all browser tests. Four suites have no npm script, and the trigonometry one overwrites files in `output/pdf`. |
-| C12 | Large download | The graph engine is 5.4 MB (1.6 MB compressed). It loads only for function graphs, so this is low priority. |
-
-No hardcoded secrets were found, and `npm audit` reports no known production vulnerabilities. Size limits are hardcoded and should move to one place.
-
-## C. Phases
-
-Each numbered step is one commit that can be reverted alone. Stop for review after each phase.
-
-**Never change without separate approval:** the `qedraft.library.v1` key, the version 1 file format, printed output, mark calculations, question numbering, or files in `output/pdf`.
-
-### Phase 0. Baseline and data-loss fixes (done 2026-12-26)
-
-| Step | Files | Done when |
-| --- | --- | --- |
-| 0.1 Commit the current work on a branch | All modified and untracked files | The tree is clean and all suites pass from the commit |
-| 0.2 One command for all browser tests, with fixture output sent to a temporary folder | `package.json`, `tests/trig_fixture.browser.js`, new `tests/run-all.js` | `npm run test:browser` runs all 16 and leaves `git status` clean |
-| 0.3 Place the cursor after inserted objects (U1) | `app.js`, new `tests/data-safety.browser.js` | Insert then type keeps the object. Two pictures in a row both remain. Editing an existing object still replaces it |
-| 0.4 Restore the cursor on undo and redo (U2) | `history.js`, `app.js`, new `history.test.js` | Undo then type continues at the edit point, including after switching questions |
-
-**Do not change:** appearance, wording or storage format.
-
-### Phase 1. Foundation and design system (done 2026-12-26)
-
-| Step | Files | Done when |
-| --- | --- | --- |
-| 1.1 Keep preferences under their own key, reading the old location as a fallback | `storage.js`, `app.js`, `index.html` | Preview or theme changes in one tab never affect saving in another (U3) |
-| 1.2 Merge saves by test, with a conflict only when the same test changed | `storage.js`, `app.js`, new `storage.test.js` | Different tests edited in two tabs both save. Same-test conflicts lose neither version. Typing after a separate copy is saved (U4) |
-| 1.3 Stop storing derived content when `assessment` exists | `storage.js` | Picture tests use about half the space. Older tests without `assessment` are untouched. The previous build can still open the library |
-| 1.4 Set aside unreadable tests individually | `storage.js`, `app.js` | Good tests open. The damaged one stays stored and downloadable (U6) |
-| 1.5 Merge the two stylesheets, one component at a time | `styles.css`, `ui-refresh.css`, `theme.css`, `index.html` | No selector is defined in both. Before and after screenshots match, apart from listed fixes |
-| 1.6 Shared control sizes and primary button | `theme.css`, `styles.css` | Print button is at least 4.5:1. Touch controls are at least 44 × 44 px (U9) |
-
-**Do not change:** print rules, `.document` styles or page layout. Do 1.1–1.4 before any visual work.
-
-**Found while doing this, for step 2.3:** larger touch controls push typing further down on phones, so U8 is slightly worse until then. At 320 px the **My tests** menu runs off the left edge (already so before Phase 1).
-
-### Phase 2. Core flows (done 2026-12-26)
-
-| Step | Files | Done when |
-| --- | --- | --- |
-| 2.1 Move library, review and header/footer code out of `app.js` with no behaviour change | `app.js`, new `library.js`, `review-panel.js`, `running-panel.js` | All suites pass unchanged. The listener leak is gone (C6) |
-| 2.2 Rework Review & print | `index.html`, `review-panel.js`, `styles.css` | The page gets at least half the screen height at 375 × 740 and 1366 × 800. Print stays visible (U7) |
-| 2.3 Compact phone layout | `index.html`, `styles.css`, `app.js` | Top bar is at most 112 px at 375 px. Typing starts in the top half. Nothing covers content from 320 to 640 px (U8) |
-| 2.4 Fix the sidebar tabs | `app.js`, `index.html` | Clicking the selected tab does nothing. Arrow keys, Home and End work (U10) |
-| 2.5 Find across the whole test | `app.js`, new `find.js` | Results name their question. Replace all shows a count first and undoes in one step (U11) |
-| 2.6 Connect test name, page title and printed heading | `app.js`, `index.html` | The page title follows the test name. If the names differ, the app offers to match them and never overwrites silently (U12, U13) |
-
-**Do not change:** pagination, mark rules or Word export.
-
-**Page breaks no longer depend on zoom (approved and fixed 2026-12-26).** `pagination.js` used to measure the page at its on-screen zoom, so a long table could break one row earlier at 71% than at 100%. It now always measures at 100%.
-
-**Left as it is:** at 320 px wide, writing starts at 404 px of a 640 px screen. The top-half target is met from 375 px.
-
-### Phase 3. Polish and edge cases (done 2026-12-26)
-
-| Step | Files | Done when |
-| --- | --- | --- |
-| 3.1 Lasting errors tied to their field | `dialogs.js`, `dom.js`, `app.js` | Errors stay until dismissed or fixed. The invalid field is marked and focused |
-| 3.2 Loading and empty states | `library.js`, `review-panel.js`, `app.js`, `styles.css` | Import, review and Word export show progress. My tests offers a next step. The sample opens without saving duplicates |
-| 3.3 Keyboard and screen reader fixes | `index.html`, `app.js`, `outline.js`, `styles.css` | Skip link, Escape on menus, resizer values, main heading and matching names. No axe violations on the audited screens |
-| 3.4 Consistent wording | `index.html`, `app.js`, `setup-panels.js`, affected tests | "Test" is used throughout. Labels say what is selected. Tests change labels only |
-| 3.5 Remove dead code and share duplicates | `app.js`, `dom.js`, `model.js`, `styles.css` | One font list, title list and download routine. Fonts in saved tests still work |
-
-**Do not change:** saved field names, even where the visible wording changes.
-
-**Result:** the axe scan went from 16 kinds of violation to 1. The one left is the power button, which shows the symbol xⁿ and is named "Power". WCAG 2.5.3 exempts symbols, so it stays. A first test can be written, marked, reviewed and printed without a mouse. Printed pages and saved data match the end of Phase 2 at 100% zoom, and each version opens tests saved by the other.
-
-**Also changed:** "part" replaces "subquestion" in labels. The four per-page header and footer menus appear only once a page is chosen, because they did nothing for All pages.
-
-**Left as it is:** the printed default "Assessment" for the title of an older unnamed test, because changing it would change printed output.
-
-### Phase 4. Hardening (done 2026-12-26)
-
-| Step | Files | Done when |
-| --- | --- | --- |
-| 4.1 Shrink pictures and warn before storage fills | `app.js`, `storage.js`, new `images.js` | Ten typical phone photos save. Existing pictures are not altered. Print stays sharp |
-| 4.2 Keep pictures out of undo copies | `history.js` | 50 undo steps remain with a large picture |
-| 4.3 Block remote pictures until allowed | `storage.js`, `app.js`, `word-export.js` | Opening a file makes no outside request. Blocked pictures are listed in review |
-| 4.4 Linting, type checks and CI | `package.json`, new config files, new `.github/workflows/test.yml` | Every pull request runs the full set |
-
-**Do not change:** the visible workflow approved in Phases 2 and 3.
-
-**Result:** ten generated 12-megapixel photos save in one browser at up to 2000 px each. Fifty undo steps remain beside a large picture, and typing in a test with eight photos is about a quarter faster. No outside request was made by 598 files with a hostile value in each setting. Printed pages match the end of Phase 3 to the pixel for the sample, seven layout tests and both trigonometry files, and each version opens tests saved by the other. Typing at 6× slowdown is 84 ms at the 95th percentile.
-
-**How hidden pictures work:** a test is marked when its file is opened, and the mark follows copies, saved questions, saved headings and pasted content. It is never written to a file. Tests already saved in the browser keep showing their pictures.
-
-**Also fixed:** a damaged divider colour in a file could contact a website and stopped the Word download. On phones and tablets, opening a file whose first question ends with a picture showed a false error, although the test had opened. One web picture that could not be fetched no longer stops the whole Word download.
-
-**Not checked:** the GitHub workflow has not run on GitHub, because nothing has been pushed. Its commands pass on a fresh copy of the repository. Safari cannot make WebP pictures, so it uses JPEG instead. That path works in Chrome with WebP turned off, but has not been run in Safari.
-
-## D. Verification
-
-**Every commit**
-
-```sh
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run test:browser   # builds to a temporary folder, no dev server needed
-```
-
-Add suite names to run only some, such as `npm run test:browser -- data-safety`. To regenerate the committed trigonometry examples on purpose, start `npm run dev`, then run `QEDRAFT_OUTPUT=output/pdf node tests/trig_fixture.browser.js`.
-
-GitHub runs the same commands on every pull request and every push to `main` (`.github/workflows/test.yml`).
-
-**Proof of no regression**
-
-- **Print:** compare page count, page text and page images for both trigonometry files and the sample before and after each phase. Any unplanned difference blocks the phase.
-- **Data:** open a saved copy of today's library in the new build, save, then reopen it in the old build.
-- **Appearance:** screenshots at 320, 375, 640, 768, 1024 and 1366 px, light and dark.
-- **Accessibility:** axe on writing, review, each setup panel and My tests, plus a keyboard-only first session.
-- **Speed:** typing on the trigonometry test at 6× CPU slowdown stays under 200 ms at the 95th percentile.
-
-**Edge cases to automate**
-
-- Insert each object type, then type, undo, redo and insert another.
-- Undo after switching questions, deleting a part and changing settings.
-- Two tabs editing the same test, different tests, and preferences only.
-- Full storage, blocked storage, one damaged test and a fully damaged library.
-- Wrong file, damaged file, older file and a file with remote pictures.
-- Invalid, blank, zero and decimal marks. Parts that disagree with their parent.
-- A question longer than a page, a wide equation, a table split across pages and different first-page headers.
-- 200% browser zoom, reduced motion, high contrast and an on-screen keyboard.
-
-**Manual checks:** real print dialogs on macOS and Windows, Safari and Firefox, one iPhone, one Android phone and VoiceOver. This audit used Chrome with simulated touch only.
-
-## E. Decisions (settled 2026-12-26)
-
-1. **Current work.** Committed on a branch as the baseline.
-2. **Users and devices.** Teachers making tests, usually on computers. Mobile support is welcome but secondary: full editing from 768 px, quick edits and review on phones.
-3. **Storage.** Stay with `localStorage` for Phase 1, then revisit using real test sizes.
-4. **Same test edited in two tabs.** Keep both versions.
-5. **Test name and printed heading.** Two names, with an offer to match them.
-6. **Remote pictures.** Block until allowed.
-7. **Development tools.** ESLint, TypeScript checking, axe-core and GitHub Actions. None ships to users.
-8. **Wording.** "Test" throughout.
-
----
-
-# Product direction (original plan, unchanged)
-
-# QEDraft overhaul plan
-
-## What success looks like
-
-A teacher who can type, click and print should be able to make a classroom-ready test without learning page layout, file extensions, equation syntax or keyboard shortcuts. The advantage over Word should be most obvious when the teacher changes their mind. Moving a question should move its parts and writing space, renumber the test, update the marks and rearrange the pages automatically.
-
-**Build the experience around one task at a time.** Open directly to writing. Keep the next question, the running total and the printed result within easy reach. Put precise formatting controls beside the thing they change, one level deeper. Use the same workspace for new and experienced teachers so that help, demonstrations and muscle memory transfer.
-
-This is a proposed redesign based on the application source, test scenarios and the two saved trigonometry examples. The usability problems below are hypotheses to check with teachers. No live usability comparison with Word has been conducted.
-
-## 1. Design around this first session
-
-1. On first use, show a blank test with the cursor in **Question 1**. The teacher types “What is 6 × 7?” immediately. A small link above the question offers **Add a title**. No setup form blocks typing.
-2. The teacher enters **2** beside **Marks** and picks **One line** under **Answer space**. Show a sample line directly under the question. The running total changes to **2 marks**.
-3. They click **Add question**. The cursor moves to Question 2. They type “Show how you worked it out”, enter **3** and choose **Room for working**. The total reads **2 questions · 5 marks**.
-4. They click **Add a title**, type “Friday quiz” and return to the same question. The printed heading, name of the saved test and suggested download name now agree. The printed sheet has a student name line and a total of 5 marks.
-5. They click **Review & print**. Show the actual student pages and a short list of anything needing attention. They choose **Print** or **Save as PDF**. Both explain what to do in the browser's print window.
-6. The next day, **Continue Friday quiz** opens the saved test. **Make a copy** lets them prepare a second version without changing the original.
-
-Use this as the first working prototype and the first end-to-end acceptance test. The flow must work with an ordinary mouse and typing alone.
-
-## 2. Replace competing work areas with one predictable screen
-
-Today the header, Questions and Edit tabs, setup panels, editor toolbar, preview toolbar, bottom status area and several More menus each control part of the task. A wide screen can start with three panes. The first-use screen also offers Start writing inside an already available editor.
-
-Proposed desktop layout, with example content shown after two questions have been entered
+### Interaction and visual contract for every phase
 
 ```text
-My tests     Friday quiz ✎       Saved in this browser     Help    Review & print
-
-Questions                 Test details     Undo    Redo     Show printed page
-1   What is 6 × 7?   2    ---------------------------------------------------
-2   Show how you…    3    Question 2 of 2                         Options
-                          [ Show how you worked it out.                  ]
-                          [ Bold   Italic   Equation   Picture   Insert  ]
-
-                          Marks [ 3 ]     Answer space [ Room for working ▾ ]
-                          [                 space sample                 ]
-                          Add part                              Add question
-
-Add section               Previous question     Next question
-Saved questions           2 questions · 5 marks
+My tests   Friday quiz  ·  Saved in this browser       Export     Show printed page     Review & print    Help
+Questions | Test details    │ Part B › Question 2 › a › i        Marks [ 3 ]    Show on page    ⋯
+1  Evaluate …         2     │ Equation  Fraction  Exponent  Radical  Symbols  Diagram  Insert  Format  ↶ ↷
+2  Show …             5     │ Shared directions and parts in reading order
+   a) Simplify …      3  ◀  │    i) [ Simplify ...                                  ]
+   b) Sketch …        2     │       Answer space [ Lined ▾ ]  [−] [+]   Teacher answer ▸
+                            │ Question options ▸                          Add part   Add question
+Question bank               │ 2 questions · 7 marks · 1 item to check
 ```
 
-- Use one clear primary button within the writing area, **Add question**. Keep **Review & print** in a stable top corner. Label the title edit action **Rename** for assistive technology. Keep the document name readable even when long.
-- Start with the question list and writing area. Allow **Show printed page** beside them when both panes fit. Preserve a returning user's explicit preference. On smaller screens, show a single area with visible **Questions**, **Back to writing** and **Review & print** controls. Never require resizing a divider.
-- Make the current question obvious with a heading, highlighted list row and visible focus. Selecting a list entry, clicking a printed question, returning from settings or fixing a warning must all land on the same question and part. Remember cursor and scroll position by stable ID. Reveal a selected item hidden by a search filter.
-- Keep everyday controls in consistent places. Remove duplicates such as Image and Table appearing in two insertion routes. Put document actions under **My tests**, test-wide changes under **Test details**, and changes to one question under **Question options**. Keep app preferences in **Settings** beside Help.
-- Give the blank editor a short hint, “Type your first question here.” Below it offer **Try an example** and **Open a test**. Hide these links after typing. An example opens as a new, clearly named copy. Avoid accumulating saved blank tests from visits or repeated clicks.
+This is a placement guide for a wide editor. The selected part owns the marks and answer controls. The collapsed teacher entry appears in Phase 3. An optional printed page opens to the right. The real paper is white with black text in both themes.
 
-**Check** — At laptop width and at 200% browser zoom, a first-time user can type, add marks, add another question and find Print without closing a panel or interpreting an icon.
-
-## 3. Make writing feel like filling in a test
-
-### Questions, parts and sections
-
-- Keep QEDraft's existing family editor, which shows a question and its parts together. Give each part its own visible prompt, marks and answer space. Use labels such as **Question 3, part b** throughout. Keep the parent prompt visible while editing a part.
-- **Add question** inserts after the current whole question in its section, even from part b. **Add part** adds the next letter to the current question. Put **Divide this part into smaller parts** in part options for the third level. Show the resulting numbering before insertion. Never offer a fourth level.
-- When a teacher adds a part before writing a shared prompt, show “Shared directions (optional)”. Do not flag an intentionally empty parent with valid parts. Keep Enter for a new paragraph. Repeated clicks on Add question while the current draft is untouched should focus it.
-- Show the opening words, number and marks in the list. Use meaningful substitutes such as “Graph” for non-text questions. Indent parts and allow collapsing. Keep Move up, Move down, Move to section, Duplicate, Save for reuse and Delete accessible by labelled buttons. Dragging and right-clicking remain optional.
-- Add sections by name with an example such as “Part B — Problem solving”. Show section totals. Keep numbering continuous by default. Offer **Restart at 1** per section and preview the effect. When removing a section, default to keeping its questions and show where they will go.
-- On paste from Word, preserve readable paragraphs, emphasis and supported lists while removing conflicting page styles. If several numbered items are detected, offer **Split into questions** with a preview and **Keep together**. Never split automatically. Flag unsupported objects and retain the original until the teacher confirms.
-
-### Marks and answer space
-
-The current main marks input writes to the root question even when a part is active. Part marks have separate controls. A teacher can easily change the wrong value.
-
-- Bind every input to the question or part beside it. For a question with parts, show **Total from parts** by default, for example “2 + 3 = 5 marks”. Keep a deliberate manual total available under options. If an existing 5-mark question gains parts, preserve 5 as the intended total until the teacher chooses how to allocate it.
-- Distinguish **Marks needed**, **No marks** and an assigned value. Allow decimals. Reject negative or invalid entries next to the field without discarding the typed value. Explain that hiding marks on paper still counts them. Preserve categories and older allocations in a detailed breakdown.
-- For a mismatch, say “Question 3 is worth 6 marks. Its parts add up to 5.” Offer **Use 5 marks**, **Edit parts** or **Keep 6 marks**. Record deliberate exceptions and recheck if values change. Never count both parent and children. Update list, section, test, printed total and breakdown together.
-- Replace inches as the first choice with illustrated **None**, **One line**, **Lined space**, **Room for working**, **Graph paper** and **Coordinate plane**. Offer **Less space** and **More space**, with exact height under **Custom size**. Map presets to existing work types and heights. Keep inserted mid-question working blocks under Insert and label them “Here in the text”.
-- Keep questions together by default. When space forces a new page, explain why in review. Offer **Start on a new page** and **Allow a split** in options. Show parts vertically by default. Offer illustrated side-by-side layouts, with custom widths and row breaks under layout details.
-
-**Check** — Create parts worth 2 and 3, move the question, duplicate it and delete the copy. Totals must go from 5 to 10 to 5. Undo restores the copy, its contents, numbering, spaces and 10-mark total.
-
-## 4. Make specialist tools approachable
-
-| Task | First view | More control when needed |
-| --- | --- | --- |
-| Format text | Bold, Italic and a labelled Format menu | Underline, lists, highlight, font, paragraph spacing, alignment, columns, tabs, find and replace |
-| Write maths | Equation opens common visual tiles for fractions, powers, roots and symbols | Search by everyday names, recent items, full symbol catalogue, on-screen keyboard, standalone equations and LaTeX |
-| Add choices | Show A and B as separate editable rows with Add choice and Remove | Paste one per line, reorder and preview automatic lettering |
-| Add a picture | Choose a picture or paste it, then show the result with Small, Medium and Fit page width | Exact size, alignment, replace and remove |
-| Add a table | Pick rows and columns with a live sample | Show row, column, header, merge, split and delete actions when inside the table |
-| Draw a graph or diagram | Choose a picture of axes, function graph or geometry, then edit a working example | Axis range, tick spacing, labels, dimensions, angles and precise size |
-| Number items | Show examples such as 1., a) and (i) | Custom patterns and restart values with a rendered sample |
-
-- For equations, show where to type next and provide clickable **Next box**, **Done** and **Cancel**. Clicking an existing equation reopens it. Cancel restores the original. Keep unfinished input visible if loading fails or a box is empty. Provide **Try again**. A teacher should be able to enter a fraction without knowing Tab or LaTeX.
-- Keep the graph preview live. Show only relevant fields. Explain errors in terms of the input, for example “The largest x value must be greater than the smallest.” Keep all other entries.
-- Return the cursor to the insertion point after every tool. Make selected objects clearly editable without double-clicking. Preserve existing keyboard shortcuts where they do not interfere with browser accessibility.
-
-## 5. Simplify the printed test
-
-Combine the current title designer, instructions, page settings, running headers and formatting into **Test details** with a live paper sample.
-
-1. **What students see first** contains title, course, student name line, date, linked mark total and instructions. Start new tests with a name line and automatic total. Leave optional fields blank. Never print placeholder text. If the teacher renames the saved copy separately, show both names and offer **Use the same name**.
-2. **Every page** offers page numbers, test title and student name with a small example. Put different first pages, custom fields, position and header/footer editing under **Customize**. Preview page 1 and page 2 so teachers can see overrides.
-3. **Paper and appearance** starts with the existing paper defaults and a readable print style. Offer Letter/A4, orientation and simple spacing choices first. Keep all other supported paper sizes, exact margins, fonts, title layouts, mark styles, numbering and question defaults available. Explain whether a change affects this test, future questions or future tests.
-4. Use **Done** to return to writing. Make live changes undoable as a group and provide **Restore previous settings**. Never rebuild an imported title in a way that silently drops unrecognized introductory material. Show a comparison and keep the original if conversion is uncertain.
-
-## 6. Turn preview into a reliable final check
-
-Currently editing checks omit the selected question, review uses separate checks, and Print can run independently. Use one check routine for the entire test. Delay interruptions while typing, then include the active question in review.
-
-- On **Review & print**, finish pending edits, wait for fonts, images, maths and diagrams, then paginate. Show clean student pages with page count, total marks, **Back to writing**, **Print** and **Save as PDF**. Keep zoom, fit width, fit page and page navigation together. Never print editing controls or warnings.
-- List issues in page order with a question reference and **Fix**. Check empty prompts, missing or conflicting marks, incomplete equations, failed images, clipped content, split rows and awkward page breaks. Separate missing content from optional layout suggestions. For problems the teacher can accept, allow **Continue anyway** with a clear explanation.
-- Example — “Question 4 continues on page 3.” Offer **See page**, **Reduce answer space** and **Start on a new page**. Preview any change before applying it. Recheck after edits and return to the same page or next unresolved item. Never shrink text silently to fit.
-- The existing PDF path uses the browser print dialog. Label it **Save as PDF via Print** and explain how to select the PDF destination or system PDF menu. Do not report a saved PDF just because the print dialog closed. Route the app's print shortcut through review and keep browser printing usable.
-- Offer **Download for Word** as a separate choice. Explain that page breaks may change. Detect equations exported as source text by the current Word fallback and list affected questions before download. Offer the print/PDF route for preserving appearance. If export fails, keep the test open and offer retry and editable backup.
-
-**Check** — Print a multi-page test containing maths, a picture, a table, side-by-side parts and different first-page headers. Compare every page with review. Simulate a broken picture and confirm the teacher can locate it before printing.
-
-## 7. Make saving, finding and reusing work safe
-
-The library currently lives in browser storage under `qedraft.library.v1`. Opening a test uses a dropdown of titles. A failed library read can fall back to a blank document, and later saves can overwrite the original data. Address recovery before changing the interface.
-
-- **My tests** shows Continue, New test, Open a backup and recent tests with title, last edited time, question count and marks. Sort by last edit, allow search and show a small preview to distinguish identical names. Give unnamed drafts a friendly date-based name. Keep the printed heading blank until supplied.
-- Show **Saving…**, then **Saved in this browser** only after a successful write. Clicking the status explains “Use this browser on this computer to find your tests. Clearing browser data can remove them.” Provide **Download a backup** here and near Print. Keep Ctrl/Cmd+S for a local save with visible feedback.
-- On failure, keep a persistent message, “Your latest changes haven’t been saved. Keep this tab open.” Offer **Download a backup** and **Try saving again**. Preserve the in-memory draft, warn before leaving and prevent switching tests from silently losing it. If the saved library cannot be read, suspend automatic writes and offer a download of the untouched data and recovery options. Detect competing edits in two tabs and offer to save a separate copy.
-- Explain file choices by purpose. **Edit again in QEDraft** downloads a .qedraft file. **Edit in Word** downloads a .docx. **Print or share a finished test** opens the PDF instructions. State that a test backup contains that test only. Do not suggest Word or PDF files can be reopened as editable QEDraft tests.
-- Validate imports before changing the current test. Open a valid backup as a separate copy, including when names match. For a wrong file, say “Choose the file ending in .qedraft that you downloaded from QEDraft.” For damaged data, preserve the current work and offer another file.
-- Combine whole-test templates, saved headings and the question bank under **Reuse** with distinct actions **Start from a test**, **Use a heading** and **Insert a saved question**. Offer search, preview, rename and removal. Show what a heading will replace. Insert saved questions after the current question using fresh IDs. Always edit a copy of a template.
-- Make **Undo** and **Redo** cover typing, formatting, structural edits, marks, page settings and bulk changes in chronological order within each test. Existing per-editor undo alone cannot cover destroyed editors or model changes. Group continuous typing, record before/after state and selection for structural changes, and avoid applying the same edit twice. Show the next action, such as **Undo move**.
-- Move deleted tests into **Recently deleted** with Restore. Confirm permanent removal by name. State when a question deletion includes parts. Keep Undo available beyond a brief notification. Explain that recently deleted items still use browser space.
-
-**Check** — Reopen after closing the browser, restore a deleted test, import a same-name backup, simulate full storage and load a damaged library. Confirm the last readable data survives each case.
-
-## 8. Accessibility, help and visual design
-
-- Use the words **test**, **question**, **part**, **marks**, **answer space** and **printed page** consistently. Replace “preface”, “override” and “allocation” in everyday controls with examples of what changes. Keep specialist terms in advanced settings with explanations.
-- Use a readable system font, at least 16 px for ordinary interface text, generous spacing and approximately 44 × 44 px click targets. Keep screen font and printed font independent. Use one accent colour for primary actions. Pair colour with words or shapes for errors, selection and save status. Check light, dark, high-contrast and reduced-motion settings.
-- Target WCAG 2.2 AA. Test text contrast of at least 4.5:1 for normal text, clear focus, logical Tab order, keyboard alternatives to dragging, screen reader labels including question numbers, and unobstructed focus at high zoom. Let the browser handle Ctrl/Cmd plus, minus and zero. The current global shortcut handler uses these for preview zoom.
-- Every dialog needs a descriptive heading, a specific action such as **Insert table**, and an easy exit. Return focus to the opener on cancel and the edited item on success. Put errors beside their field, focus the first invalid entry and keep all other values. Announce important changes without reading every keystroke.
-- Keep **Help** visible. Lead with short illustrated tasks such as “How do I add answer lines?”, “Where is my test?” and “How do I save a PDF?” Each opens the relevant control without changing the test. Put keyboard shortcuts last. Include **Reset workspace** to restore a lost outline or awkward pane size without changing printed content.
-- On narrow screens, stack controls and keep the writing area above the on-screen keyboard. Allow the printed sheet to zoom independently. Test at 360, 768, 1024 and 1366 px widths, with mouse, touch and keyboard. No essential action may depend on hover.
-
-## 9. Implementation order and checks for developers
-
-Work in small releases. Keep the existing structured assessment, Tiptap editing, MathLive, pagination and export engines as the starting point. Use one shared source for question order, marks and printed content. Avoid maintaining separate beginner and advanced document formats.
-
-| Order | Work and primary files | Required result before moving on |
-| --- | --- | --- |
-| 1. Establish a baseline | Review `index.html`, `app.js`, `sample.js`, unit tests and `tests/`. Record the tasks below with the current app and Word. Save copies of representative inputs and expected outputs in an isolated test directory. | Known timings, failure points, page counts, totals and sample printouts for comparison. |
-| 2. Protect existing work | Start with `storage.js`, `authoring.js`, `model.js` and save/switch handlers in `app.js`. Add read-failure protection, backup, conflict handling and document history. | Old files open without loss. Failed reads cannot trigger replacement writes. Undo survives changing questions. |
-| 3. Build the everyday workflow | Restructure `index.html`, `outline.js`, `dom.js`, `dialogs.js` and workspace handlers in `app.js`. Consolidate overlapping screen rules in `styles.css`, `theme.css` and `ui-refresh.css`. Keep print rules isolated. | Complete the first session, including reopening, on desktop and a narrow screen. Verify focus and browser zoom. |
-| 4. Finish question editing | Use `authoring.js`, `numbering.js`, `extensions.js`, `subquestion-layout.js` and question handlers in `app.js`. Add presets, explicit mark ownership, paste review and reuse. | Parts, sections, duplicate, reorder and undo keep the printed order and totals correct. |
-| 5. Simplify setup and specialist tools | Update `setup-panels.js`, `running.js`, `graphics.js`, `math-editor.js`, `math-catalog.js`, `math-notation.js`, `math-runtime.js` and related dialogs. | A novice can create a title, fraction and graph. Existing custom settings survive editing and reopening. |
-| 6. Unify review and delivery | Connect checks in `app.js` to `pagination.js`, `word-export.js` and print styles. Add question-specific fixes and output warnings. | Preview, print and backup agree on content. Word differences are disclosed. Test cancellation and failed assets. |
-| 7. Validate and roll out | Update browser tests, run accessibility checks and repeat the teacher study. Pilot on copies before enabling the new workspace by default. | Meet the release criteria below. Retain a tested route back to the previous display without losing saved work. |
-
-### Engineering safeguards
-
-- Extract library, selection, history, question editing and review responsibilities from `app.js` as each area changes. Route buttons, menus and shortcuts through the same actions. Keep stable IDs separate from displayed numbers. Store interface preferences separately from printable settings.
-- Preserve version 1 imports, legacy marks, hidden answer and marking-scheme content, title fields, custom headers, nested layouts and existing templates. Ensure teacher-only content stays off student pages. If new fields require a format change, version it, migrate a copy, verify it and retain the original. Check the effect of added history and deleted items on storage limits.
-- Run `npm test`, `npm run build` and all named `test:*` scripts in `package.json` against the development server. Also run the browser files for mark alignment, running overrides, running panels and the trigonometry fixture that lack package shortcuts. Use an isolated working copy for output-generating tests. The fixture writes into `output/pdf`.
-- Extend browser coverage for the first session, keyboard-only operation, wrong files, quota errors, lost focus, editing a selected part, review fixes and print cancellation. Update assertions tied to old labels while retaining behavioural checks. Test actual print dialogs manually on Windows and macOS.
-- Use both 10-question MCR3U trigonometry .qedraft examples for round-trip checks. Compare images, equations, tables, working space, labels, page numbers and manual breaks with their original outputs. Check linked labels after changing marks. Compare each file with its own baseline. Add a long test and large pictures to check typing responsiveness and page navigation.
-
-## 10. Prove it is easier than Word
-
-Recruit 6–8 teachers who use basic typing and printing but rarely use advanced formatting. Include people unfamiliar with QEDraft. Use the same computer, printer settings and equivalent question sets. Let teachers use their usual Word starting document or template. Alternate which application goes first and swap question sets to reduce practice effects. Give tasks in classroom language without pointing to controls.
-
-| Task | Observable success |
+| Rule | Implementation contract |
 | --- | --- |
-| Make a quiz | Add a title, student name line, directions and five questions worth 20 marks. Include two parts, a fraction and room for answers. |
-| Revise it | Move question 4 to second place, change a part by 2 marks and remove a duplicated question. Numbering, space and the new 22-mark total are correct. |
-| Finish it | Find a poor page break, improve it and save a readable PDF with no clipped content or teacher controls. |
-| Return later | Close the application. On a later visit find the test, make a second version and verify the original is unchanged. |
-| Recover in QEDraft | Undo an accidental deletion and download an editable copy after a simulated save failure. |
+| Hierarchy | Use `theme.css` as the single UI token source. System UI font, 20 px page heading, 17 px question, 15 px group, 14 px controls, 13 px supporting text, 12 px minimum metadata. Keep text labels for Equation, Marks, Answer space, Add question and Review & print. Use Lucide with accessible button names. |
+| Rhythm | Use the `--space-` tokens 1, 2, 3, 4, 5, 6 and 8 for 4/8/12/16/20/24/32 px. Apply 4 within a pair, 8 between controls, 12 between field rows, 16 pane inset, 24 between groups. Use `--radius-sm`, `--radius-md` and `--radius-lg` for controls, grouped surfaces and dialogs. Reserve shadows for floating surfaces and paper. |
+| Action priority | One filled local action per task, one stable Review & print action in the shell. Use existing accent, surface, text, danger, warning and success roles in both themes. No decorative cards around every control. Disclose rare options in place. Only interrupt for a consequential choice, destructive action or complex multi-field preview. |
+| Accessibility | Target WCAG 2.2 AA. Normal text contrast ≥4.5:1, essential graphics and focus ≥3:1. Use `--control-h` 34 px and 44 px for coarse pointers, including icon targets. Provide visible 2 px focus outline with 2 px offset, text plus icon for status, keyboard equivalents for drag, no hover-only paths. Respect forced colours, browser zoom and reduced motion. |
+| Interaction | Preserve selection by ID and ProseMirror position. Open the first useful control, Escape closes the innermost layer, Cancel restores values and focus, success goes to the result. Set `aria-expanded`, `aria-controls` and descriptions on the real controls. Use one polite status for completed operations, persistent alerts for failure. Reserve 140/200 ms tokens for nonessential transitions. Never animate document geometry. |
+| Vocabulary | Test name identifies the saved copy, printed title labels the sheet. Marks are point values. Answer space is for students to write in. Teacher answer is private. Printed page supports editing, Review & print checks a read-only student output, Download for Word is editable and may reflow. |
 
-Time each task from the instruction to a correct result. Record assistance, unsuccessful attempts, wrong totals, missing content, time spent fixing layout and ease ratings from 1 to 5. Record failures separately so faster times cannot hide abandoned attempts. Ask “Where do you think your test is saved?” and have each participant demonstrate how to find it.
+### Keep these ownership boundaries
 
-**Proposed release criteria**
+1. **Document.** This is Vite with plain ES modules and DOM factories. `app.js` (3,272 lines) wires state and events. Follow the injected factory pattern in `dialogs.js`, `library.js` and `setup-panels.js`. Put pure rules in root modules. Keep DOM effects at the boundary. No framework migration, second store or dependency changes. Use checked JS and JSDoc for new interfaces. Keep `types.d.ts`, `tsconfig.json`, `eslint.config.js` and `vite.config.js` intact.
+2. **Student content.** For structured tests `active.assessment` owns `preface`, nested sections/questions, style and marks. `active.page` owns paper and running settings. Tiptap/ProseMirror owns live selections. `updateAssessment` derives `active.doc` via `composeAssessment`. `entries` and `model.js` `numberLabel` supply order and labels. `numbering.js` handles lists inside prose. Only `questionMarks` and `totals` decide assessment totals. Never sum visible mark nodes or edit the flattened preview to write back.
+3. **Storage.** Preserve `qedraft.library.v1`, `qedraft.preferences.v1`, `qedraft.math.symbols` and v1 `.qedraft`. `storage.js` stores `emptyDoc` alongside a structured assessment locally, while `nativeFile` includes the composed doc and assessment. `readNative` validates and assigns fresh IDs. Compare structure and ordered semantic values on import. Preserve legacy doc migration, deleted items, templates, bank, storage warnings, multi-tab hold/merge/conflict copies and blocked external images. No new serialized fields.
+4. **Undo and autosave.** Use existing `createHistory` snapshots, `packTest` picture sharing, grouped text edits (800 ms), grouped setup sessions, 50-step/size limits and `saveSoon` (220 ms). One semantic edit records once. Selection, menu changes, transient previews and key generation record nothing. Preserve quota recovery, retry, backup, pagehide and beforeunload protection. No cloud-sync claims.
+5. **Output.** `extensions.js` supplies Tiptap nodes. `graphics.js` renders local SVG. Preserve lazy `math-runtime.js` loading, the compute engine, `images.js` compression (300,000-byte target) and the 12 MB backup and 50 MB picture input limits. `pagination.js` measures at document scale, renders `#sheets` and clones clean fragments into `#printRoot`. Preserve Letter, Legal, A4, both orientations, manual breaks, running regions, borders, table splits, mark placement and typography. Browser Print provides PDF. `word-export.js` is an independent docx/OMML route. Preserve the existing conversion and fallback behavior.
 
-- At least 80% complete creation, revision, PDF and reopening unaided. Completion must be at least as high as Word's for each comparable task.
-- For participants completing both workflows, median combined creation, revision and PDF time is at least 25% lower in QEDraft. Report individual results alongside the median for this small pilot.
-- At least 80% rate QEDraft 4 or 5 for ease and can find their work again without help.
-- No lost originals, incorrect automatic totals, silent missing content or inaccessible essential controls. Treat any such failure as a release blocker.
-- If two teachers get stuck at the same step, change that step and retest with fresh participants before adding more instructions.
+## 2. Execution and verification contract
 
-Prioritize recovery, the first question, marks, answer space and review if the work must be staged. These are the places where QEDraft can save teachers the most repeated effort on every test.
+Work in phase order. Treat each numbered step as a patch. Write the named regression case first and confirm it exposes the original problem before fixing it. Run that test after the patch, then run the focused commands and gate G after the whole phase. Keep one reviewable commit per step or squash a green phase. Start each phase from the prior green revision. Modify only the files listed for that phase. Retain previous behavioral assertions when moving selectors. Never update expected page counts to hide a regression. For rollback revert that phase’s commits newest first and rerun the common gate. Never clear browser data or downgrade a backup to undo UI work.
+
+**Audited baseline.** Node 24.16.0, npm 11.13.0, macOS Chrome 159. All 41 Node runner results and 29 browser suites passed, as did lint, typecheck and build. Vite reported a large chunk warning. Keep the existing lazy loading boundaries. The 41 Node results include auto-discovery of `test-name.js` under this Node version. The build emitted a 681 kB main chunk, with MathLive (~810 kB), the compute engine (~5.36 MB) and Word (~278 kB) split out. These are uncompressed bundle sizes. The issues above require additional tests.
+
+**Common gate G.** Run at baseline and after each phase from the root. Use Node 24, Chrome and the lockfile. In a fresh working copy install with `npm ci` once. Set `QEDRAFT_CHROME_PATH` only for a nonstandard Chrome location. Use macOS Chrome and Arial for reference pagination, matching `.github/workflows/test.yml`.
+
+```sh
+unset QEDRAFT_OUTPUT QEDRAFT_TEST_PDF_DIR QEDRAFT_SCREENSHOTS QEDRAFT_TEST_URL
+npm run lint && npm run typecheck && npm test && npm run build &&
+  QEDRAFT_TEST_JOBS=3 npm run test:browser && git diff --check && git status --short
+```
+
+Require exit zero for the check chain, no failed/skipped scenarios and only the phase’s file list in status. `tests/run-all.js` builds and serves a temporary copy. Its filter matches exact basenames without `.browser.js`. Confirm every named suite appears in the pass log. Use `node --test` for pure root `.test.js` files. New browser files should follow `tests/first-session.browser.js` for binary selection, `QEDRAFT_TEST_URL`, fresh contexts, error collection and cleanup. Wait for observable state, fonts, decoded images and ready controls. Never point test output at tracked `output/pdf`. No new scripts or changes to CI are needed.
+
+**Reference set for all five phases.** Use the existing routes, measure the baselines and preserve the data on each pass. New behavior becomes mandatory in its owning phase. The proposed new test files and commands describe future implementation work. The baseline suite and additional audit probes ran against the current application.
+
+- **Friday quiz** starts blank. Type “What is 6 × 7?”, 2 marks and One line. Add “Show how you worked it out”, 3 marks and lined space. Set the printed title to Friday quiz using the quick route. Expect two roots, five marks, a student name line, linked total, same cursor on return, one saved test after editing. Close, reopen, duplicate and edit only the copy.
+- **Protect private data** uses a v1 test built in memory with `format: 'qedraft'`, `version: 1`, a title, empty `page`, a valid empty paragraph `doc`, `assessment.preface = []` and one section containing one question. Give it `children: []`, a blank paragraph prompt, `answer` containing `PRIVATE42` and `scheme` containing `SCHEME42` in separate paragraph docs. Repeat with 3 marks, Lined space and an external image blocked at import. Test private values by field as well as by text. Add a normal question before checking successful output.
+- **Built-in example** in `sample.js` starts from a legacy student doc. Verify migration, two pages and 20 marks. Opening it twice without changes adds no library item. A first edit saves a copy.
+- **Real test** uses `output/pdf/MCR3U Trigonometry Part 1.qedraft` and `output/pdf/MCR3U Trigonometry Part 1 - linked labels.qedraft`, read-only. Each produced 10 roots, 23 question/part labels, 66 calculated marks, 7 equations, 6 content pictures, 1 table and 6 Letter pages here. The linked copy produced 18 generated marks. Its fresh Word file contained 7 `m:oMath`, 6 `w:drawing` and 5 explicit page breaks. Compare freshly generated artifacts under the same environment. Checked-in binaries are historical samples.
+
+## Phase 1 — Design tokens, layout shell and unified UI primitives
+
+### Goal and user value
+
+Give the prompt the largest usable area. Make actions, fields, errors and keyboard focus predictable in every pane. Remove app content from student printouts immediately.
+
+### Exact files to modify or create
+
+| Action | Files |
+| --- | --- |
+| Modify shell and primitives | `theme.css`, `styles.css`, `index.html`, `app.js`, `dom.js`, `dialogs.js` |
+| Create | `workspace-layout.js`, `workspace-layout.test.js`, `tests/shell.browser.js` |
+| Update tests | `tests/redesign.browser.js`, `tests/touch-targets.browser.js`, `tests/keyboard.browser.js`, `tests/workspace-modes.browser.js`, `tests/running-panel.browser.js` |
+
+### Step-by-step implementation
+
+1. **Isolate paper first.** In the existing `@media print` block replace the partial shell/dialog hide rule with `body > :not(#printRoot):not(.pagination-measure) { display: none !important; }`. Keep the off-screen measurement host fixed, invisible and empty after layout. Keep `#skipLink` first and usable on screen. Test direct browser printing as well as Review. A temporary browser style with this rule removed all five link occurrences and preserved six pages in the linked example.
+2. **Consolidate chrome.** In `theme.css` reuse the scale above and add `--focus-color`, `--pane-inset` and `--control-gap` as aliases to accent, space-4 and space-2 in the appropriate theme scope. In `styles.css` merge duplicate declarations for top bar, buttons, inputs, toolbars, footer, menus and focus into their owning sections. Replace late overrides in place. Map primary, secondary, icon-only and destructive variants to the same base sizes. Use `.outline-row[aria-current="true"]` in forced colours. Retain existing tested theme colours and the white page boundary.
+3. **Make the shell fit.** Keep `#docName` and `#saveState` together, document actions in the top bar and Test details in the sidebar. Remove `#previewEdge`, its styles, click binding and visibility assignment. `#previewToggle` opens, `#closePreview` returns to the opener, `#locateQuestion` reveals the selected item. Keep zoom, scroll and preference restoration. Preserve Questions/Writing/Printed page single-pane navigation through 950 px, with exactly one interactive pane. In Setup label the compact sidebar action Test details. On Done return the label to Questions. In `workspace-modes` and `running-panel` update only the compact switcher queries made while Setup is active and retain assertions on the destination panel. Keep the 901 px review-check breakpoint independent.
+4. **Unify width math.** Export pure `paneBounds({width, outlineOpen, previewOpen, outlineWidth, previewShare})` from `workspace-layout.js`. Above 950 px reserve 6 px per visible separator, 420 px minimum editor, 340 px minimum open preview. Clamp requested sidebar (default 268) to 160–380 and available space after those minima. Then clamp preview (default 40% of workspace) to 340 through the smaller of 65% and remaining space. Use zero for hidden panes. At ≤950 px the active pane takes 100% of available width and both separators are hidden. Return effective widths and valid divider ranges. Use the same values for CSS variables, drag, arrows and ARIA. Keep preferred percentages and legacy `editorShare` reading intact. Apply temporary clamps on resize without saving them. Expand/restore and Reset workspace keep their current semantics.
+5. **Fix header fit.** Use a named inline-size container on `#questionPanel`. Give question title `min-width:0`, Marks enough room for Auto and 9999 plus spinner, and actions their own row below 520 px. Let the trail wrap or truncate with an accessible full name. Long fractional values remain editable by keyboard. Keep `#questionScroll` as the single vertical scroller. Preserve the top-level heading, toolbar IDs, dialog and native form semantics.
+6. **Share small primitives.** Extend `dom.js` with `actionButton({label, icon, variant, onClick})` and `bindDisclosure(trigger, panel)` returning a disposer. Use them for the preview and formatting controls first. Keep `control`, `fields` and `markField`. Make `explainInvalid(host)` idempotent with a WeakMap and disposable listeners. When clearing an error remove only its own description ID. In `dialogs.js` add an optional initial-focus selector after the existing arguments, falling back to the first visible editable field, then the safe action. Preserve async generation guards. Cancel returns to the connected opener or the current editor.
+
+### Do NOT touch
+
+No schema, document style, font, MathLive, Tiptap, save, undo, numbering, export or pagination algorithm changes. The only paper change is the sibling visibility rule. Keep app theme, width preferences and all existing commands. Do not rewrite the stylesheet in a new framework.
+
+### Acceptance criteria and verification
+
+```sh
+node --test workspace-layout.test.js
+npm run test:browser -- shell workspace workspace-modes running-panel usability redesign touch-targets keyboard accessibility edge-cases
+```
+
+- Add boundary cases at 950, 951, 1024, 1366 and 1740 px. At workspace width 951 px in split mode the default effective sidebar is 179 px, preview 340, editor 420. At 1024 all three panes remain operable. Drag or arrow to both ends, resize, reload and reset. Reported widths match measured widths within 1 px.
+- Run `shell` at 320×640, 375×740, 768×768, 951×768, 1024×768 and 1366×800. Check short and long titles, both themes, touch, 200% zoom equivalent, opener focus and no horizontal body scroll, header collision or clipped Auto. Update edge-tab tests to check one available opening route per mode. Keep scroll and zoom assertions. Ten question switches must add zero new delegated listeners to the same host after first binding.
+- In print media assert no boxes for the skip link and other body children outside `#printRoot` and `.pagination-measure`. Trigger the real `beforeprint` event, check measurement is invisible and verify `#printRoot` has the reference pages. Restore screen media and Tab to the working skip link. Run **G**.
+
+**Rollback.** Revert the shell, primitives and width commits together if pane restoration fails. Keep the separately tested print visibility correction.
+
+## Phase 2 — Streamlined test editor and fast math input
+
+### Goal and user value
+
+Finish a prompt, fraction, marks and working space without a modal. Always know what was saved. Prevent silent deletion or insertion into the wrong question.
+
+### Exact files to modify or create
+
+| Action | Files |
+| --- | --- |
+| Modify | `app.js`, `index.html`, `styles.css`, `authoring.js`, `math-editor.js`, `math-notation.js`, `math-catalog.js`, `review.js`, `review-panel.js`, `library.js` |
+| Create | `authoring-safety.test.js`, `math-notation.test.js`, `editor-commands.js`, `tests/authoring-safety.browser.js`, `tests/math-exits.browser.js` |
+| Update tests | `tests/authoring.browser.js`, `tests/first-session.browser.js`, `tests/context-controls.browser.js`, `tests/math-editor.browser.js`, `tests/redesign.browser.js`, `tests/errors.browser.js`, `tests/usability.browser.js`, `tests/keyboard.browser.js` |
+
+### Step-by-step implementation
+
+1. **Guard the original.** Export `isPristineQuestion(question)` in `authoring.js`. Compare with the defaults of `freshQuestion` after normalizing optional fields. Do not generate new IDs in this check. Accept exactly one empty, default paragraph in each of content, answer and scheme, no children, no allocations, and only normalized creation defaults. Ignore ID, null/default paragraph attrs and equivalent optional defaults such as `start:0`, empty format, false unmarked and default cell settings. Reject any unknown nondefault metadata, whitespace text, manual zero, custom layout, numbering, marks, work, category, retained acceptance or extra blocks. Use this for Backspace, root reuse in `addQuestion` and replacement on split paste. Test add, paste, cursor restoration and deletion before rearranging the controls. Keep `emptyPrompt` solely for content checks. Re-resolve target ID and recheck before a queued deletion. A protected blank stays put. Explain “This question has saved details. Use Question actions to delete it.” Split after the root when protected. Preserve Keep together and Cancel. When the last pristine row goes, retain the null editor instance for schema access, hide the disabled prompt, focus Add question and expose a zero-question issue. Disable app Print/PDF in this state.
+2. **Bind asynchronous insertions.** In `chooseFile` (picture mode), `pasteSmaller` and paste confirmations capture the originating document object, question ID, prompt/answer channel, editor instance, ProseMirror doc and selection bookmark *before* opening a picker or waiting. Validate them on completion. Insert at the captured selection only if the same owner, document content and selection still match and the editor is live. Otherwise leave both questions untouched with “Picture wasn’t inserted. Return to the question and try again.” Offer a local file retry only when that owner is active again. On retry use the teacher’s current caret in that question. For clipboard content ask the teacher to paste again. Clear transient file references on dismissal/switch. Keep compression, safe-source checks and remote consent.
+3. **Create one equation gate.** In `math-notation.js` add pure `equationIssue(raw)` returning an issue code or null. Check the unstripped input first for empty `\placeholder` bodies, preserve filled legacy wrappers via `stripMathPlaceholders`, and detect empty required groups for fractions (`frac`, `dfrac`, `tfrac`), roots and empty scripts even in saved LaTeX. Use a balanced-group scan for nested and escaped braces. Permit legal empty groups such as `{}^\circ`. Retain the 10,000-character limit. This is a completeness check, never an algebra validator. Accept valid compact forms such as `\frac12` from the sample and do not mistake filled legacy slots for blanks. Use the same function in `review.js` for imported content, including equations in the preface, with a safe setup target for issues without a question. Adapt both `updateCheckStatus` and `renderReviewSummary` to handle these document-level issues without dereferencing a missing ID. Send empty-test actions to Add question.
+4. **Route every exit through `createMathEditor.finish`.** Expose `hasDraft()`, `hasPendingChanges()` and `finish({reason,…}) → boolean`. Keep `project()` exclusively for transient preview. Show “Equation not yet saved” beside the active field for changed drafts, including during an existing autosave. Use `hasDraft()` in `busyTest`. On load show a busy label. On error use `showError` with a Try again callback, retaining `pendingOpen` and the original target guards. Evaluate the table below before changing active document, selection, history, setup or DOM. Include focus transfer, context actions, outline drag/drop, page actions, shortcuts, library, backup and Word. In `app.js` use one `finishEditing(reason)` delegate in all injected factories. Return early on false *before* any mutation. An implicit blur may show an error without trapping Tab. Never blur-commit twice. On `beforeprint` remove any temporary projection by flushing the last committed student doc before the paginator listener, then restore the live editing view after print. On pagehide finish valid work before persisting. Never claim a partial equation was saved.
+
+| Case | Required behavior |
+| --- | --- |
+| Complete | Done, Enter, MathLive commit, leaving the final box with Tab, move-out, blur, save or navigation commit once. Preserve range mapping, inline marks, standalone placement and `qedraftEquation` undo separation. Return to the correct side of the atom. |
+| Untouched new empty field/template | Enter or leaving dismisses without insertion or undo. Explicit Done explains the empty boxes. Preserve selection when a template wraps text. A wrapped selection is meaningful input even if one slot is still empty. |
+| Changed incomplete, overlong, or existing expression cleared | Keep the widget, entered value and original document. Show the specific problem with focusable Resume and Cancel. Emptying an existing equation never deletes it implicitly. No review, normal export, destructive operation or document switch until resolved. |
+| Escape / Cancel / explicit Remove | Cancel restores original bytes and selection. Remove deletes an existing atom in one undo step. Neither touches adjacent text. |
+| Native print or unload | Browser menu printing cannot be cancelled reliably. Use only committed student content for `beforeprint`, restore a still-open draft after printing. Save committed edits on pagehide. Warn on unload for uncommitted changes even if `project()` is null. Hold that document during cross-tab merges. Quota recovery must still allow an explicitly labelled backup of the last committed content which excludes the draft. |
+
+5. **Shorten the writing path.** In `editor-commands.js` implement `mountEditorCommands` with injected command handlers and a disposer. Preserve `#editorCommands`, individual command IDs and `#selectionTools`. Base the following breakpoints on the inline size of `#questionPanel`. At ≥760 px show Equation, three quick tiles, Symbols, Diagram, picture, table, Insert, Undo/Redo and the two font selectors. Group rarer styles in Format. At 520–759 keep the insertion controls and Undo/Redo. Collapse font controls into Format. Below 520 put picture and table in Insert, common templates first in Symbols and show Equation, Symbols, Diagram, Insert and Format. Retain an accessible Undo/Redo route at every width. Never show two copies of an action. Keep controls in at most two rows at rest. Keep `#startTitle` as a light link. Anchor a single `.writing-actions` row outside the long family scroller with Add part and Add question. Keep advanced part layout and Question options in the scroller. At heights ≤480 let actions scroll to avoid covering the caret.
+6. **Make math direct.** Reuse the existing visual catalogue and aliases from `math-catalog.js`. Add a search input to `#mathPalette` filtering quick templates, symbols and structures by label, familiar aliases (power, square root, divide) and code. Empty query restores categories, recent symbols and quick templates. Enter inserts the first result, Escape returns focus, no results offers Clear. Move `#equationSource` from `#equationMenu` to the active strip. From prose offer Insert → LaTeX, opening a new source draft at the current range. Reuse `showSource`. Update `math-editor` and `redesign` to click the direct button. Keep the Equation options tests for placement and on-screen keyboard. Keep keyboard and placement choices. Move `.equation-draft-actions` into a reserved toolbar row in normal flow, replacing formatting while active. Keep quick tiles available for nesting. Show errors in flow. The field, first line and message must be separately clickable. Avoid touching MathLive shadow layout beyond the existing guarded placeholder styling.
+7. **Unify object and question actions.** Replace `questionMenu`’s dialog with `showQuestionContext` anchored to the invoking element. Reuse `questionActionsFor`, existing numbered-list context handling, arrow navigation and Escape. Close the menu before launching Move, Save to bank or Delete confirmation. Update button-role tests to scoped menuitem assertions. Set Graph to Function graph with the existing `x^2` selected in expression, Coordinate plane to its existing kind, Geometry to Triangle. In `graphDialog` put kind, expression if applicable, primary axes and live preview first. Group appearance and dimensions in a disclosure. Display inches to two decimals, retain untouched numeric values, reveal invalid controls. Keep the existing validation and delayed preview revision check. Put table operations in a single action list using existing commands. Confirm destructive table deletion. After an operation restore the table selection or the nearest valid text position. For choices, show the resolved ordered list and ask which input to keep when rows and pasted lines are both populated.
+
+### Do NOT touch
+
+Keep the Tiptap schema, inline and block attributes, MathLive defaults and lazy imports, `#@` selection wrapping, existing shorthand and shadow-slot tests, graph calculations, image limits, file format, page layout and marks arithmetic. Keep selection-aware list/table Tab, numbered paste, image alternative text, multiple choice, custom formatting and table merge/split. No new equation parser dependency. Preserve the negative tests for scheme exposure.
+
+### Acceptance criteria and verification
+
+```sh
+node --test authoring-safety.test.js math-notation.test.js
+npm run test:browser -- authoring-safety math-exits math-editor context-controls authoring first-session workspace redesign pictures remote-pictures usability keyboard errors
+```
+
+- Run the private fixture through Backspace, split, keep, cancel, undo/redo and reopen. Both sentinels and metadata survive. A pristine blank still deletes. Repeated Add on a pristine root still reuses it. Delay image decode, switch question, then release. Neither question receives a misplaced image. Retrying inserts exactly one in the original prompt.
+- Test each exit above with a half fraction, a full fraction, an untouched template, an edited atom and invalid source. Entering `2`, Tab, `3`, Enter via Fraction yields one inline atom and a prose caret after it. One Undo removes only that atom. Exercise nested radicals, selected text, cases, `sin(pi/6)`, plaintext “sqrt”, local math undo, source round-trip and slow/failed lazy load. Show Loading during the request and Try again after failure with the same still-valid target. Assert no placeholders in saved or printed content.
+- At 1366×800, 1024×768 split and 375×740, `elementFromPoint` at the math field centre reaches the field. Keep existing geometry tolerance within 1 px and the desktop command bar stable during placement changes. Reach Fraction in one activation on a wide editor and two on a phone. Insert a fraction or add a question without opening a dialog. A fresh 1366-wide editor has ≤14 visible command controls. Add question is visible without scrolling at those three sizes with a closed software keyboard. Verify graph defaults, geometry, both choice inputs and every table operation. Run **G**.
+
+**Rollback.** Revert toolbar and object changes independently from draft validation. Preserve the tested content-loss guards. All existing documents remain readable.
+
+## Phase 3 — Organization, automatic numbering, marks and teacher answers
+
+### Goal and user value
+
+Move a question once and see its entire family, score, answer and next insertion point follow it. Make the reason for every total visible. Provide a private, optional way to write and verify answers.
+
+### Exact files to modify or create
+
+| Action | Files |
+| --- | --- |
+| Modify | `app.js`, `index.html`, `styles.css`, `authoring.js`, `outline.js`, `review.js`, `review-panel.js`, `math-editor.js`, `editor-commands.js`, `history.js`, `library.js` |
+| Create rules and UI | `question-order.js`, `mark-controls.js`, `cover-total.js`, `answer-key.js`, `answer-panel.js` |
+| Create tests | `question-order.test.js`, `cover-total.test.js`, `answer-key.test.js`, `tests/organization.browser.js`, `tests/teacher-answers.browser.js` |
+| Update tests | `marks.test.js`, `history.test.js`, `tests/mark-display.browser.js`, `tests/subquestions.browser.js`, `tests/authoring.browser.js` |
+
+### Step-by-step implementation
+
+1. **Derive order and references.** In `question-order.js` build `indexQuestions(assessment)` from `entries` once per structural change. Index ID, section, parent, root, sibling index, level, label and path. Rebuild on import, history restore, replacement, section, numbering or order changes. Never retain stale array references across replacements. Adapt `review.js` `questionReferences` to preserve its object-keyed Map for Find. Keep the section in `#questionTrail` and render all ancestor labels in `#selectedQuestion`, preserving “Question 1, part a” at level two. Use full paths such as “Part B, Question 1 part b part i” in the combined heading, outline descriptions, part controls, status, review, key and action announcements. For repeated or unnamed sections include section ordinal when needed. Append the sibling position to the accessible description when even the full path collides. Preserve the simple “Question 1” form for a single unnamed section. Retain parentheses for custom labels. Keep visible prompt names and attach full context via `aria-describedby`.
+2. **Route every move through one command.** Implement `moveInAssessment(assessment, {id, sectionId, parentId, anchorId, side})`. Null parent means section roots. Null anchor means append. Resolve by ID, reject missing IDs, mismatched parent/section, cycles, invalid anchors, self moves and depth over three *before* removing. Compute before/after position against the remaining siblings. No-op means no history. Move the existing subtree intact. In `app.js` use it for Move up/down, Move to section, outline drops and part-layout moves. Show insertion line above/below the hovered row, section heading appends. Cross-parent drops show the new full path and request confirmation for level changes, including promotion. Provide the same parent/destination choices via keyboard-accessible Move. Keep layout-dialog focus within its native dialog.
+3. **Resolve selection once.** After a move, set `selectedId` and derive `selectedSection` from the destination even when the moved item was already selected. Expand its ancestors, clear a hiding filter, update once, restore focus to the equivalent control and announce the new location. On switch/reopen derive the section from the restored ID. Use a distinct transient `pendingSectionId` only after successfully adding an empty section. Show “Adding to Part B” and consume it on root/group or bank insertion. Clear on explicit selection, undo, deletion or switch. Opening, editing or cancelling a section never retargets Add. Root Add follows the selected root, Add part appends under that root, Divide adds under the selected part. Preserve existing remove-section fallback order and subtree IDs.
+4. **Respect overrides.** Continue `numberLabel`, section restarts, explicit starts, custom formats, group labels, grid spans and numbered lists. Warn for duplicate rendered labels within the same parent or continuous root sequence. Restarted sections and separate parents have separate scopes. Show “Continue numbering” only when clearing that item’s explicit start to 0 resolves the conflict. Otherwise open Numbering. Never silently change a teacher’s explicit start, including on duplication. Keep `cloneQuestion` deep copy and fresh descendant IDs for duplicate/bank insertion. During width drag in `subquestionLayoutDialog` update a local preview only. Commit final weights once on pointerup, discard on cancel/lost capture/Escape. Keep keyboard adjustment and existing normalization.
+5. **Make score inputs agree.** Add `formatMarks` to `authoring.js` using the current composed precision `Number(value.toFixed(6))` for display only. Remove duplicate two-decimal display helpers. Never write display-rounded numbers back on focus. Use `mark-controls.js` `bindMarkInput` for header and part controls. Accept blank as null/automatic, finite decimals 0–9999, no negative, nonnumeric or overflow values. Check `validity.badInput` before interpreting empty. Live valid input follows `setQuestionMarks`. Invalid input preserves the last valid value, displays an associated error and remains editable on Enter. On blur retain the error and offer Revert without trapping focus. Escape restores the pre-edit marks, flag, accepted signature and allocations as one session. Do not turn the calculated placeholder into an override merely by tabbing through.
+6. **Explain totals.** Show “2 + 3 = 5 marks” for a derived parent and “Manual 6 · parts 5” for a mismatch. Preserve Use sum, Edit parts and Keep, including `acceptedMarks = markSignature(question)` and invalidation on changed inputs. Distinguish unassigned, numeric zero, intentional No marks and Hidden in print. Offer No marks only for leaves with no positive score or allocations. Explain how to clear an existing manual score first. For an imported contradictory flag keep the actual total, warn and offer to clear the flag. Never rewrite it on open. Keep section, category and uncategorized subtotals, legacy allocations, proportional capping and per-level display independent.
+7. **Catch stale cover totals.** In `cover-total.js` scan preface paragraphs outside instructions for a standalone “/64 marks” or “Total marks: 64” with optional whitespace and decimals. Ignore `totalMarks` atoms, unrelated numbers and ambiguous prose. Compare with `totals` at display precision. Warn “Cover says 64 marks. Questions total 66.” Offer Inspect and, only for a unique safely mappable text run, Link to total. Show the changed line before Apply. Replace just the numeric span with `totalMarks` using supported size/bold attributes, retain prefix, suffix, paragraph attrs, unrelated blocks and order. Sync the existing marks item, `linked` and `totalPattern` when a matching design exists. Preserve the actual preface across later title edits. If styling or ownership is uncertain offer Inspect only. Never run a whole-title conversion on import.
+
+8. **Add the proposed teacher workflow as an independent commit.** In `answer-panel.js` mount one collapsed Teacher answer disclosure for the selected question or part, outside `#questionEditors`. Show “Private. Included in editable backups. Excluded from student print and Word.” Opening alone changes no data. Create one Tiptap instance on demand with the existing schema, shared math and text commands. Use `activeSurface = {questionId, channel, editor}` where channel is prompt or answer. Keep the existing prompt editor reference for student operations. Answer updates write only `question.answer` and call `saveSoon('answer:'+id)`, with separate steps for equations and paste. Never pass an answer projection to `composeAssessment`, even during typing. Suppress prompt-specific Backspace, split paste, question creation and structural insertion in the answer editor. Show a read-only rendering for complex imported answer blocks outside text, paragraphs, hard breaks and equations. Preserve their source exactly and never silently flatten them.
+9. **Maintain private focus and order.** Store channel and cursor in memory beside the history snapshot, outside `packTest`. Guard against restoring an answer selection into a prompt. Safely finish drafts before closing, selection change, setup, undo or switch. Destroy the private editor when leaving it. Never reopen private content after reload, switching tests or entering Review. When undo originates in an open answer, restore its caret there. Otherwise keep it collapsed and announce “Teacher answer updated”. Backups, copies, templates and bank entries retain both private fields. Add a visible “Includes private teacher data” description to backup actions, preserving tested accessible names.
+10. **Generate on demand.** In `answer-key.js` define `buildAnswerKey(assessment)` returning ordered rows with section, full reference, ID, score, answer doc and completeness. Include every leaf even if unmarked, and parent answers only when meaningful. Give an empty leaf “Answer missing”. Flag an incomplete equation separately. Preserve equation-only answers. Use `totals` for the heading, never add parent and child scores. Provide a private list via Export → Teacher answer key with completed count, unanswered filter and Edit links. For no answers offer Add first answer. Keep issues outside student review. Never infer an answer from A–D order. Rebuild after every relevant change or on opening. Never persist a second copy or associate by printed number.
+
+### Do NOT touch
+
+Keep `storage.js`, `model.js`, `numbering.js`, `subquestion-layout.js`, mark migration/calculation algorithms, question IDs on move, flattened student schema, student export and print roots intact. Do not add a scheme editor, automatic solving, answer visibility preference, key data to student search or a combined print version. Keys are private UI separation on a local device, with no new authentication.
+
+### Acceptance criteria and verification
+
+```sh
+node --test question-order.test.js marks.test.js cover-total.test.js answer-key.test.js history.test.js
+npm run test:browser -- organization teacher-answers mark-display mark-alignment subquestions assessment authoring find names two-tabs trig_fixture
+```
+
+- Start with Q1 parts a=2 and b=3, a nested i under two branches in a separate group and a restarting Part B. Exercise pointer, Move actions and keyboard. Move selected A1 to B after B1, then Add and insert from bank. Both land in B. Cancelling section editing leaves the target unchanged. Reject cycles and fourth-level moves with no mutation. Compare outline, heading, Review, key and paper after each operation. Undo a six-step width drag once to recover the exact original weights.
+- Test blank, zero, 0.125, −1, 9999, 10000, blur, Escape and intentional No marks in both controls. For a manual parent 6 over 2+3, Keep suppresses the warning. Change 3 to 5 to invalidate Keep. Use sum gives 7. Verify category totals, legacy imports, hidden marks and undo. Both fixtures warn on 64 versus 66 without changing text. For a safe line, link it, edit a mark, undo, reopen and verify surrounding preface and instructions remain unchanged.
+- Enter `PRIVATE42` and a fraction on a part. Duplicate, move, edit the copy, delete, undo, use the bank, save/reimport and revisit the key. Verify independent IDs and answers, unique paths, missing count and no scheme on the key. Assert both private tokens survive the v1 assessment but neither appears in `active.doc` as serialized in the backup, normal preview, student print root, outline, Find or Word XML. Keep the no-Solution/no-scheme/no-Print-version assertions and add positive coverage for the new disclosure. Run **G**.
+
+**Rollback.** The private workflow can be reverted without removing private fields or changing storage. Remove Phase 4 key printing first if already installed. Movement, mark controls and cover linking are separate commits using existing v1 fields.
+
+## Phase 4 — Print fidelity, spacing controls and separate key output
+
+### Goal and user value
+
+See what will print, fix a break at its source and open the system print window in two desktop actions for a clean test. Keep the student handout, private key, editable backup and Word document unmistakably separate.
+
+### Exact files to modify or create
+
+| Action | Files |
+| --- | --- |
+| Modify | `app.js`, `index.html`, `styles.css`, `setup-panels.js`, `running-panel.js`, `pagination.js`, `review.js`, `review-panel.js`, `answer-panel.js` |
+| Create | `print-checks.js`, `print-checks.test.js`, `answer-print.js`, `answer-print.css`, `tests/output-integrity.browser.js`, `tests/review-safety.browser.js` |
+| Update tests | `tests/first-session.browser.js`, `tests/keyboard.browser.js`, `tests/progress.browser.js`, `tests/pagination.browser.js`, `tests/teacher-answers.browser.js`, `tests/accessibility.browser.js` |
+
+### Step-by-step implementation
+
+1. **Make scope and units explicit.** In `mountLayoutPanel` group Paper and margins (paper, orientation, four margins), Spacing (question and stacked part gaps), and collapsed Advanced (remaining fields). Keep all field names, validation bounds, Typography and running controls. Show dimensions in inches at 96 px/in, spacing in pt at 0.75 pt/px, number gutters in em, and the existing grid/divider units with suffixes. Update only the changed valid field. Use input for continuous fields and change for discrete selections, ignore equivalent values, preserve untouched precision. Explain “Applies to all parts using the default layout”. Retain live grouped setup undo and Restore previous settings.
+2. **Connect controls to the page.** On style edits update `assessment.printStyle`, `applyAssessmentStyle`, recompose via `updateAssessment` once when structural attrs change, refresh paginator settings and fit only for automatic zoom. Do not double-save via `pageChanged`. In the footer distinguish Below prompt from In the text. Render a scaled sample using `drawWork` or `drawGraphic` with an exact size caption. Keep the ±24 px step and exact inches. Clamp new plane heights to 65–650 px and other generated work to 16–768 across drag, stepper and input. Show effective dimensions for out-of-range imports without rewriting until edited. Expose Keep together and Start on new page beside the selected question’s page actions. Keep manual page-break atoms distinct. A break before a part starts its row on a new page. Explain when an oversized question must continue.
+3. **Publish one layout result.** Add a final callback to `createPaginator` and a read-only `getSnapshot()` returning derived `{revision, currentPage, pageCount, pages, fits}`. From the existing frames and cleaned fragments record page start, ordered question IDs including ancestors and actual continuation locations. Capture changed `fitWideMath` ratios after the final layout pass. Emit on completed layout or page change. Use numbers directly for page picker, status, Review and overrides. Remove the `#pageStatus` MutationObserver and DOM string parsing. Keep the existing 100% measurement, gap correction, SVG ID remapping, table/rowspan/work/text splits, running region reservation, zoom independence and shared `renderBody` for student screen and print.
+4. **One set of checks.** In `print-checks.js` combine `testIssues` with snapshot and asset diagnostics. Return stable records `{kind, severity, questionId, reference, page, message, target}`, ordered by page and reading order. Deduplicate by target and occurrence. Use the same model for `#checkStatus` and `renderReviewSummary`. Show the richer asset and layout results only when verified for the current revision. On a pristine new draft suppress the badge only. Otherwise include the selected question after blur or 500 ms idle. Run synchronously on Review. Separate content issues from layout suggestions. Never show “No issues found” while checking, on failure or with zero questions.
+5. **Give precise remedies.** Flag missing prompt, missing/contradictory marks, duplicate numbers, cover mismatch, incomplete equations, hidden/broken pictures and failed diagrams, including title/instruction assets. Check all four body edges against usable margins after running space, with 2 unscaled px tolerance. Report reduced math size with page and percent, warn below 80%, suggest standalone or wider cell. Keep fitting to prevent overlap. Use fragment locations to identify real split rows and continuations. A `.pagination-wide` class alone is insufficient. Include See page and Fix. Fix leaves Review before opening the exact marks field, equation, title, layout or space control. Preserve a return anchor by document, question ID and page. On return remeasure and select the relocated page, clamped to the new count. No automatic rewriting of prompts, breaks or marks.
+
+6. **Enforce Review as read-only.** In `createReviewPanel` use `idle → preparing → ready | failed → printing → ready` with a monotonically increasing request token. Record document identity, edit revision, prior panel, clean state, zoom, scroll and opener. Force clean while reviewing and disable its toggle. Guard click, double-click on running regions, pointerdown, pending pointerup, setup navigation, undo/redo and editing shortcuts. Cancel any outstanding drag before entry. Mark breakdown and Fix must call `leave` before navigating. Back and Escape restore previous context, focus and scroll. Re-check after changes. Allow navigation, zoom, explicit Show pictures, student downloads and cancellation. Ensure only the active visual tree is exposed to assistive technology. In clean mode remove `aria-hidden` from `#sheets`, label pages and hide `#printEditor` from the accessibility tree. Undo this in edit mode. Retain equation labels, diagram descriptions, image alternatives and running text exactly once.
+7. **Prepare a stable output.** Finish valid edits, flush the committed preview, wait for MathLive/`prepareGraphic`, image decode and then `document.fonts.ready` after rendering. Bound preparation at 10 seconds with visible Retry and Back. Call `preparePrint` only for the current token. Return explicit success or failure, checking identity, revision, state and token after every await, including just before printing. Invalidate on leave, switch, newer request or changed assets. A stale request cannot print, reset a newer busy state or re-enable stale buttons. Ensure `beforeprint` uses the latest committed student frames with the drawer closed too. Never print frames from the previous test.
+8. **Remove the clean interstitial.** Show persistent inline instructions for Print and Save as PDF via Print. Once ready, call `window.print()` from either user action. Use one confirmation listing unresolved warnings only when continuing with missing content, a mismatch, severe fit or clipping. Allow Fix or Continue anyway. Block app printing on zero questions, a failed/stale preparation or unfinished live draft. Suggestions alone need no confirmation. Preserve compact Save or download. Restore focus on cancellation/afterprint. Never announce a PDF was saved based on returning from the dialog.
+9. **Keep Word honest.** In `downloadWord` snapshot the committed student ProseMirror node, matching reference map, title, page, running fields, margins, font and image permission before awaiting the lazy module. Keep `wordEquationFallbacks`, OMML conversion, existing image omission notice and `exportWordFile` unchanged. Label the route “Editable Word document · page breaks may change”. Where page-specific overrides or non-left diagram alignment exist, show an inline compatibility warning and recommend print/PDF for exact appearance. Combine source-fallback warnings per full reference. Keep the in-progress guard through confirmation and blob creation. A cancelled or stale operation releases the guard. A failure still offers Retry and backup.
+10. **Print the proposed key separately.** From the private list add Print teacher key and Save teacher key as PDF via Print. Use the same rows for both. Include the test title, calculated total, section/path, marks and answer, a visible missing indicator and a repeated “Teacher answer key” page heading. Include no schemes, student work areas or prompts. With zero answers focus Add first answer. For incomplete keys show the missing count and require Print incomplete key. Keep all rows even when the on-screen list is filtered. Use natural browser pagination with the selected paper and orientation, labelled as a flowing key. Avoid splitting ordinary rows. Allow overlong answers to continue.
+11. **Isolate the key renderer.** `pagination.js` captures DOM globals at module scope. Do not instantiate it twice. In `answer-print.js` create a temporary same-origin blank iframe outside `#printRoot` with a descriptive title. Keep it offscreen but measurable, out of keyboard and accessibility navigation, with no scripts and `sandbox="allow-same-origin allow-modals"`. Construct trusted static DOM, using `textContent` for teacher text, scoped `answer-print.css` plus MathLive font/static styles. Render answer docs via the existing read-only Tiptap extensions in a detached host with student pagination disabled. Wait for node views and assets, then import cleaned rendered nodes into the frame. Respect external-picture blocking before any source is set. Never inject imported HTML or serialize the entire assessment. Use a repeating table header for the key label. Wait for frame fonts/images, then enable the explicit child print action calling only `frame.contentWindow.print()`. Parent print always targets student frames. Remove the frame, handlers and temporary editors on afterprint, close, switch, failure or invalidation. If the child print path fails, offer retry and keep the key readable. Never substitute student print.
+
+### Do NOT touch
+
+No server, PDF library, canvas rasterization of student pages, DOCX conversion rewrite, new export format, saved page schema, default font change or automatic rescaling of all content. Keep `word-export.js`, `running.js`, `graphics.js`, `extensions.js`, `storage.js` and tracked fixtures unchanged. Never put private rows in `active.doc`, `preview`, `#sheets` or `#printRoot`, even temporarily.
+
+### Acceptance criteria and verification
+
+```sh
+node --test print-checks.test.js
+npm run test:browser -- review-safety pagination running-overrides running-panel subquestions mark-alignment mark-display remote-pictures progress first-session keyboard redesign trig_fixture teacher-answers accessibility
+out="$(mktemp -d)"
+QEDRAFT_OUTPUT="$out" npm run test:browser -- output-integrity
+printf 'Inspect %s\n' "$out"
+```
+
+- `review-safety` must exercise editing, clean, Review, Fix, Back, height drag, header double-click and releasing a drag during transition. Compare serialized assessment and page settings before/after locked gestures. Assert 6→24 pt immediately changes inherited row gap 8→32 px without typing. Preserve custom rows, margins and other untouched settings. Intercept parent and child print separately. Delay decode, leave, start another review, then release. Assert zero stale print calls and the correct ready state on the new request. Cover timeout, rejection, Retry, blocked pictures, cancellation and exactly one print per intentional click.
+- Compare clean `.sheet` against `.print-page` for text order, page start, question IDs, visible labels, marks, equations, image/diagram boxes, work, table rows and running regions. Normalize screen zoom. Use 1 px tolerance at 100%, 2 px after zoom normalization. Test Letter/Legal/A4, landscape, override on page 2, 40/100/160% zoom, explicit breaks, a long fraction beside a right mark, a tall row and merged cells. Preserve deliberate blank pages. Assert one accessible document and no controls, selection classes, caret, gaps, duplicate SVG IDs or app link on paper.
+- `output-integrity` must save `linked.pdf` and `linked.docx` from the unchanged linked fixture, `student.pdf` and `student.docx` from the private fixture, and `key.pdf` from a multipage key containing `PRIVATE42`. Use `page.pdf({preferCSSPageSize:true})`. For the child, verify the actual child print call and separately render a copy of its prepared DOM and resolved styles in a fresh test page for PDF inspection. Test parent print with the private list open and after closing it. Assert DOCX parts via `unzip -p`, including headers and footers. Use a dedicated temporary output folder, separate from `trig_fixture`.
+- Run this additional artifact check in the same shell with Python 3 and `pdfplumber` available. It is a local QA tool only. If needed use a temporary virtual environment under `$out` with `python3 -m venv "$out/qa"` and `"$out/qa/bin/python" -m pip install pdfplumber==0.11.9`, then use that interpreter below.
+
+```sh
+python3 - "$out" <<'PY'
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
+import pdfplumber
+
+out = Path(sys.argv[1])
+for name in ("linked", "student", "key"):
+    with pdfplumber.open(out / (name + ".pdf")) as pdf:
+        pages = [p.extract_text() or "" for p in pdf.pages]
+        assert pages
+        if name == "linked":
+            assert len(pages) == 6
+            assert all((round(p.width), round(p.height)) == (612, 792) for p in pdf.pages)
+        text = "\n".join(pages)
+        assert "Skip to writing" not in text and "SCHEME42" not in text
+        assert ("PRIVATE42" in text) == (name == "key")
+        assert all(("Teacher answer key" in p) == (name == "key") for p in pages)
+for name in ("linked", "student"):
+    with ZipFile(out / (name + ".docx")) as docx:
+        xml = [ET.fromstring(docx.read(f)) for f in docx.namelist() if f.endswith(".xml")]
+        text = "".join("".join(part.itertext()) for part in xml)
+        assert "PRIVATE42" not in text and "SCHEME42" not in text
+        if name == "linked":
+            body = ET.fromstring(docx.read("word/document.xml"))
+            assert len(body.findall(".//{*}oMath")) == 7
+            assert len(body.findall(".//{*}drawing")) == 6
+            assert sum("page" in b.attrib.values() for b in body.findall(".//{*}br")) == 5
+PY
+```
+
+Inspect actual PDFs at 100% for legibility, baseline alignment, footer clearance and missing symbols. Check real Print, cancel and system PDF destinations on macOS and Windows, including a private key then a student print. Open DOCX in desktop Word and check editable equations, warning coverage, numbering, image presence and manual breaks. Record any platform limitations. Run **G**.
+
+**Rollback.** Remove the child print action and renderer first. Revert Review controls, snapshot callbacks and layout panel changes as separate units. Keep student print isolation and existing v1 data.
+
+## Phase 5 — Keyboard flow, feedback, resilience and cleanup
+
+### Goal and user value
+
+Complete the whole workflow from the keyboard, recover from mistakes without wondering what saved, and keep typing responsive as a test grows.
+
+### Exact files to modify or create
+
+| Action | Files |
+| --- | --- |
+| Modify | `app.js`, `index.html`, `styles.css`, `editor-commands.js`, `math-editor.js`, `outline.js`, `library.js`, `setup-panels.js`, `find.js`, `test-name.js` |
+| Create | `shortcuts.js`, `preface.js`, `feedback.js`, `shortcuts.test.js`, `preface.test.js`, `tests/flow.browser.js`, `tests/large-test.browser.js` |
+| Update tests | `find.test.js`, `test-name.test.js`, `tests/find.browser.js`, `tests/keyboard.browser.js`, `tests/progress.browser.js`, `tests/errors.browser.js`, `tests/accessibility.browser.js`, `tests/edge-cases.browser.js`, `tests/touch-targets.browser.js` |
+
+### Step-by-step implementation
+
+1. **Centralize command metadata.** Define `{id, label, keys, scope, enabled, run}` in `shortcuts.js`, bind existing action IDs once, and derive Help, tooltips, visible key hints and `aria-keyshortcuts` from the same definitions. Mod is Command on macOS and Control elsewhere. Use the existing ProseMirror keymap for editor actions. The document handler ignores handled events, IME composition, AltGraph and native text undo. Dialogs, popovers, the virtual keyboard, MathLive and source controls handle local keys first. Respect browser zoom, printing fallback, select navigation, prose shortcuts, table cells and list boundaries. Retain clickable equivalents for browser-reserved combinations.
+
+| Context | Keys and result |
+| --- | --- |
+| Prompt | Mod+Alt+E opens Equation. Mod+Alt+M focuses/selects Marks. Mod+Alt+Q adds a root. Mod+Enter inserts the existing page break. Enter edits a selected object or continues prose/list behavior. |
+| Marks | Enter on a valid value returns to that prompt. Escape reverts. Mod+Alt+Q commits a valid mark then adds the next root. Invalid input stays recoverable. |
+| Math | Tab/Shift+Tab and arrows move between slots. Enter accepts valid math. Escape cancels. Mod+Z and redo act on the draft first. Math shortcuts expand only inside math. |
+| Outline | Up/Down focus adjacent visible rows. Enter selects. Shift+F10 opens actions. Add Alt+Shift+Up/Down for sibling moves only while an outline row has focus. Announce the resulting full path. |
+| Test | Preserve Mod+F, Mod+S, Mod+P, Mod+Z, Mod+Shift+Z, Mod+Y and existing New/Open where delivered. Find searches student prompts and instructions. Save finishes eligible drafts first. Print enters student Review. Escape dismisses one layer. |
+
+2. **Reduce Tab stops.** In `editor-commands.js` add roving tabindex to visible enabled toolbar buttons with arrows, Home and End. Enter/Space activates, Tab exits the group. Put native selects in an accessible Format group with their own normal key behavior. Use one tab stop per button group. Keep Marks adjacent to the editing path and the footer actions reachable without traversing a whole palette. Return focus by row ID and role after redraw, including expanders, menus, numbered lists, setup and deletion. Permit pointerdown focus preservation only for editor commands that need the text selection. Preserve keyboard-open versus pointer-open menu return behavior. Keep focus visible above software keyboards and at 200% zoom.
+3. **Show honest status.** In `feedback.js` derive the visible save state from existing flags and events. Error/recovery takes priority, then pending equation, saving, transient New test/Sample, then Saved in this browser after successful persist. Keep the current storage explanation and backup button. Use `history.can(active, direction)` to disable unavailable document undo/redo, refreshing after record, reset, restore and switch. In math use local availability. Keep toast Undo for deletion tied to the original test and still-attached ID. Do not duplicate on keyboard undo followed by toast activation.
+4. **Complete states and micro-interactions.** Follow the table below. Preserve existing progress messages, persistent retry actions, two-tab decisions and quota recovery. Announce completed changes once. Use a short selected-row highlight for Locate or Move, removed after 200 ms and skipped for reduced motion. No motion in paper clones.
+
+| Surface | Content and action |
+| --- | --- |
+| New or empty | One placeholder on a new prompt. Keep Try an example and Open a backup. At zero questions show Add your first question. Empty sections offer Add here. Image-only outline rows use alternative text or Picture. |
+| No results | Preserve My tests and outline clear-search actions. In bank/template pickers disable Apply on no match, offer Clear search. Empty bank explains Question actions → Save to question bank. Empty templates link to Save as template. Keep deleted-item recovery separate. |
+| Loading | Mark only the affected region busy. Show task-specific text during import, image optimization, equation/graph load, page checks and Word preparation. Give each task a token so older results cannot erase newer messages. Disable duplicate submits. |
+| Failure | Keep the original test open. Show an associated field error, Choose another file, Retry, Keep hidden, backup or recovery download as appropriate. If storage is unreadable, keep automatic saving paused. Distinguish a rejected input from a failed save. Never silently retry a blocked remote image. |
+
+
+5. **Eliminate stale setup data.** Add `preface.js` helpers `readInstructions`, `writeInstructions` and `applyHeadingTemplate`. Treat tagged `preface` blocks as authoritative, falling back to legacy fields only when absent. Synchronize `titleFields.instructions` on Setup and Find replace in the same history step and invalidate stale title design copies. Preserve untouched rich blocks, order, marks and inline objects. If an edit would flatten imported rich instructions, show the original, proposed plain text and explicit Replace or Cancel. Keep Find’s existing selection mapping and exclusions. Closing on an instruction match goes to Instructions. Make the two title-template save routes share one duplicate-name decision (Save a copy, Replace or Cancel). Before replacing a preface show the affected title and instructions. Keep backups of unknown content through the existing undo snapshot. Retain `test-name.js` opt-in title matching.
+6. **Limit unnecessary rendering.** Keep committed `active.doc` and normal history/save timing synchronous. In `app.js` pass a change kind and question ID from editor updates. For text-only edits with unchanged family, marks and filter, patch that outline label in place via `presentQuestion` and update checks, welcome and title state. Preserve unrelated row and editor DOM identity. Use full rendering for structural edits, filter results, imports, history restores and section changes. Cache derived references only for their owning assessment. Avoid redundant preview `setContent` when the committed projection is identical. Coalesce scheduled layout and draft paint to one per frame, with immediate flush on review, print, word export or switching. Keep the hidden preview current for code and tests that read it. Never debounce the document mutation itself.
+7. **Remove superseded handlers and rules.** Delete the old event listeners and CSS overrides replaced in these phases, clear pending frame callbacks, listeners and timers on disposal, and remove unused imports. Keep module boundaries narrow. Update Help with a short fraction exercise, adding a part, space vs private answer, moving questions, linked totals, finding a backup and printing. Verify guides focus the actual control without editing a test.
+
+### Do NOT touch
+
+No new storage keys, background sync, telemetry, history format change, automatic remote fetching, dependency upgrades, automatic cleanup of saved tests or broad performance rewrite. Keep native undo in text controls, Tiptap selection semantics, cross-tab copy protection, v1 migration, lazy bundles, print metrics and existing recovery messages. Do not weaken axe checks, PDF comparisons or the original file and undo tests.
+
+### Acceptance criteria and verification
+
+```sh
+node --test shortcuts.test.js preface.test.js find.test.js test-name.test.js history.test.js storage.test.js
+npm run test:browser -- flow large-test keyboard find names progress errors data-safety two-tabs accessibility edge-cases touch-targets
+```
+
+- Complete Friday quiz by keyboard alone, including Review, cancel and reopen. From an ordinary typed root with popovers closed, ≤6 Shift+Tabs from prompt to Marks, ≤10 forward Tabs from Marks to Add question at 1366×800, and one documented shortcut for each. Verify valid math → prose → marks → new question without a pointer. Verify native Tab in tables, nested lists, source, dialog Escape, filter clear, toolbar arrows, IME, focus after delete/undo and no keyboard trap.
+- Replace ink with pencil in tagged instructions, open Setup, edit the title, save/reload, export and undo in a separate same-session run. Each surface reflects the right revision. Apply a heading template twice, cancel overwrite, then test Save a copy. Confirm the first template is unchanged. Test rich instructions, a blocked image and an unrecognized introductory paragraph through backup/reimport.
+- Delay and fail each async operation, simulate full/unreadable storage and simultaneous edits in two contexts. Recovery remains usable, a retry never duplicates work, no success while a draft is unresolved, and original and conflict copy reopen. Run axe on writing, live math, private answers, key list, error, clean review, setup and library in both themes and touch. Check visible focus manually with keyboard, forced colours, reduced motion, 320 px width and 375×400 / 683×400 keyboard-height simulations. Check VoiceOver or NVDA readings for nested part names, marks errors, saved state and one document in Review.
+- `large-test` creates 100 roots, 5 marks and 96 px Lined space each. Type 20 characters with a 65 ms delay into the first prompt with preview closed, then open. Count outline replacements and layout commits via test observers. Require stable unrelated rows, zero whole-outline replacements during ordinary unfiltered typing, no more than one queued layout per frame, no missed characters and 500 marks on screen, after reopening and on paper. Record beforeinput-to-next-animation-frame p50/p95 on the same machine over five runs. Target p95 under 50 ms, report timing separately from deterministic CI checks. Repeat once on the linked fixture. Run **G**.
+
+**Rollback.** Revert performance work first if document or focus parity changes. Feedback, shortcuts and preface fixes can be reverted separately. Restore the last green UI with the same local library and test copies.
+
+## 3. Release decision against Microsoft Word
+
+**Proposed study, still to run.** Recruit 6–8 teachers, including first-time users. Use the same computer and printer settings, equivalent question sets A/B and their normal Word templates. Alternate app order and question set. Give task prompts without control names. Use copies and synthetic data.
+
+1. Create a named test with student name, instructions and five root questions worth 2, 5, 4, 3 and 6 marks. The second has 2+3 parts. Include a fraction, a labelled diagram, work space and a deliberately awkward break. Enter the six leaf answers.
+2. Move original Q4 to second. Change the 3-mark part to 5. Duplicate then remove a question. Check the new order, 22 marks, answer correspondence and numbering. Repair the bad break. Produce a clean student PDF and a separate teacher key.
+3. Reopen, make version B, change one question and verify the original. Separately test accidental deletion and simulated storage failure in QEDraft. Ask the teacher to locate the saved copy and its backup.
+
+Time from instruction to correct result. Record clicks, time spent on math and layout repair, help requests, wrong totals, omissions, leaked answers, abandonment and ease from 1 to 5. Report each paired result and the median. Count failures separately. Use the median of paired reductions `1 − QEDraft time / Word time` for creation, revision and both outputs combined.
+
+**Proposed release thresholds.** At least 80% complete each task unaided and match or exceed Word completion. Target ≥25% median paired time reduction and ≥80% rating ease 4/5 or better. No lost content, unintended private disclosure, wrong automatic score, clipping or inaccessible essential action. Two teachers stuck at the same step trigger a design revision and fresh retest. Keep previous green commits available through the pilot. Passing automated checks alone does not establish a speed advantage.
