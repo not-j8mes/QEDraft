@@ -31,6 +31,26 @@ try {
   await page.reload();await page.locator('#assessmentSettings').click();await page.locator('[data-assessment-editor=running]').click()
   await page.locator('#setupPanel').getByLabel('Page override').selectOption('1')
   assert.equal(await page.locator('#setupPanel').getByLabel('Custom header left text').inputValue(),'Cover {{title}}')
+  // Leaving Headers & footers must release its page click handler.
+  await page.locator('#backToQuestion').click()
+  await page.evaluate(()=>{
+    const sheets=document.querySelector('#sheets')
+    window.pageHandlers=window.pageHandlersAdded=0
+    for (const [name,change] of [['addEventListener',1],['removeEventListener',-1]]) {
+      const original=sheets[name]
+      sheets[name]=function(type,...rest) {
+        if (type==='click') {window.pageHandlers+=change;if (change>0) window.pageHandlersAdded++}
+        return original.call(this,type,...rest)
+      }
+    }
+  })
+  for (let visit=0;visit<3;visit++) {
+    await page.locator('#assessmentSettings').click()
+    await page.locator('[data-assessment-editor=running]').click()
+    await page.locator('#backToQuestion').click()
+  }
+  assert(await page.evaluate(()=>window.pageHandlersAdded)>=3)
+  assert.equal(await page.evaluate(()=>window.pageHandlers),0)
   assert.deepEqual(errors,[])
   console.log('Per-page custom content, first-page precedence, hidden regions/divider, tokens, native persistence and reload passed.')
 } finally {await browser.close()}

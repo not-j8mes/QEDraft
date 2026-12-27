@@ -5,7 +5,7 @@ import {renderOutline,questionText as outlineQuestionText,presentQuestion as ren
 import {cleanSubquestionCell,cleanSubquestionLayout,effectiveLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
 import {Fragment,Slice} from '@tiptap/pm/model'
 import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,freshQuestion,freshSection,migrateAssessment,markSignature,markIssue,questionMarks,totals} from './authoring.js'
-import {cleanRunning,createRunningEditor,runningKeys,runningPositions,runningSettings,runningRegion,withNumbers,toggleNumbers,customRunningCells} from './running.js'
+import {runningSettings,toggleNumbers} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -19,7 +19,7 @@ import Image from '@tiptap/extension-image'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import {CellSelection} from '@tiptap/pm/tables'
 import {GapCursor} from '@tiptap/pm/gapcursor'
-import {loadMath,mathRuntime} from './math-runtime.js'
+
 import {createMathEditor,InlineEquationEditor} from './math-editor.js'
 import {
   createElement as lucide, Undo2, Redo2, AlignLeft, AlignCenter, AlignRight, List, ListOrdered,
@@ -33,8 +33,11 @@ import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {categories,cleanPrintStyle,pageSizes} from './model.js'
 import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
-import {cleanPage,createDocument,loadLibrary,loadPreferences,libraryRecovery,storageKey,nativeFile,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
+import {cleanPage,createDocument,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
+import {createLibrary,downloadFile} from './library.js'
+import {createReviewPanel} from './review-panel.js'
+import {createRunningPanel} from './running-panel.js'
 import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
 import {createHistory} from './history.js'
 import {sample} from './sample.js'
@@ -122,7 +125,7 @@ function saveStatus(message,state='saved') {
   status.title=message
 }
 // A test stays as it is on screen while a dialog, equation or review is using it.
-const busyTest=()=>dialog.open || reviewing || preparingReview || mathEditor.project() ? active.id : undefined
+const busyTest=()=>dialog.open || review.busy || mathEditor.project() ? active.id : undefined
 function applyMerge({updated,removed,copies}) {
   if (copies.includes(active.id)) {
     $('docName').value=active.title
@@ -330,7 +333,7 @@ function refreshStats() {
   renderQuestionProperties(current)
   $('bankEmpty').hidden=Boolean(library.questionBank?.length)
   updateCheckStatus()
-  if (previewRequested) renderReviewSummary()
+  if (previewRequested) review.renderSummary()
 }
 const questionText=question=>outlineQuestionText(question,editor.schema)
 const presentQuestion=(container,question)=>renderOutlineLabel(container,question,editor.schema)
@@ -477,67 +480,6 @@ function updateCheckStatus() {
   button.textContent=issues.length+' '+(issues.length===1?'item':'items')+' to check'
   button.onclick=()=>issues.length&&selectQuestion(issues[0].question.id,true)
 }
-function renderReviewSummary() {
-  const host=$('reviewSummary')
-  const assessment=active.assessment
-  if (!host||!assessment) return
-  const pageCount=$('pageCount').textContent.replace('of ','')
-  const validation=element('div','review-checks')
-  host.replaceChildren(element('div','review-overview',`${pageCount} page${pageCount==='1'?'':'s'} · ${$('marksStatus').textContent}`),validation)
-  const issues=testIssues(assessment)
-  const broken=new Set()
-  for (const image of $('printEditor').querySelectorAll('img[src]:not(.ProseMirror-separator)')) {
-    if (image.complete && !image.naturalWidth) broken.add(image.closest('[data-question-id]')?.dataset.questionId)
-  }
-  const positions=entries(assessment)
-  for (const id of broken) {
-    const entry=positions.find(item=>item.question.id===id)
-    if (entry) issues.push({question:entry.question,reference:'Question '+entry.label,kind:'image',message:'A picture could not be loaded.'})
-  }
-  issues.sort((a,b)=>positions.findIndex(item=>item.question===a.question)-positions.findIndex(item=>item.question===b.question))
-  if (issues.length) validation.append(element('h3','','Items to check'))
-  for (const {question,reference,kind,message} of issues) {
-    const row=element('div','review-row')
-    const fix=element('button','secondary','Fix')
-    fix.setAttribute('aria-label','Fix '+reference+' '+kind)
-    fix.onclick=()=>{
-      selectQuestion(question.id,true)
-      if (kind==='marks') focusQuestionProperty('marks')
-    }
-    row.append(element('span','',reference+' · '+message),fix)
-    validation.append(row)
-  }
-  if (reviewAssetIssue) validation.append(element('p','',reviewAssetIssue))
-  const splitRows=$('printEditor').querySelectorAll('.subquestion-row.pagination-wide').length
-  if (splitRows) {
-    validation.append(element('h3','','Layout suggestions'),
-      element('p','',`${splitRows} row${splitRows===1?' continues':'s continue'} across pages.`))
-  }
-  const pagePositions=new Map()
-  if (reviewing) [...$('sheets').children].forEach((sheet,index)=>{
-    const ids=new Set([...sheet.querySelectorAll('[data-question-id]')].map(node=>node.dataset.questionId))
-    for (const id of ids) {
-      if (!pagePositions.has(id)) pagePositions.set(id,[])
-      pagePositions.get(id).push(index+1)
-    }
-  })
-  const continues=positions.filter(({question,parent})=>!parent && pagePositions.get(question.id)?.length>1)
-  if (continues.length && !splitRows) validation.append(element('h3','','Layout suggestions'))
-  for (const {label,question} of continues) {
-    const page=pagePositions.get(question.id)[1]
-    const row=element('div','review-row')
-    const see=element('button','secondary','See page '+page)
-    see.onclick=()=>navigatePreviewPage(page)
-    row.append(element('span','',`Question ${label.replace(/[.)]$/,'')} continues on page ${page}.`),see)
-    validation.append(row)
-  }
-  const overflowing=reviewing?[...$('sheets').children].flatMap((sheet,index)=>{
-    const content=sheet.querySelector('.print-content')
-    return content && content.scrollWidth>content.clientWidth+2?[index+1]:[]
-  }):[]
-  if (overflowing.length) validation.append(element('p','','Check content width on page '+overflowing.join(', ')+'.'))
-  if (!issues.length&&!splitRows&&!continues.length&&!overflowing.length&&!reviewAssetIssue) validation.append(element('p','','No issues found.'))
-}
 function moveQuestion(id,destination,beforeId) {
   const source=entries(active.assessment).find(item=>item.question.id===id)
   if (!source || beforeId===id) return
@@ -666,7 +608,7 @@ function selectQuestion(id,focus=false) {
       collapsedQuestions.delete(parent.id)
       parent=entries(active.assessment).find(item=>item.question===parent)?.parent
     }
-    leaveReview()
+    review.leave()
     closeSetupEditor()
     setWorkspaceMode('build')
     showWorkspacePanel('editor')
@@ -810,7 +752,7 @@ function applyAssessmentStyle() {
 }
 function switchDocument(next,saveSelection=true) {
   if (!mathEditor.finish() || !canSwitchTest()) return false
-  leaveReview()
+  review.leave()
   dismissExpandedPreview()
   if (preview) {
     selectionByTest.set(active,selectedId)
@@ -1020,89 +962,6 @@ numberingMenu.addEventListener('keydown',event=>{
     items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
   }
 })
-let reviewing=false, preparingReview=false, reviewAssetIssue=''
-let previewBeforeReview=false, cleanBeforeReview=false
-function leaveReview() {
-  if (!reviewing) return
-  reviewing=false
-  $('reviewActions').hidden=true
-  $('previewHeading').textContent='Printed page'
-  reviewAssetIssue=''
-  $('pdfPreview').querySelector('.preview-review').open=false
-  setCleanPreview(cleanBeforeReview)
-  setPreviewVisibility(previewBeforeReview,false)
-  dismissExpandedPreview()
-  queueMicrotask(syncOtherTabs)
-}
-async function prepareReview() {
-  const target=active
-  const pending=[]
-  preview.state.doc.descendants(node=>{
-    if (!mathRuntime && ['equationInline','equationBlock'].includes(node.type.name)) pending.push(loadMath())
-    if (node.type.name==='diagram') {
-      const ready=prepareGraphic(node.attrs)
-      if (ready) pending.push(ready)
-    }
-  })
-  const assets=await Promise.allSettled([
-    ...pending,
-    ...[...$('printEditor').querySelectorAll('img[src]:not(.ProseMirror-separator)')].map(image=>image.decode()),
-    document.fonts.ready,
-  ])
-  if (active!==target) return
-  reviewAssetIssue=assets.some(result=>result.status==='rejected')?
-    'Some images, equations or diagrams could not load. Check the printed pages before continuing.':''
-  paginator.preparePrint()
-  renderReviewSummary()
-}
-async function openReview() {
-  if (preparingReview || !mathEditor.finish()) return
-  if (!reviewing) {
-    previewBeforeReview=previewRequested
-    cleanBeforeReview=$('cleanPreview').getAttribute('aria-pressed')==='true'
-  }
-  reviewing=true
-  setPreviewVisibility(true,false)
-  previewExpanded(true)
-  setCleanPreview(true)
-  $('previewHeading').textContent='Review & print'
-  $('printFromPreview').hidden=true
-  $('reviewActions').hidden=false
-  $('pdfPreview').querySelector('.preview-review').open=true
-  $('backToWriting').focus()
-  preparingReview=true
-  $('reviewPrint').disabled=$('reviewPdf').disabled=true
-  $('reviewActions').setAttribute('aria-busy','true')
-  try {
-    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-    await prepareReview()
-  }
-  catch {notify('The printed pages could not be prepared. Return to writing and try again.')}
-  finally {
-    preparingReview=false
-    $('reviewPrint').disabled=$('reviewPdf').disabled=false
-    $('reviewActions').removeAttribute('aria-busy')
-  }
-}
-async function print() {
-  if (preparingReview || !mathEditor.finish()) return
-  preparingReview=true
-  try {
-    await prepareReview()
-    window.print()
-  } catch {notify('The printed pages could not be prepared. Try again or download a backup.')}
-  finally {preparingReview=false}
-}
-function printWithInstructions(pdf) {
-  const message=pdf
-    ? 'In the print window, select Save as PDF as the destination or choose Save as PDF from the system PDF menu.'
-    : 'In the print window, choose your printer and confirm. You can continue with any issues listed in review.'
-  openDialog(pdf?'Save as PDF via Print':'Print test',element('p','',message),async()=>{
-    closeDialog()
-    await print()
-    $('backToWriting').focus()
-  },'Open print window')
-}
 function setZoom(value,manual=true) {
   if (manual) previewSizing='manual'
   zoom=Math.max(20,Math.min(160,Math.round(value)))
@@ -1111,6 +970,18 @@ function setZoom(value,manual=true) {
   paginator.settings()
 }
 
+const review=createReviewPanel({
+  getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
+  finishEditing:()=>mathEditor.finish(),openDialog,closeDialog,notify,selectQuestion,focusQuestionProperty,navigatePreviewPage,
+  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,syncOtherTabs,
+})
+const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
+  library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>mathEditor.finish(),addDocument,switchDocument,copyDocument,
+  saveLibraryChange,notify,questionText,partMarkText,
+})
+const mountRunningPanel=createRunningPanel({
+  getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,dialog,openDialog,
+})
 const mathEditor=createMathEditor({
   getEditor:()=>editor,
   getQuestionId:()=>selectedId,
@@ -1260,91 +1131,6 @@ function titleDialog(title,defaultTitle,callback,button='Save') {
     callback(value)
   },button)
 }
-function chooseDocument(templatesOnly=false) {
-  const content=element('div','test-library')
-  const search=element('input')
-  search.type='search'
-  search.placeholder='Search by test name'
-  search.setAttribute('aria-label','Search tests')
-  const list=element('div','test-library-list')
-  const current=library.documents.filter(item=>Boolean(item.template)===templatesOnly).sort((a,b)=>b.updated-a.updated)
-  function render() {
-    list.replaceChildren()
-    const matches=current.filter(item=>item.title.toLowerCase().includes(search.value.trim().toLowerCase()))
-    for (const item of matches) {
-      const assessment=item.assessment||migrateAssessment(item.doc)
-      const questions=assessment.sections.flatMap(section=>section.questions)
-      const row=element('button','test-library-row')
-      row.type='button'
-      const verb=item.template?'Copy ':item===active?'Continue ':'Open '
-      row.append(element('strong','',verb+item.title),element('span','',
-        new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.updated||0))+
-        ' · '+questions.length+' questions · '+partMarkText(totals(assessment).total)))
-      if (questions.length) row.append(element('span','',questionText(questions[0])))
-      row.onclick=()=>{
-        if (item.template ? addDocument(copyDocument(item,item.title)) : item===active||switchDocument(item)) closeDialog()
-      }
-      list.append(row)
-    }
-    if (!matches.length) list.append(element('p','','No tests found.'))
-  }
-  search.oninput=render
-  content.append(search,list)
-  if (library.damaged?.length) {
-    const count=library.damaged.length
-    const note=element('div','test-library-damaged')
-    const download=element('button','secondary','Download unreadable '+(count===1?'test':'tests'))
-    download.type='button'
-    download.onclick=()=>downloadFile(JSON.stringify(library.damaged,null,2),'qedraft-unreadable-tests.json')
-    note.append(element('p','',count===1
-      ? '1 saved test could not be read. It is still kept in this browser.'
-      : count+' saved tests could not be read. They are still kept in this browser.'),download)
-    content.append(note)
-  }
-  render()
-  openDialog(templatesOnly?'Start from a test':'My tests',content,()=>{},'Done')
-}
-function downloadFile(data,filename) {
-  const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}))
-  link.download=filename
-  link.click()
-  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-}
-function downloadEditable() {
-  if (!mathEditor.finish()) return
-  const filename=active.title.replace(/[^\p{L}\p{N}._ -]/gu,'_') || 'Test'
-  downloadFile(nativeFile(active),filename+'.qedraft')
-}
-function recentlyDeleted() {
-  const host=element('div','test-library-list')
-  host.append(element('p','','Recently deleted tests still use browser storage.'))
-  for (const item of library.deleted||[]) {
-    const row=element('div','test-library-row')
-    const name=element('strong','',item.title)
-    const restore=element('button','','Restore '+item.title)
-    restore.type='button'
-    restore.onclick=()=>{
-      library.deleted=library.deleted.filter(test=>test!==item)
-      library.documents.push(item)
-      saveLibraryChange()
-      row.remove()
-      notify('Test restored to My tests.')
-    }
-    const remove=element('button','','Permanently remove…')
-    remove.type='button'
-    remove.onclick=()=>{
-      closeDialog()
-      openDialog('Permanently remove test',element('p','',`Permanently remove “${item.title}”?`),()=>{
-        library.deleted=library.deleted.filter(test=>test!==item)
-        saveLibraryChange()
-      },'Delete')
-    }
-    row.append(name,restore,remove)
-    host.append(row)
-  }
-  openDialog('Recently deleted',host,()=>{},'Done')
-}
 $('saveState').onclick=()=>{
   const body=element('div','dialog-fields')
   body.append(element('p','','Use this browser on this computer to find your tests. Clearing browser data can remove them. A backup contains this test and can be opened again in QEDraft.'))
@@ -1436,360 +1222,6 @@ $('fileInput').onchange=async event=>{
     if (!safeImage(source)) throw new Error('Choose a PNG, JPEG, GIF, WebP, AVIF, or BMP image.')
     insert({type:'image',attrs:{src:source,alt:file.name,width:320}})
   } catch (error) {notify(error.message)}
-}
-function runningDialog(key='header',panel=null) {
-  const config=structuredClone(runningSettings(active.page))
-  if (String(key).startsWith('first')) config.differentFirst=true
-  const content=element('div','running-editor')
-  const editors=new Map(),zones=new Map(),numberControls=new Map()
-  const buttons=[]
-  let focused=null,focusedKey=runningKeys.includes(key)?key:'header',focusedIndex=0
-  let first=String(key).startsWith('first')
-  const currentKey=region=>first?'first'+region[0].toUpperCase()+region.slice(1):region
-  const activeEditor=()=>focused||editors.get(`${currentKey('header')}:0`)
-  function switchControl(name,label,checked) {
-    const box=control({key:name,label,type:'checkbox',value:checked})
-    box.className='running-switch'
-    box.querySelector('input').setAttribute('role','switch')
-    return box
-  }
-  const top=element('div','running-top-controls')
-  const pageOverride=element('select'); pageOverride.setAttribute('aria-label','Page override'); pageOverride.name='overridePage'
-  pageOverride.dataset.pageOverride=''
-  pageOverride.append(option('All pages','all'))
-  const availablePages=new Set([1,2,...Array.from({length:Math.max(0,$('sheets').children.length)},(_,index)=>index+1),...Object.keys(config.pageOverrides||{}).map(Number).filter(Number.isFinite)])
-  for(const n of [...availablePages].sort((a,b)=>a-b)) pageOverride.append(option(`Page ${n}`,String(n)))
-  const overrideModes={}
-  for (const region of ['header','footer']) {
-    const select=element('select'); select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} on selected page`); select.name=`override${region[0].toUpperCase()+region.slice(1)}`
-    select.dataset.pageRegion=region
-    select.append(option(`Inherit ${region}`,'inherit'),option(`Hide ${region}`,'hidden'),option(`Custom ${region}`,'custom'))
-    overrideModes[region]=select
-  }
-  const dividerModes={}
-  for(const region of ['header','footer']) {
-    const select=element('select');select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} divider on selected page`);select.name=`override${region[0].toUpperCase()+region.slice(1)}Divider`;select.dataset.pageDivider=region
-    select.append(option(`Inherit ${region} divider`,'inherit'),option(`Hide ${region} divider`,'hidden'),option(`Show ${region} divider`,'custom'))
-    dividerModes[region]=select
-  }
-  top.append(pageOverride,overrideModes.header,overrideModes.footer,dividerModes.header,dividerModes.footer)
-  const overrideHint=element('span','field-hint','Overrides apply to this physical page number after pagination.')
-  top.append(overrideHint)
-  const customFields=element('div','running-custom-fields')
-  const customInputs={}
-  for(const region of ['header','footer']) for(let index=0;index<3;index++) {
-    const input=element('input'); input.type='text'; input.name=`custom-${region}-${index}`
-    input.setAttribute('aria-label',`Custom ${region} ${runningPositions[index].toLowerCase()} text`)
-    input.placeholder=`${runningPositions[index]} slot · tokens: {{page}}, {{pages}}, {{course}}, {{title}}, {{date}}`
-    customInputs[`${region}${index}`]=input
-    customFields.append(input)
-  }
-  content.append(customFields)
-  const different=switchControl('differentFirst','Different first page',config.differentFirst)
-  const tabs=element('div','running-page-tabs')
-  tabs.setAttribute('role','tablist')
-  tabs.setAttribute('aria-label','Pages to customize')
-  for (const [value,label] of [[true,'First page'],[false,'Other pages']]) {
-    const button=element('button','',label)
-    button.type='button'
-    button.setAttribute('role','tab')
-    button.dataset.first=String(value)
-    button.onclick=()=>showPage(value,true)
-    button.onkeydown=event=>{
-      if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return
-      event.preventDefault()
-      showPage(event.key==='Home'?true:event.key==='End'?false:!first,true)
-      tabs.querySelector('[aria-selected="true"]').focus()
-    }
-    tabs.append(button)
-  }
-  const editing=element('span','running-editing')
-  editing.setAttribute('role','status')
-  top.append(different,editing)
-  content.append(top,tabs)
-
-  const tools=element('div','running-formatting')
-  tools.setAttribute('role','toolbar')
-  tools.setAttribute('aria-label','Header and footer formatting')
-  const fontSelect=element('select')
-  fontSelect.name='runningFont'
-  fontSelect.setAttribute('aria-label','Header and footer font')
-  fontSelect.append(...['Arial','Times New Roman','Georgia','Calibri','Inter'].map(name=>option(name)))
-  const sizeSelect=element('select')
-  sizeSelect.name='runningSize'
-  sizeSelect.setAttribute('aria-label','Header and footer text size')
-  sizeSelect.append(...['8','9','10','11','12','14','16','18','24','36'].map(size=>option(size+' pt',size)))
-  fontSelect.onchange=()=>activeEditor()?.chain().focus().setFontFamily(fontSelect.value).run()
-  sizeSelect.onchange=()=>activeEditor()?.chain().focus().setFontSize(sizeSelect.value+'pt').run()
-  tools.append(fontSelect,sizeSelect)
-  const styles=element('div','running-text-styles')
-  styles.setAttribute('role','group')
-  styles.setAttribute('aria-label','Text style')
-  for (const [label,icon,mark,command] of [
-    ['Bold','B','bold','toggleBold'],['Italic','I','italic','toggleItalic'],
-    ['Underline','U','underline','toggleUnderline'],['Strikethrough','S','strike','toggleStrike'],
-  ]) {
-    const button=element('button','',icon)
-    button.type='button'
-    button.title=label
-    button.setAttribute('aria-label',label)
-    button.onpointerdown=event=>event.preventDefault()
-    button.onclick=()=>{activeEditor()?.chain().focus()[command]().run();refresh()}
-    buttons.push([button,mark])
-    styles.append(button)
-  }
-  const colour=element('label','running-colour')
-  colour.title='Text colour'
-  const colourInput=element('input')
-  colourInput.type='color'
-  colourInput.value='#222222'
-  colourInput.setAttribute('aria-label','Header and footer text colour')
-  colourInput.oninput=()=>activeEditor()?.chain().focus().setColor(colourInput.value).run()
-  colour.append(colourInput)
-  tools.append(styles,colour)
-  content.append(tools)
-
-  const variables=element('div','running-variables')
-  variables.setAttribute('role','group')
-  variables.setAttribute('aria-label','Insert variable')
-  variables.append(element('span','running-variables-label','Insert variable:'))
-  for (const [label,name,node] of [
-    ['+ Page #','Insert page number',{type:'pageNumber'}],
-    ['+ Page X of Y','Insert page X of Y',{type:'pageNumber',attrs:{format:'total'}}],
-    ['+ Course code','Course code',{type:'runningField',attrs:{kind:'course'}}],
-    ['+ Test title','Test title',{type:'runningField',attrs:{kind:'title'}}],
-    ['+ Date','Insert date',{type:'runningField',attrs:{kind:'date'}}],
-  ]) {
-    const button=element('button','running-variable',label)
-    button.type='button'
-    button.setAttribute('aria-label',name)
-    button.onpointerdown=event=>event.preventDefault()
-    button.onclick=()=>activeEditor()?.chain().focus().insertContent(node).run()
-    variables.append(button)
-  }
-  content.append(variables)
-
-  function refresh() {
-    const active=activeEditor()
-    if (!active) return
-    for (const [button,mark] of buttons) button.setAttribute('aria-pressed',String(active.isActive(mark)))
-    const attrs=active.getAttributes('textStyle')
-    const font=attrs.fontFamily||'Arial'
-    let size=parseFloat(attrs.fontSize)||9
-    if (attrs.fontSize?.endsWith('px')) size*=.75
-    if (![...fontSelect.options].some(item=>item.value===font)) fontSelect.append(option(font))
-    if (![...sizeSelect.options].some(item=>item.value===String(size))) sizeSelect.append(option(size+' pt',String(size)))
-    if (document.activeElement!==fontSelect) fontSelect.value=font
-    if (document.activeElement!==sizeSelect) sizeSelect.value=String(size)
-    if (/^#[\da-f]{6}$/i.test(attrs.color||'')) colourInput.value=attrs.color
-    else colourInput.value='#222222'
-    const region=focusedKey.toLowerCase().includes('footer')?'Footer':'Header'
-    editing.textContent=`Editing: ${first?'First page ':''}${region} — ${runningPositions[focusedIndex]}`
-    for (const [zoneKey,zonesElement] of zones) {
-      zonesElement.querySelectorAll('.running-zone').forEach((slot,index)=>slot.classList.toggle('is-active',zoneKey===focusedKey&&index===focusedIndex))
-    }
-    syncNumbers()
-  }
-  function zoneRow(regionKey,legend) {
-    const row=element('div','running-zones')
-    runningPositions.forEach((label,index)=>{
-      const slot=element('div','running-zone')
-      const host=element('div')
-      slot.append(element('div','running-zone-label',label),host)
-      row.append(slot)
-      const item=createRunningEditor(host,config[regionKey][index],`${legend} ${label.toLowerCase()} running text`)
-      item.on('focus',()=>{focused=item;focusedKey=regionKey;focusedIndex=index;refresh()})
-      item.on('selectionUpdate',refresh)
-      item.on('transaction',refresh)
-      item.on('update',()=>{savePanel();renderMini()})
-      editors.set(`${regionKey}:${index}`,item)
-    })
-    zones.set(regionKey,row)
-    return row
-  }
-  function numberNodes(regionKey) {
-    const found=[]
-    for (let i=0;i<3;i++) editors.get(`${regionKey}:${i}`)?.state.doc.descendants(node=>{if (node.type.name==='pageNumber') found.push(node)})
-    return found
-  }
-  function syncNumbers() {
-    const controls=numberControls.get('footer')
-    if (!controls) return
-    const nodes=numberNodes(currentKey('footer'))
-    controls.input.checked=nodes.length>0
-    controls.format.hidden=!nodes.length
-    controls.format.value=nodes[0]?.attrs.format==='total'?'total':'number'
-  }
-  function changeNumbers(enabled,format) {
-    const regionKey=currentKey('footer')
-    const docs=withNumbers([0,1,2].map(index=>editors.get(`${regionKey}:${index}`).getJSON()),enabled,format)
-    docs.forEach((doc,index)=>editors.get(`${regionKey}:${index}`).commands.setContent(doc,{emitUpdate:false}))
-    savePanel();refresh();renderMini()
-  }
-  function runningSection(region,title,distanceKey,label) {
-    const section=element('section','running-section settings-group')
-    section.dataset.runningRegion=region
-    const head=element('div','running-section-head')
-    const offset=element('label','running-offset')
-    const input=element('input')
-    input.type='number';input.name=distanceKey;input.min='0';input.max='2';input.step='any'
-    input.value=String(config[distanceKey]/96)
-    input.setAttribute('aria-label',label)
-    offset.append(document.createTextNode(label+': '),input,element('span','','in'))
-    head.append(element('h3','',title),offset)
-    const options=element('div','running-card-options')
-    if (region==='footer') {
-      const numbers=switchControl('footerNumbers','Show page numbers',false)
-      const numberInput=numbers.querySelector('input')
-      const format=element('select')
-      format.setAttribute('aria-label','Page number format')
-      format.append(option('1','number'),option('Page 1 of 4','total'))
-      numberControls.set(region,{input:numberInput,format})
-      numberInput.onchange=()=>changeNumbers(numberInput.checked,format.value)
-      format.onchange=()=>changeNumbers(true,format.value)
-      options.append(numbers,format)
-    }
-    const divider=switchControl(region+'Divider','Show divider line',config[region+'Divider'])
-    divider.querySelector('input').setAttribute('aria-label',title+' divider line')
-    options.append(divider)
-    section.append(head,zoneRow(region,title),zoneRow(region==='header'?'firstHeader':'firstFooter',`First page ${title.toLowerCase()}`),options)
-    return section
-  }
-  content.append(runningSection('header','Header','headerDistance','Top margin'),runningSection('footer','Footer','footerDistance','Bottom margin'))
-  const mini=element('section','running-mini-preview')
-  mini.setAttribute('aria-label','Header and footer mini preview')
-  mini.append(element('div','running-mini-heading','On the page'))
-  const miniBody=element('div','running-mini-body')
-  mini.append(miniBody)
-  content.append(mini)
-  function collect() {
-    for (const region of runningKeys) config[region]=[0,1,2].map(index=>editors.get(`${region}:${index}`).getJSON())
-    return config
-  }
-  function renderMini() {
-    collect()
-    const count=Math.max(1,$('sheets').children.length)
-    const page=first||!config.differentFirst?1:Math.min(2,count)
-    // A one-page assessment can still preview the template for later pages.
-    const settings={...(first?config:{...config,differentFirst:false}),pageOverrides:config.pageOverrides}
-    const selected=pageOverride.value
-    if(selected!=='all') settings.pageOverrides={...config.pageOverrides,[selected]:{...(config.pageOverrides?.[selected]||{}),
-      ...Object.fromEntries(['header','footer'].flatMap(region=>[[region,overrideModes[region].value],[region+'DividerMode',dividerModes[region].value]])),
-      ...Object.fromEntries(['header','footer'].filter(region=>overrideModes[region].value==='custom').map(region=>[region+'Content',customRunningCells([0,1,2].map(index=>customInputs[`${region}${index}`].value))]))}}
-    miniBody.replaceChildren(...['header','footer'].map(region=>{
-      const row=element('div','running-mini-row')
-      const previewPage=selected==='all'?page:Number(selected)||page
-      const band=runningRegion(settings,region,previewPage,{...runningFields(),pageCount:count})
-      if (band.hidden) {band.hidden=false;band.style.gridTemplateColumns='1fr';band.replaceChildren(element('span','running-mini-empty','No '+region+' text'))}
-      row.append(element('span','running-mini-label',region==='header'?'Header':'Footer'),band)
-      return row
-    }))
-  }
-  function showPage(value,focus=false) {
-    first=value&&different.querySelector('input').checked
-    tabs.hidden=!different.querySelector('input').checked
-    for (const button of tabs.children) {
-      const selected=button.dataset.first===String(first)
-      button.setAttribute('aria-selected',String(selected))
-      button.tabIndex=selected?0:-1
-    }
-    for (const [region,row] of zones) row.hidden=region.startsWith('first')!==first
-    const region=focusedKey.toLowerCase().includes('footer')?'footer':'header'
-    focusedKey=currentKey(region)
-    focused=editors.get(`${focusedKey}:${focusedIndex}`)
-    refresh();renderMini()
-    if (focus) focused?.commands.focus('end')
-  }
-  different.querySelector('input').onchange=()=>{
-    config.differentFirst=different.querySelector('input').checked
-    showPage(config.differentFirst)
-    savePanel()
-  }
-  function apply(form) {
-    collect()
-    const values={...config,differentFirst:form.has('differentFirst'),headerDistance:Number(form.get('headerDistance'))*96,footerDistance:Number(form.get('footerDistance'))*96,
-      headerDivider:form.has('headerDivider'),footerDivider:form.has('footerDivider')}
-    if(form.get('overridePage')!=='all') {
-      const pageKey=form.get('overridePage'),prior={...(config.pageOverrides?.[pageKey]||{})}
-      for(const region of ['header','footer']) {
-        const mode=form.get(`override${region[0].toUpperCase()+region.slice(1)}`)||'inherit'
-        if(mode==='inherit') { delete prior[region]; delete prior[region+'Content'] }
-        else {
-          prior[region]=mode
-          if(mode==='custom') prior[region+'Content']=customRunningCells([0,1,2].map(index=>form.get(`custom-${region}-${index}`)))
-        }
-      }
-      for(const region of ['header','footer']) {
-        const divider=form.get(`override${region[0].toUpperCase()+region.slice(1)}Divider`)||'inherit'
-        if(divider==='inherit') { delete prior[region+'DividerMode']; delete prior[region+'Divider'] }
-        else { prior[region+'DividerMode']=divider; prior[region+'Divider']=divider==='custom' }
-      }
-      values.pageOverrides={...config.pageOverrides,[pageKey]:prior}
-    }
-    for (const region of runningKeys) {
-      if (values[region].some(doc=>JSON.stringify(doc).length>16000 || doc.content.reduce((count,p)=>count+1+(p.content||[]).reduce((n,item)=>n+(item.text?.length||1),0),0)>3450))
-        throw new Error('Shorten the header or footer text before saving.')
-    }
-    const next=cleanRunning(values)
-    paginator.validateRunning(next)
-    Object.assign(config,next)
-    pageChanged({running:next})
-  }
-  function savePanel() {
-    if (!panel) return
-    try {
-      apply(new FormData(panel))
-      content.querySelector('.setup-error')?.remove()
-    } catch (error) {
-      let status=content.querySelector('.setup-error')
-      if (!status) {status=element('p','setup-error');status.setAttribute('role','status');content.append(status)}
-      status.textContent=error.message
-    }
-  }
-  function customCellText(cell) {
-    const token=node=>node.type==='pageNumber'?(node.attrs?.format==='total'?'{{pages}}':'{{page}}'):node.type==='runningField'?`{{${node.attrs?.kind||'title'}}}`:''
-    return (cell?.content||[]).flatMap(p=>p.content||[]).map(node=>node.type==='text'?node.text:token(node)).join('')
-  }
-  function syncOverrideControls() {
-    const selected=pageOverride.value,override=config.pageOverrides?.[selected]||{}
-    for(const region of ['header','footer']) overrideModes[region].value=override[region]||'inherit'
-    for(const region of ['header','footer']) dividerModes[region].value=override[region+'DividerMode']||override.divider||'inherit'
-    for(const region of ['header','footer']) {
-      const custom=overrideModes[region].value==='custom'
-      for(let index=0;index<3;index++) {
-        const input=customInputs[`${region}${index}`]
-        input.hidden=!custom
-        if(document.activeElement!==input) input.value=customCellText(override[region+'Content']?.[index])
-      }
-    }
-  }
-  if (panel) {
-    panel.append(content)
-    panel.addEventListener('input',event=>{
-      if (event.target.matches('[name=headerDistance],[name=footerDistance]')&&panel.checkValidity()) {savePanel();renderMini()}
-    })
-    panel.addEventListener('change',event=>{
-      if (event.target.matches('[name=overridePage]')) syncOverrideControls()
-      if (event.target.matches('[name=overrideHeader],[name=overrideFooter]')) for(const region of ['header','footer']) for(let index=0;index<3;index++) customInputs[`${region}${index}`].hidden=overrideModes[region].value!=='custom'
-      if (event.target.matches('[name=headerDivider],[name=footerDivider],[name=overridePage],[name=overrideHeader],[name=overrideFooter],[name=overrideHeaderDivider],[name=overrideFooterDivider]')) {savePanel();renderMini()}
-    })
-    panel.addEventListener('input',event=>{if(event.target.matches('[name^="custom-"]')){savePanel();renderMini()}else if(event.target.matches('[name=headerDistance],[name=footerDistance]')&&panel.checkValidity()){savePanel();renderMini()}})
-  } else openDialog('Header and footer',content,apply,'Save')
-  pageOverride.addEventListener('change',syncOverrideControls)
-  $('sheets').addEventListener('click',event=>{
-    const sheet=event.target.closest('.sheet')
-    if(sheet&&panel?.isConnected){pageOverride.value=String([...$('sheets').children].indexOf(sheet)+1);syncOverrideControls()}
-  })
-  syncOverrideControls()
-  showPage(first)
-  activeEditor()?.commands.focus('end')
-  const observer=new MutationObserver(renderMini)
-  observer.observe($('sheets'),{childList:true})
-  const dispose=()=>{observer.disconnect();editors.forEach(item=>item.destroy())}
-  if (panel) {
-    disposeSetup=dispose
-    if (String(key).startsWith('first')) savePanel()
-  } else dialog.addEventListener('close',dispose,{once:true})
 }
 document.querySelector('.page-stage').addEventListener('dblclick',event=>{
   if (dialog.open) return
@@ -1954,7 +1386,7 @@ function openSetupEditor(kind,variant) {
     openSetupEditor(kind,variant)
   }
   panel.append(restore)
-  if (kind==='running') runningDialog(variant||'header',panel)
+  if (kind==='running') disposeSetup=mountRunningPanel(variant||'header',panel)
   else if (kind==='layout') mountLayoutPanel(panel)
   else if (kind==='title') mountTitlePanel(panel)
   else if (kind==='defaults') mountDefaultsPanel(panel)
@@ -2906,7 +2338,7 @@ const actions={
   export:downloadEditable,
   exportWord:downloadWord,
   import:()=>chooseFile('import'),
-  print:openReview,
+  print:()=>review.open(),
   deleted:recentlyDeleted,
   delete:()=>openDialog('Delete test',element('p','',`Move “${active.title}” to Recently deleted?`),()=>{
     if (!canSwitchTest()) return false
@@ -2945,7 +2377,7 @@ const actions={
     })
   },
   pagebreak:()=>breakAfterNumberedParagraph(editor) || insert([{type:'pageBreak'},{type:'paragraph'}]),
-  header:()=>runningDialog(),
+  header:()=>mountRunningPanel(),
   number:()=>pageChanged({running:toggleNumbers(active.page)}),
   assessmentSettings:()=>openSetupEditor('layout'),testTitle:titleDialogInsert,saveTitle:saveTitleTemplate,insertTitle:insertTitleTemplate,
   columns:()=>{
@@ -3086,10 +2518,10 @@ $('docName').addEventListener('blur',()=>{$('docName').value=active.title})
 $('outlineToggle').onclick=$('setupOutlineToggle').onclick=actions.outline
 $('closeOutline').onclick=actions.outline
 $('printBtn').onclick=actions.print
-$('printFromPreview').onclick=()=>reviewing?printWithInstructions(false):openReview()
-$('reviewPrint').onclick=()=>printWithInstructions(false)
-$('reviewPdf').onclick=()=>printWithInstructions(true)
-$('backToWriting').onclick=()=>{leaveReview();editor.view.focus()}
+$('printFromPreview').onclick=()=>review.active?review.print(false):review.open()
+$('reviewPrint').onclick=()=>review.print(false)
+$('reviewPdf').onclick=()=>review.print(true)
+$('backToWriting').onclick=()=>{review.leave();editor.view.focus()}
 $('zoomMinus').onclick=actions.zoomout
 $('zoomPlus').onclick=actions.zoomin
 $('zoomValue').onclick=actions.zoomreset
@@ -3248,7 +2680,7 @@ function setPreviewVisibility(enabled,remember=true) {
   if (remember) rememberWorkspace({previewVisible:enabled})
   if (enabled&&paginator) {
     if (mathEditor.project()) renderPreview()
-    renderReviewSummary()
+    review.renderSummary()
     if (drawerPosition) {
       const position=drawerPosition
       drawerPosition=null
@@ -3321,7 +2753,7 @@ function showPreview() {
 $('previewToggle').onclick=showPreview
 $('previewEdge').onclick=showPreview
 $('closePreview').onclick=()=>{
-  if (reviewing) {leaveReview();$('printBtn').focus();return}
+  if (review.active) {review.leave();$('printBtn').focus();return}
   setPreviewVisibility(false)
   $('previewToggle').focus({preventScroll:true})
 }
@@ -3378,7 +2810,7 @@ $('guideButton').onclick=()=>{
   const steps=[
     ['How do I add answer lines?','Choose One line or Lined space in Answer space. The sample shows what will appear beneath the prompt.',()=>{leaveSetup();focusQuestionProperty('work')}],
     ['Where is my test?','Open My tests in this browser on this computer. Download a backup to open an editable copy elsewhere.',()=>chooseDocument()],
-    ['How do I save a PDF?','Open Review & print, then choose Save as PDF via Print. In the print window, choose the PDF destination or system PDF menu.',openReview],
+    ['How do I save a PDF?','Open Review & print, then choose Save as PDF via Print. In the print window, choose the PDF destination or system PDF menu.',()=>review.open()],
     ['How do I write a fraction?','Choose the Fraction tile next to Equation. Type in the first box, then select Next box. Choose Done when both boxes are filled.',null],
   ]
   for (const [heading,description,action] of steps) {
@@ -3447,7 +2879,7 @@ function fitPreferredPreview() {
   else fitPreview(mode==='page')
 }
 function fitAutomaticPreview() {
-  if (reviewing && previewBeforeReview) return
+  if (review.keepsView) return
   if (expandedView) fitPreview(true)
   else if (previewSizing==='default') fitPreferredPreview()
   else if (previewSizing==='width'||previewSizing==='page') fitPreview(previewSizing==='page')
@@ -3528,7 +2960,7 @@ function syncPreviewPage() {
   $('pageCount').textContent='of '+count
   $('previousPage').disabled=current<=1
   $('nextPage').disabled=current>=count
-  if (previewRequested) renderReviewSummary()
+  if (previewRequested) review.renderSummary()
 }
 function navigatePreviewPage(value) {
   const target=$('sheets').children[Number(value)-1]
@@ -3558,10 +2990,10 @@ function previewExpanded(expanded) {
   button.setAttribute('aria-label',label)
   button.replaceChildren(interfaceIcon(expanded?Minimize2:Maximize2))
   button.title=label
-  $('printFromPreview').hidden=!expanded||reviewing
+  $('printFromPreview').hidden=!expanded||review.active
   if (expanded) {
     const page=Number($('previewPage').value)
-    if (!reviewing || !previewBeforeReview) fitPreview(true)
+    if (!review.keepsView) fitPreview(true)
     requestAnimationFrame(()=>navigatePreviewPage(page))
   } else if (previousView) {
     previewSizing=previousView.mode
@@ -3587,7 +3019,7 @@ document.addEventListener('fullscreenchange',()=>{
 document.addEventListener('keydown',event=>{
   if (event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open]')&&
       $('assessmentWorkspace').classList.contains('preview-expanded')&&!document.fullscreenElement) {
-    if (reviewing) {leaveReview();$('printBtn').focus();return}
+    if (review.active) {review.leave();$('printBtn').focus();return}
     dismissExpandedPreview()
     $('expandPreview').focus()
   }
@@ -3610,7 +3042,7 @@ function previewAtom(element,type) {
 let suppressPreviewClick=false
 $('printEditor').addEventListener('click',event=>{
   if (suppressPreviewClick) return
-  if (reviewing) return
+  if (review.active) return
   const setup=event.target.closest('[data-assessment-part]')?.dataset.assessmentPart
   if (setup==='title'||setup==='instructions') {openSetupEditor(setup==='instructions'?'instructions':'title');return}
   const atom=event.target.closest('.mark,.working-space,.diagram')
