@@ -483,8 +483,11 @@ const checks={
     // A newer message is not cleared when the older work ends.
     await press(page,'ControlOrMeta+s')
     await page.locator('#appNotice').getByText('Saved in this browser.').waitFor()
+    const downloaded=page.waitForEvent('download')
     release()
     await page.locator('#appNotice').getByText('Word file ready').waitFor()
+    // The browser reports the download on its own time, sometimes after the notice.
+    await downloaded
     assert.equal(downloads,1)
     assert(await page.locator('[data-action=exportWord]').first().isEnabled())
     // A failed save stays on screen while the teacher keeps writing, until one works.
@@ -500,6 +503,7 @@ const checks={
     await page.locator('#retrySave').click()
     await saved(page)
     assert.equal(await page.locator('#saveProblem').isVisible(),false)
+    assert.equal(downloads,1,'the second request did not make another file')
     await page.close()
   },
   'Help goes to the control and changes nothing':async()=>{

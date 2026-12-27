@@ -49,7 +49,12 @@ const start=async(value,options)=>{
 const printed=page=>page.evaluate(()=>window.printed)
 const ready=page=>page.locator('#reviewPrint:enabled').waitFor()
 const review=async page=>{await page.locator('#printBtn').click();await ready(page)}
-const showPage=async page=>{if (await page.locator('#previewToggle').isVisible()) await page.locator('#previewToggle').click()}
+// The page opens at full size and is fitted in the next frame, so nothing on it can be measured before then.
+const showPage=async page=>{
+  if (!await page.locator('#previewToggle').isVisible()) return
+  await page.locator('#previewToggle').click()
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+}
 const editor=page=>page.locator('#editor .ProseMirror')
 // Holds back picture decoding until the test releases it.
 const holdPictures=page=>page.evaluate(()=>{

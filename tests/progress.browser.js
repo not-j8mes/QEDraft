@@ -37,7 +37,8 @@ try {
       await run(page,'sample')
       assert.equal(await name.inputValue(),'Functions and trigonometry')
       assert.match(await page.locator('#saveState').textContent(),/Sample, not saved/)
-      assert.match(await page.locator('#sheets').textContent(),/Functions and trigonometry/)
+      // The printed pages are drawn in the frame after a change.
+      await page.waitForFunction(()=>document.querySelector('#sheets').textContent.includes('Functions and trigonometry'))
       // Part b) has lines in its text, so its answer space is not described as empty.
       assert.deepEqual((await page.locator('.part-answer-space').allTextContents()).slice(1,3),['Add answer space','Answer space · In the text'])
       await page.locator('.part-answer-space:visible').nth(1).click()

@@ -36,13 +36,16 @@ async function type(page) {
     const list=document.querySelector('#outlineItems')
     const own=list.querySelector('[aria-current=true]')
     const seen=window.seen={rows:0,layouts:0,most:0,times:[],kept:[...list.querySelectorAll('.outline-row')],editor:document.querySelector('#editor .ProseMirror')}
-    let inFrame=0
+    let frame=null,inFrame=0
     seen.outline=new MutationObserver(changes=>{for (const {target} of changes) if (!own.contains(target)) seen.rows++})
     seen.outline.observe(list,{childList:true,subtree:true})
     // The pages are built again in one go each time the layout runs.
     seen.pages=new MutationObserver(()=>{
       seen.layouts++
-      if (!inFrame++) setTimeout(()=>{inFrame=0})
+      // This clock stands still within a frame.
+      const now=document.timeline.currentTime
+      inFrame=now===frame?inFrame+1:1
+      frame=now
       seen.most=Math.max(seen.most,inFrame)
     })
     seen.pages.observe(document.querySelector('#sheets'),{childList:true})
