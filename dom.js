@@ -24,6 +24,34 @@ export function control({key,label,value,type='text',options,min,max,step,placeh
   if (placeholder) input.placeholder=placeholder
   return labelWith(label,input)
 }
+// An error that belongs to one field, given as the input or its name.
+export const fieldError=(message,field)=>Object.assign(new Error(message),{field})
+let errorCount=0
+// Marks a field as wrong and puts the reason below it. No message clears both.
+export function markField(input,message='') {
+  const place=input.closest('.choice-row')||input.closest('label')||input
+  const shown=place.nextElementSibling?.classList.contains('field-error')?place.nextElementSibling:null
+  if (!message) {
+    shown?.remove()
+    input.removeAttribute('aria-invalid')
+    input.removeAttribute('aria-describedby')
+    return
+  }
+  const note=shown||element('p','field-error')
+  note.id ||= 'fieldError'+ ++errorCount
+  note.textContent=message
+  if (!shown) place.after(note)
+  input.setAttribute('aria-invalid','true')
+  input.setAttribute('aria-describedby',note.id)
+  return note
+}
+// Fields that save as you type: explain a rejected value on leaving it, and clear that once it is right.
+export function explainInvalid(host) {
+  host.addEventListener('input',event=>{if (event.target.validity?.valid) markField(event.target)})
+  host.addEventListener('change',event=>{
+    if (event.target.validity && !event.target.validity.valid) markField(event.target,event.target.validationMessage)
+  })
+}
 export const fields=(definitions,grid=false)=>{
   const content=element('div',grid?'form-grid':'dialog-fields')
   content.append(...definitions.map(control))

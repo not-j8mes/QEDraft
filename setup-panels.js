@@ -1,4 +1,4 @@
-import {$,element,control,fields,field,num} from './dom.js'
+import {$,element,control,explainInvalid,fields,field,num} from './dom.js'
 import {cleanMarkDisplay} from './authoring.js'
 import {cleanSubquestionLayout} from './subquestion-layout.js'
 import {cleanPrintStyle,markFormats,pageSizes,printStyleFields} from './model.js'
@@ -15,6 +15,7 @@ export function createSetupPanels({
       if (!panel.checkValidity()) return
       callback(new FormData(panel))
     }
+    explainInvalid(panel)
     panel.addEventListener('input',apply)
     panel.addEventListener('change',apply)
   }

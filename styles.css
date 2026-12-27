@@ -74,6 +74,7 @@ select:focus-visible {
   box-shadow: var(--focus-ring);
   outline: none;
 }
+:is(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger) !important; }
 
 .sr-only {
   position: absolute;
@@ -415,14 +416,23 @@ button.destructive-choice:hover:not(:disabled) {
 }
 
 /* Toast Notification */
-.app-notice:not(:empty) {
+.app-notices {
   position: fixed;
   z-index: 80;
   bottom: 44px;
   left: 50%;
   transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  width: max-content;
+  max-width: 100%;
+  pointer-events: none;
+}
+.app-notice:not(:empty) {
   max-width: min(88vw, 480px);
   padding: 10px 16px;
+  border: 1px solid #ffffff24;
   border-radius: var(--radius-pill);
   background: rgba(29, 29, 31, 0.92);
   backdrop-filter: blur(12px);
@@ -452,6 +462,11 @@ button.destructive-choice:hover:not(:disabled) {
   font-weight: 650;
 }
 .notice-action:hover:not(:disabled) { background: #ffffff1c; }
+@media (max-width: 640px) {
+  .app-notice:has(.notice-action) { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; }
+  .app-notice:has(.notice-action) > span { flex: 1 1 60%; }
+  .app-notice:has(.notice-action + .notice-action) > span { flex-basis: 100%; }
+}
 
 /* ==========================================================================
    Main Split Workspace Layout
@@ -1805,6 +1820,9 @@ button.destructive-choice:hover:not(:disabled) {
   padding: 0 12px;
   font-size: var(--text-sm);
 }
+.field-error, #modalBody .field-error { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: var(--text-sm); }
+.choice-row + .field-error { margin-top: calc(-1 * var(--space-1)); }
+.setup-form > .secondary { min-height: 36px; justify-self: start; font-size: var(--text-sm); }
 .setup-error { color: var(--danger); font-size: var(--text-sm); margin: 0; }
 .template-action {
   justify-self: start;

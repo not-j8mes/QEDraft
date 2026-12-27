@@ -1,5 +1,5 @@
 import {createSetupPanels,markPositions,markStyles} from './setup-panels.js'
-import {$,element,option,labelWith,control,fields,field,num} from './dom.js'
+import {$,element,option,labelWith,control,explainInvalid,fields,field,fieldError,markField,num} from './dom.js'
 import {createDialogs} from './dialogs.js'
 import {renderOutline,questionText as outlineQuestionText,presentQuestion as renderOutlineLabel} from './outline.js'
 import {cleanSubquestionCell,cleanSubquestionLayout,effectiveLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
@@ -101,6 +101,25 @@ let noticeTimer
 function clearNotice() {
   clearTimeout(noticeTimer)
   $('appNotice').replaceChildren()
+}
+// An error stays until the teacher closes it or the same task is tried again.
+function showError(message,task,retry) {
+  const host=$('appError')
+  const close=element('button','notice-action','Dismiss')
+  close.type='button'
+  close.onclick=()=>{host.replaceChildren();editor.view.focus()}
+  host.replaceChildren(element('span','',message))
+  if (retry) {
+    const again=element('button','notice-action',retry.label)
+    again.type='button'
+    again.onclick=retry.run
+    host.append(again)
+  }
+  host.append(close)
+  host.dataset.task=task
+}
+function clearError(task) {
+  if ($('appError').dataset.task===task) $('appError').replaceChildren()
 }
 // The optional action is either an undo function or {label,run}.
 function notify(message,action,duration=action?8000:5000) {
@@ -977,7 +996,7 @@ function setZoom(value,manual=true) {
 
 const review=createReviewPanel({
   getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
-  finishEditing:()=>mathEditor.finish(),openDialog,closeDialog,notify,selectQuestion,focusQuestionProperty,navigatePreviewPage,
+  finishEditing:()=>mathEditor.finish(),openDialog,closeDialog,showError,clearError,selectQuestion,focusQuestionProperty,navigatePreviewPage,
   setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
@@ -1008,7 +1027,7 @@ const mathEditor=createMathEditor({
   getEditor:()=>editor,
   getQuestionId:()=>selectedId,
   onPreviewChange:()=>{if (previewRequested) renderPreview()},
-  notify,
+  showError,clearError,
 })
 function workingDialog(edit=false) {
   const selected=edit ? selectedAtom('workingSpace') : null
@@ -1069,7 +1088,15 @@ function graphDialog(edit=false,kind) {
     const render=()=>{
       if (current!==revision) return
       try { validateGraphic(data);preview.replaceChildren(drawGraphic(data)) }
-      catch (error) { preview.textContent=error.message }
+      catch (error) {
+        // A wrong value left behind in a field this graphic does not use cannot be seen or fixed.
+        const hidden=[...settings.querySelectorAll('label[hidden] input')]
+        if (hidden.some(input=>input.name===error.field) && hidden.some(input=>input.value!==String(spec[input.name]))) {
+          for (const input of hidden) input.value=spec[input.name]
+          return update()
+        }
+        preview.textContent=error.message
+      }
     }
     const ready=prepareGraphic(data)
     if (!ready) render()
@@ -1095,7 +1122,7 @@ function graphDialog(edit=false,kind) {
 function titleDialog(title,defaultTitle,callback,button='Save') {
   openDialog(title,fields([field('title','Document name',defaultTitle)]),form=>{
     const value=String(form.get('title')).trim().slice(0,120)
-    if (!value) throw new Error('Enter a document name.')
+    if (!value) throw fieldError('Enter a document name.','title')
     callback(value)
   },button)
 }
@@ -1169,6 +1196,8 @@ function chooseFile(mode) {
 $('fileInput').onchange=async event=>{
   const file=event.target.files[0]
   if (!file) return
+  const mode=fileMode
+  clearError('file')
   try {
     if (fileMode==='import') {
       if (file.size>12_000_000) throw new Error('Choose a QEDraft file smaller than 12 MB.')
@@ -1189,7 +1218,10 @@ $('fileInput').onchange=async event=>{
     })
     if (!safeImage(source)) throw new Error('Choose a PNG, JPEG, GIF, WebP, AVIF, or BMP image.')
     insert({type:'image',attrs:{src:source,alt:file.name,width:320}})
-  } catch (error) {notify(error.message)}
+  } catch (error) {
+    showError(error.message,'file',{label:'Choose another file',run:()=>chooseFile(mode)})
+    $('appError').querySelector('button').focus()
+  }
 }
 document.querySelector('.page-stage').addEventListener('dblclick',event=>{
   if (dialog.open) return
@@ -2007,6 +2039,7 @@ function renderQuestionProperties(entry) {
   const marks=$('questionMarks')
   marks.setAttribute('aria-describedby','propertyTotal')
   if (marks!==document.activeElement) marks.value=question.marks??''
+  if (marks.validity.valid) marks.removeAttribute('aria-invalid')
   marks.placeholder=total ? String(formatMarks(total)) : 'Auto'
   $('propertyTotal').hidden=!issue && (!question.children.length || question.marks!==null) && !question.unmarked
   const parts=question.children.map(child=>formatMarks(questionMarks(child).total))
@@ -2100,13 +2133,18 @@ function renderQuestionProperties(entry) {
       else if (name==='height'&&value) question.height=Math.round(Number(value)*96)
       else if (['start','markFormat'].includes(name)) question[name]=Number(value)
       else if (name==='format') {
-        if (value&&!/%[1aAiI]/.test(value)) {input.setCustomValidity('Enter a numbering placeholder such as %1 or %a.');input.reportValidity();return}
+        if (value&&!/%[1aAiI]/.test(value)) {
+          input.setCustomValidity('Enter a numbering placeholder such as %1 or %a.')
+          markField(input,input.validationMessage)
+          return
+        }
         question.format=value.trim().slice(0,40)
       }
       else if (input.type==='checkbox') question[name]=input.checked
       else question[name]=value
       updateAssessment()
     }
+    explainInvalid(host)
     host.oninput=event=>{if (event.target.type==='number') commit(event)}
     host.onchange=event=>{if (event.target.type!=='number') commit(event)}
   }
@@ -2128,6 +2166,7 @@ function renderQuestionProperties(entry) {
     if (input===document.activeElement) return
     if (input.type==='checkbox') input.checked=data[input.name]
     else input.value=data[input.name]
+    if (input.getAttribute('aria-invalid')) {input.setCustomValidity('');markField(input)}
   })
 }
 function focusQuestionProperty(key) {
@@ -2187,7 +2226,7 @@ function reuseDialog({heading,label,key,applyLabel,describe,warning,apply}) {
   if (warning) body.append(element('p','',warning))
   refresh()
   openDialog(heading,body,()=>{
-    if (!selected()) throw new Error('Choose a saved item.')
+    if (!selected()) throw fieldError('Choose a saved item.','item')
     apply(selected())
   },applyLabel)
 }
@@ -2266,7 +2305,8 @@ function multipleChoice() {
   openDialog('Insert multiple-choice options',content,form=>{
     const value=form.get('options').trim()
     const options=(value?value.split('\n'):form.getAll('option')).map(line=>line.trim()).filter(Boolean)
-    if (options.length<2) throw new Error('Enter at least two options.')
+    if (options.length<2) throw fieldError('Enter at least two options.',value?'options':
+      [...rows.querySelectorAll('input')].find(input=>!input.value.trim()))
     insert({type:'orderedList',attrs:{type:'A'},content:options.map(text=>({
       type:'listItem',content:[titleParagraph(text)],
     }))})
@@ -2345,7 +2385,7 @@ const actions={
     if (!editor.isActive('table')) return notify('Place the cursor inside a table')
     const available=Object.keys(tableActions).filter(label=>label!=='Merge selected cells' || editor.state.selection instanceof CellSelection)
     openDialog('Table options',fields([field('operation','Operation',available[0],available)]),form=>{
-      if (!editor.commands[tableActions[form.get('operation')]]()) throw new Error('This operation is unavailable for the current cells.')
+      if (!editor.commands[tableActions[form.get('operation')]]()) throw fieldError('This operation is unavailable for the current cells.','operation')
     })
   },
   pagebreak:()=>breakAfterNumberedParagraph(editor) || insert([{type:'pageBreak'},{type:'paragraph'}]),
@@ -2363,7 +2403,7 @@ const actions={
     openDialog('Text columns',picker,()=>{
       if (current && count===1) editor.commands.lift('columns')
       else if (current) editor.commands.updateAttributes('columns',{count})
-      else if (count>1 && !editor.chain().focus().wrapIn('columns',{count}).run()) throw new Error('Select one or more full document paragraphs.')
+      else if (count>1 && !editor.chain().focus().wrapIn('columns',{count}).run()) throw new Error('Select one or more full paragraphs first.')
     })
   },
   font:()=>openDialog('Font',fields([
@@ -2375,7 +2415,7 @@ const actions={
     const level=Number(form.get('kind'))
     const chain=editor.chain().focus()
     if (!level) chain.setParagraph().run()
-    else if (!chain.setHeading({level}).run()) throw new Error('Headings are available outside question paragraphs.')
+    else if (!chain.setHeading({level}).run()) throw fieldError('Headings are available outside question paragraphs.','kind')
   }),
   keep:()=>paragraphAttrs({keepWithNext:!editor.state.selection.$from.parent.attrs.keepWithNext}),
   line:()=>{
@@ -2858,11 +2898,13 @@ $('questionMarks').oninput=event=>{
   const question=currentEntry()?.question
   if (!question) return
   if (!event.target.validity.valid) {
+    event.target.setAttribute('aria-invalid','true')
     $('propertyTotal').hidden=false
     $('propertyTotal').textContent='Enter a number from 0 to 9999.'
     $('propertyTotal').classList.add('mark-warning')
     return
   }
+  event.target.removeAttribute('aria-invalid')
   setQuestionMarks(question,event.target.value)
 }
 $('addQuestion').onclick=()=>addQuestion()

@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {chromium} from 'playwright-core'
+
+const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
+const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
+const origin=process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/'
+const problems=[]
+const start=async()=>{
+  const page=await browser.newPage({viewport:{width:1366,height:860}})
+  page.on('pageerror',error=>problems.push(error.message))
+  await page.goto(origin)
+  await page.locator('#editor .ProseMirror').waitFor()
+  return page
+}
+const run=(page,action)=>page.evaluate(name=>document.querySelector(`[data-action="${name}"]`).click(),action)
+// The marked field, and the text a screen reader reads with it.
+const marked=page=>page.locator('[aria-invalid=true]').evaluateAll(nodes=>nodes.map(node=>({
+  name:node.name||node.id,focused:node===document.activeElement,
+  reason:document.getElementById(node.getAttribute('aria-describedby'))?.textContent,
+})))
+try {
+  await Promise.all([
+    async()=>{ // A file that cannot be used
+      const page=await start(),error=page.locator('#appError')
+      await page.clock.install()
+      const choose=async(action,file)=>{
+        const picker=page.waitForEvent('filechooser')
+        await action()
+        await (await picker).setFiles(file)
+      }
+      await choose(()=>run(page,'import'),{name:'wrong.txt',mimeType:'text/plain',buffer:Buffer.from('x')})
+      await error.getByText('ending in .qedraft').waitFor()
+      assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Choose another file')
+      await page.clock.runFor(60_000)
+      assert(await error.getByText('ending in .qedraft').isVisible())
+      await choose(()=>page.keyboard.press('Enter'),{name:'broken.qedraft',mimeType:'application/json',buffer:Buffer.from('{')})
+      await error.getByText('could not be read').waitFor()
+      await error.getByRole('button',{name:'Dismiss'}).click()
+      assert.equal(await error.textContent(),'')
+      assert(await page.evaluate(()=>document.activeElement.classList.contains('ProseMirror')))
+      await choose(()=>run(page,'image'),{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('x')})
+      await error.getByText('Choose a PNG').waitFor()
+      const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
+      await choose(()=>error.getByRole('button',{name:'Choose another file'}).click(),{name:'dot.png',mimeType:'image/png',buffer:pixel})
+      await page.locator('#editor img[src^="data:image/png"]').waitFor()
+      assert.equal(await error.textContent(),'')
+      await page.close()
+    },
+    async()=>{ // Dialog fields
+      const page=await start(),apply=page.locator('#modalApply')
+      await run(page,'rename')
+      await page.locator('#modalBody [name=title]').fill('  ')
+      await apply.click()
+      assert.deepEqual(await marked(page),[{name:'title',focused:true,reason:'Enter a document name.'}])
+      await page.locator('#modalBody [name=title]').fill('Quiz')
+      assert.deepEqual(await marked(page),[])
+      assert.equal(await page.locator('.field-error').count(),0)
+      await apply.click()
+      assert.equal(await page.locator('#docName').inputValue(),'Quiz')
+      await run(page,'choices')
+      await page.locator('[name=option]').first().fill('One')
+      await apply.click()
+      assert.deepEqual(await marked(page),[{name:'option',focused:true,reason:'Enter at least two options.'}])
+      assert(await page.locator('[name=option]').nth(1).evaluate(node=>node===document.activeElement))
+      await page.locator('#modalClose').click()
+      await run(page,'graph')
+      await page.locator('[name=xmin]').fill('8')
+      await apply.click()
+      assert.deepEqual(await marked(page),[{name:'xmax',focused:true,reason:'The largest x value must be greater than the smallest.'}])
+      // A polygon has no axes, so a wrong axis value must not block it.
+      await page.locator('[name=kind]').selectOption('Polygon')
+      assert.equal(await page.locator('.graphic-preview svg').count(),1)
+      await page.locator('[name=sides]').fill('99')
+      await page.locator('[name=kind]').selectOption('Triangle')
+      await apply.click()
+      await page.locator('#editor [data-diagram], #editor svg').first().waitFor()
+      assert.equal(await page.locator('#modalBackdrop').evaluate(node=>node.open),false)
+      await page.close()
+    },
+    async()=>{ // Fields that save as you type
+      const page=await start(),marks=page.locator('#questionMarks')
+      await page.locator('#editor .ProseMirror').fill('Question')
+      await marks.fill('10000')
+      assert.deepEqual(await marked(page),[{name:'questionMarks',focused:true,reason:'Enter a number from 0 to 9999.'}])
+      await marks.fill('4')
+      assert.deepEqual(await marked(page),[])
+      assert.equal(await page.locator('#marksStatus').textContent(),'4 marks')
+      await page.locator('#assessmentSettings').click()
+      await page.locator('[data-assessment-editor=layout]').click()
+      const top=page.locator('#setupPanel [name=top]')
+      await top.fill('9')
+      assert.deepEqual(await marked(page),[])
+      await top.blur()
+      const [{name,reason}]=await marked(page)
+      assert.equal(name,'top')
+      assert.match(reason,/2\.39/)
+      await top.fill('1.5')
+      assert.deepEqual(await marked(page),[])
+      assert.equal(await page.locator('.field-error').count(),0)
+      await page.close()
+    },
+  ].map(check=>check()))
+  assert.deepEqual(problems,[])
+  console.log('Error checks passed.')
+} finally {
+  await browser.close()
+}

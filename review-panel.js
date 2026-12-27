@@ -6,7 +6,7 @@ import {testIssues} from './review.js'
 
 // Checks the finished pages and prints them.
 export function createReviewPanel({
-  getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,notify,selectQuestion,
+  getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,selectQuestion,
   focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
 }) {
   let reviewing=false, preparing=false, assetIssue=''
@@ -137,8 +137,9 @@ export function createReviewPanel({
     try {
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
       await prepareReview()
+      clearError('print')
     }
-    catch {notify('The printed pages could not be prepared. Return to writing and try again.')}
+    catch {showError('The printed pages could not be prepared. Return to writing and try again.','print')}
     finally {
       preparing=false
       $('reviewPrint').disabled=$('reviewPdf').disabled=false
@@ -150,8 +151,9 @@ export function createReviewPanel({
     preparing=true
     try {
       await prepareReview()
+      clearError('print')
       window.print()
-    } catch {notify('The printed pages could not be prepared. Try again or download a backup.')}
+    } catch {showError('The printed pages could not be prepared. Try again or download a backup.','print')}
     finally {preparing=false}
   }
   function printWithInstructions(pdf) {

@@ -112,7 +112,7 @@ function readHistory() {
   } catch { return {} }
 }
 
-export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify}) {
+export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError}) {
   const commands=document.querySelector('.math-commands')
   const palette=get('mathPalette')
   const categories=get('mathCategories')
@@ -254,9 +254,10 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     const range=draftKey.getState(target.state)
     const value=result(session)
     if (!cancel && !remove && value.latex.length>10000) {
-      notify('Use an expression under 10,000 characters.')
+      showError('Use an expression under 10,000 characters.','equation')
       return false
     }
+    clearError('equation')
     if (remove) value.latex=''
     draft=null
     session.slotObserver.disconnect()
@@ -338,12 +339,13 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
       loadMath().then(()=>{
         if (request!==pendingOpen) return
         commands.removeAttribute('aria-busy')
+        clearError('equation')
         if (target===getEditor() && questionId===getQuestionId() &&
             (nodeElement ? nodeElement.isConnected : selection.eq(target.state.selection))) open(item,nodeElement,point)
       }).catch(()=>{
         if (request!==pendingOpen) return
         commands.removeAttribute('aria-busy')
-        notify('Unable to load the equation editor. Try again.')
+        showError('Unable to load the equation editor. Try again.','equation')
       })
       return true
     }
