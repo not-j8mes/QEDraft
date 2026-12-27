@@ -44,6 +44,8 @@ try {
     const caret=field?.shadowRoot.querySelector('.ML__caret')
     return field?.selectionIsCollapsed && caret && getComputedStyle(caret,'::after').animationName.includes('blink')
   })
+  // MathLive draws the cursor first and adds this box on the next animation frame.
+  await math.locator('.ML__contains-highlight').waitFor({state:'attached'})
   const geometry=await math.evaluate(field=>{
     const style=getComputedStyle(field)
     const content=field.shadowRoot.querySelector('[part="content"]')
@@ -126,8 +128,9 @@ try {
   assert(enlarged.every((slot,index)=>slot.width>beforeSlots[index].width))
   await math.evaluate(field=>field.style.removeProperty('font-size'))
   const formula=math.locator('.ML__latex')
-  // MathLive replaces this element as it redraws, so measure once it is back.
+  // MathLive replaces this element as it redraws, so measure once it is back and its fonts have loaded.
   const formulaBox=async when=>{
+    await page.evaluate(()=>document.fonts.ready.then(()=>{}))
     for (let attempt=0;attempt<50;attempt++) {
       const box=await formula.boundingBox()
       if (box) return box
