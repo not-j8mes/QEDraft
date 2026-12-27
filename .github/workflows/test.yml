@@ -27,8 +27,8 @@ jobs:
       - run: npm run build
   browser:
     name: Browser tests
-    # Page breaks depend on the fonts, and this one has Arial and Chrome like the computers these tests were written on.
-    runs-on: macos-latest
+    # Linux starts at once, while a Mac can take longer to arrive than the tests take to run.
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -37,6 +37,21 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Page breaks depend on the fonts, and Liberation Sans has the same letter widths as Arial.
+      # The app's own buttons use the system font, which is much wider on this computer than on a teacher's, so that is set too.
+      - name: Set up fonts
+        run: |
+          sudo apt-get update && sudo apt-get install -y fonts-liberation
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'END'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <match><test name="family"><string>sans-serif</string></test><edit name="family" mode="prepend" binding="strong"><string>Liberation Sans</string></edit></match>
+            <match><test name="family"><string>system-ui</string></test><edit name="family" mode="prepend" binding="strong"><string>Liberation Sans</string></edit></match>
+          </fontconfig>
+          END
+          for font in Arial sans-serif system-ui; do fc-match "$font" | tee /dev/stderr | grep -q 'Liberation Sans'; done
       - run: npm run test:browser
         env:
           QEDRAFT_TEST_JOBS: 3

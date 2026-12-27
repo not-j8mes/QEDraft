@@ -132,3 +132,18 @@ export const fields=(definitions,grid=false)=>{
 export const field=(key,label,value,options)=>({key,label,value,options})
 /** @type {(key:string,label:string,value:any,min?:number,max?:number,step?:number|'any')=>any} */
 export const num=(key,label,value,min,max,step=1)=>({key,label,value,type:'number',min,max,step})
+/** Runs when a list's value changes. On Windows and Linux the arrow keys change a closed list one step at a time,
+ * so `stepping` says the teacher is still going through it and focus must stay there.
+ * @param {HTMLSelectElement} select @param {(value:string,stepping:boolean)=>void} run @param {{signal?:AbortSignal}} [options] */
+export function onListChange(select,run,options) {
+  let stepping=false
+  // The browser makes the change straight after the key event, before any timer.
+  const key=event=>{
+    if (['Enter',' ','Tab','Escape'].includes(event.key)) return
+    stepping=true
+    setTimeout(()=>{stepping=false})
+  }
+  select.addEventListener('keydown',key,options)
+  select.addEventListener('keypress',key,options)
+  select.addEventListener('change',()=>run(select.value,stepping),options)
+}
