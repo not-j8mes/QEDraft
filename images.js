@@ -6,6 +6,11 @@ export const pictureLimit=300_000
 const steps=[[2000,.82],[2000,.7],[2000,.6],[1600,.75],[1600,.6],[1280,.6],[1024,.5]]
 const formats=['image/png','image/jpeg','image/gif','image/webp','image/avif','image/bmp']
 
+// Stands in for a picture on another website until the teacher chooses to show it.
+export const hiddenPicture='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120">
+<rect x="1" y="1" width="318" height="118" fill="#f4f6f9" stroke="#6b7280" stroke-dasharray="6 4"/>
+<text x="160" y="65" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" fill="#374151">Picture hidden</text></svg>`)
+
 function dataUrl(blob) {
   return new Promise((resolve,reject)=>{
     const reader=new FileReader()

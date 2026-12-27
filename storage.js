@@ -221,6 +221,9 @@ export function readNative(source,schema) {
   const content=validateDocument(data.doc,schema)
   const imported=createDocument(String(data.title || 'Opened test').slice(0,120),content,cleanPage(data.page))
   if (data.assessment) imported.assessment=normalizeAssessmentMarks(validateAssessment(data.assessment,schema))
+  // Loading a picture tells its website that the file was opened, so ask first. This stays with
+  // the test in this browser and is never written to a file.
+  if (hasRemotePictures(imported.assessment||content)) imported.picturesBlocked=true
   return imported
 }
 function validateDocument(value,schema) {
@@ -299,6 +302,11 @@ function validateAssessment(value,schema) {
     titleFields:value.titleFields&&typeof value.titleFields==='object'
       ? Object.fromEntries(Object.entries(value.titleFields).slice(0,25).map(([key,item])=>[key,typeof item==='boolean'?item:text(item,3500)])) : undefined,
   }
+}
+export const isRemote=source=>/^https?:/i.test(source||'')
+export function hasRemotePictures(content) {
+  if (!content || typeof content!=='object') return false
+  return content.type==='image' && isRemote(content.attrs?.src) || Object.values(content).some(hasRemotePictures)
 }
 export function safeImage(source) {
   return typeof source==='string' && (/^data:image\/(png|jpeg|gif|webp|avif|bmp);base64,[a-z0-9+/=]+$/i.test(source) || /^https?:\/\//i.test(source))

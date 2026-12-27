@@ -16,7 +16,7 @@ import Superscript from '@tiptap/extension-superscript'
 import Subscript from '@tiptap/extension-subscript'
 import {TableKit} from '@tiptap/extension-table'
 import Image from '@tiptap/extension-image'
-import { NodeSelection, Selection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state'
 import {CellSelection} from '@tiptap/pm/tables'
 import {GapCursor} from '@tiptap/pm/gapcursor'
 
@@ -33,8 +33,8 @@ import 'mathlive/static.css'
 import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
 import {categories,cleanPrintStyle,fonts,titleSpecs} from './model.js'
 import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
-import {pictureSource,shrinkSource} from './images.js'
-import {cleanPage,createDocument,hasRoom,isFull,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
+import {hiddenPicture,pictureSource,shrinkSource} from './images.js'
+import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
 import {createLibrary} from './library.js'
 import {createReviewPanel} from './review-panel.js'
@@ -275,15 +275,28 @@ window.addEventListener('storage',event=>{
 })
 window.addEventListener('focus',syncOtherTabs)
 dialog.addEventListener('close',syncOtherTabs)
+const pictureAddress=el=>el.dataset.remoteSrc||el.getAttribute('src')
 const SmartImage=Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      src:{default:null,parseHTML:pictureAddress},
       position:{default:'Left',parseHTML:el=>el.dataset.position||'Left',renderHTML:attrs=>({'data-position':attrs.position})},
       width:{default:null,parseHTML:el=>Number(el.getAttribute('width'))||null,renderHTML:attrs=>attrs.width ? {width:Math.max(24,Math.min(1200,Number(attrs.width)||240))} : {}},
     }
   },
-  parseHTML() { return [{tag:'img[src]',getAttrs:el=>safeImage(el.getAttribute('src')) ? null : false}] },
+  parseHTML() { return [{tag:'img[src]',getAttrs:el=>safeImage(pictureAddress(el)) ? null : false}] },
+  renderHTML({HTMLAttributes}) {
+    const {src}=HTMLAttributes
+    return ['img',active.picturesBlocked && isRemote(src) ? {...HTMLAttributes,src:hiddenPicture,'data-remote-src':src} : HTMLAttributes]
+  },
+  // A picture copied while it was hidden stays hidden where it is pasted.
+  addProseMirrorPlugins() {
+    return [new Plugin({props:{transformPastedHTML(html) {
+      if (/\sdata-remote-src=/i.test(html)) active.picturesBlocked=true
+      return html
+    }}})]
+  },
 }).configure({allowBase64:true})
 const Keybindings=Extension.create({
   name:'qeKeyboard',
@@ -341,8 +354,27 @@ const Keybindings=Extension.create({
     }
   },
 })
+// Saved questions and headings remember that their pictures were hidden.
+const blockedPictures=content=>active.picturesBlocked && hasRemotePictures(content) ? {picturesBlocked:true} : {}
+const keptHidden=new WeakSet()
+function refreshPictureWarning() {
+  $('pictureWarning').hidden=!active.picturesBlocked || keptHidden.has(active) ||
+    !document.querySelector(':is(#questionEditors,#printEditor) img[data-remote-src]')
+}
+function showPictures() {
+  delete active.picturesBlocked
+  for (const image of document.querySelectorAll('img[data-remote-src]')) {
+    image.src=image.dataset.remoteSrc
+    delete image.dataset.remoteSrc
+  }
+  refreshPictureWarning()
+  saveSoon(null,false)
+  if (review.active) review.open()
+  else editor.view.focus()
+}
 function refreshStats() {
   if (!preview) return
+  refreshPictureWarning()
   const positions=entries(active.assessment)
   const questions=positions.filter(item=>item.level===1)
   const count=questions.length
@@ -903,6 +935,7 @@ function switchDocument(next,saveSelection=true) {
 }
 function copyDocument(source,title,template=false) {
   const next=createDocument(title,source.doc,structuredClone(source.page),template)
+  if (source.picturesBlocked) next.picturesBlocked=true
   if (source.assessment) {
     next.assessment=structuredClone(source.assessment)
     for (const section of next.assessment.sections) {
@@ -1059,7 +1092,7 @@ function setZoom(value,manual=true) {
 const review=createReviewPanel({
   getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
   finishEditing:()=>mathEditor.finish(),openDialog,closeDialog,showError,clearError,selectQuestion,focusQuestionProperty,navigatePreviewPage,
-  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
+  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>mathEditor.finish(),
@@ -1199,6 +1232,8 @@ $('saveState').onclick=()=>{
   openDialog('Where your test is saved',body,()=>{},'Done')
 }
 $('retrySave').onclick=()=>persist()
+$('showPictures').onclick=showPictures
+$('keepHidden').onclick=()=>{keptHidden.add(active);refreshPictureWarning();editor.view.focus()}
 $('dismissStorage').onclick=()=>{$('storageWarning').hidden=true;editor.view.focus()}
 $('downloadLibrary').hidden=libraryRecovery(library).raw===null || !libraryRecovery(library).error
 $('downloadLibrary').onclick=()=>downloadFile(libraryRecovery(library).raw,'qedraft-library-recovery.json')
@@ -1210,6 +1245,7 @@ async function downloadWord() {
   const page=structuredClone(active.page)
   const {font,size}=active.assessment
   const doc=preview.state.doc
+  const {picturesBlocked}=active
   const metadata=runningFields()
   const style=getComputedStyle(document.documentElement)
   const margins={top:parseFloat(style.getPropertyValue('--mt'))||page.top,
@@ -1230,10 +1266,12 @@ async function downloadWord() {
       openDialog('Check Word download',body,()=>saveWord(),'Download for Word')
     } else await saveWord()
     async function saveWord() {
-      const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata})
+      let leftOut=0
+      const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata,picturesBlocked,leaveOut:()=>{leftOut++}})
       downloadFile(blob,fileName(title,'.docx'))
       persist()
-      notify('Word file ready')
+      if (!leftOut) notify('Word file ready')
+      else notify(`Word file ready. ${leftOut===1?'1 picture':leftOut+' pictures'} from other websites ${leftOut===1?'was':'were'} left out${picturesBlocked?' because pictures are hidden':''}.`,null,12000)
     }
   } catch (error) {
     console.error(error)
@@ -1309,9 +1347,10 @@ const textNode=(text,marks)=>({type:'text',text,...(marks?{marks}:{})})
 function titleParagraph(text,alignment='left',marks) {
   return {type:'paragraph',attrs:{textAlign:alignment},content:[textNode(text,marks)]}
 }
-function insertTitleNodes(content) {
+function insertTitleNodes({content,picturesBlocked}) {
   if (!content.length) throw new Error('This heading is empty. Choose another one.')
   content.forEach(data=>editor.schema.nodeFromJSON(data).check())
+  if (picturesBlocked) active.picturesBlocked=true
   active.assessment.preface=structuredClone(content)
   updateAssessment()
   paginator.settings()
@@ -1322,7 +1361,7 @@ function saveTitleTemplate() {
   titleDialog('Save test title template','Test title',title=>{
     library.titleTemplates ||= []
     const existing=library.titleTemplates.findIndex(template=>template.title===title)
-    const template={id:crypto.randomUUID(),title,content:structuredClone(content)}
+    const template={id:crypto.randomUUID(),title,content:structuredClone(content),...blockedPictures(content)}
     if (existing<0) library.titleTemplates.push(template)
     else library.titleTemplates[existing]=template
     saveLibraryChange()
@@ -1333,7 +1372,7 @@ function insertTitleTemplate() {
     heading:'Use a heading',label:'Saved heading',key:'titleTemplates',applyLabel:'Use heading',
     describe:item=>item.content.map(node=>editor.schema.nodeFromJSON(node).textContent).filter(Boolean).join(' · '),
     warning:'This replaces the material above the first question with the saved heading.',
-    apply:item=>insertTitleNodes(item.content),
+    apply:item=>insertTitleNodes(item),
   })
 }
 const {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
@@ -1549,7 +1588,7 @@ function mountTitlePanel(panel) {
   saveButton.onclick=()=>{
     titleDialog('Save title template','Test title',name=>{
       library.titleTemplates ||= []
-      const template={id:crypto.randomUUID(),title:name,content:structuredClone(active.assessment.preface),design:structuredClone(design)}
+      const template={id:crypto.randomUUID(),title:name,content:structuredClone(active.assessment.preface),design:structuredClone(design),...blockedPictures(active.assessment.preface)}
       library.titleTemplates.push(template)
       saveLibraryChange()
     })
@@ -1561,7 +1600,7 @@ function mountTitlePanel(panel) {
       const template=library.titleTemplates.find(item=>item.id===event.target.value)
       if (!template) return
       if (template.design) applyTitleDesign(template.design)
-      else insertTitleNodes(template.content)
+      else insertTitleNodes(template)
       openSetupEditor('title')
     }
     templateButtons.append(saved)
@@ -1775,7 +1814,7 @@ function questionActionsFor(entry) {
     ]),form=>moveQuestion(question.id,active.assessment.sections.find(item=>item.id===form.get('section')).questions))],
     ['Save to question bank…',()=>titleDialog('Save to question bank',questionText(question),title=>{
       library.questionBank ||= []
-      library.questionBank.push({id:crypto.randomUUID(),title,question:cloneQuestion(question)})
+      library.questionBank.push({id:crypto.randomUUID(),title,question:cloneQuestion(question),...blockedPictures(question)})
       saveLibraryChange()
       refreshStats()
     })],
@@ -2247,6 +2286,7 @@ function questionBankDialog() {
     apply:item=>{
       const section=active.assessment.sections.find(item=>item.id===selectedSection)||active.assessment.sections[0]
       const clone=cloneQuestion(item.question)
+      if (item.picturesBlocked) active.picturesBlocked=true
       const root=questionRoot(currentEntry(),entries(active.assessment))
       section.questions.splice(root?.section===section?section.questions.indexOf(root.question)+1:section.questions.length,0,clone)
       selectQuestion(clone.id,true)

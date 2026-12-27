@@ -3119,6 +3119,7 @@ button.destructive-choice:hover:not(:disabled) {
   border-block-end: 1px solid var(--border-subtle);
 }
 .save-problem[hidden] { display: none; }
+.review-row button { white-space: nowrap; }
 .save-problem [role="alert"] { flex-basis: 100%; margin: 0; }
 .save-problem button { min-height: 30px; padding-inline: 12px; border-color: var(--border); }
 .title-link { margin-block-end: 8px; color: var(--accent-ink); min-height: 44px; }

@@ -7,7 +7,7 @@ import {testIssues} from './review.js'
 // Checks the finished pages and prints them.
 export function createReviewPanel({
   getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,selectQuestion,
-  focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
+  focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,
 }) {
   let reviewing=false, preparing=false, checked=false, assetIssue=''
   let previewBeforeReview=false, cleanBeforeReview=false
@@ -32,8 +32,22 @@ export function createReviewPanel({
       const entry=positions.find(item=>item.question.id===id)
       if (entry) issues.push({question:entry.question,reference:'Question '+entry.label,kind:'image',message:'A picture could not be loaded.'})
     }
+    const hidden=[...$('printEditor').querySelectorAll('img[data-remote-src]')].map(image=>image.closest('[data-question-id]')?.dataset.questionId)
+    for (const id of new Set(hidden)) {
+      const entry=positions.find(item=>item.question.id===id)
+      const count=hidden.filter(item=>item===id).length
+      issues.push({question:entry?.question,reference:entry?'Question '+entry.label:'Title or instructions',kind:'picture',
+        message:count===1?'A picture from another website is hidden.':`${count} pictures from other websites are hidden.`})
+    }
     issues.sort((a,b)=>positions.findIndex(item=>item.question===a.question)-positions.findIndex(item=>item.question===b.question))
     if (issues.length) validation.append(element('h3','','Items to check'))
+    if (hidden.length) {
+      const row=element('div','review-row')
+      const show=element('button','secondary','Show pictures')
+      show.onclick=showPictures
+      row.append(element('span','','Hidden pictures print as an empty box. Showing them tells their websites you opened this test.'),show)
+      validation.append(row)
+    }
     for (const {question,reference,kind,message} of issues) {
       const row=element('div','review-row')
       const fix=element('button','secondary','Fix')
@@ -42,7 +56,7 @@ export function createReviewPanel({
         selectQuestion(question.id,true)
         if (kind==='marks') focusQuestionProperty('marks')
       }
-      row.append(element('span','',reference+' · '+message),fix)
+      row.append(element('span','',reference+' · '+message),...(question?[fix]:[]))
       validation.append(row)
     }
     if (assetIssue) validation.append(element('p','',assetIssue))

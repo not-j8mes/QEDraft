@@ -36,6 +36,10 @@
       <button data-action="export">Download a backup</button><button id="retrySave">Try saving again</button>
       <button id="downloadLibrary" hidden>Download saved library data</button>
     </section>
+    <section id="pictureWarning" class="save-problem" hidden aria-label="Pictures from other websites">
+      <span role="alert">This test has pictures from other websites. They are hidden because showing them tells those websites you opened it.</span>
+      <button id="showPictures">Show pictures</button><button id="keepHidden">Keep hidden</button>
+    </section>
     <section id="storageWarning" class="save-problem" hidden aria-label="Browser storage">
       <span id="storageMessage" role="alert"></span>
       <button data-action="export">Download a backup</button><button data-action="deleted">Recently deleted…</button>

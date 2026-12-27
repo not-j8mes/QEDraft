@@ -10,6 +10,8 @@ import {stripMathPlaceholders} from './math-notation.js'
 import {drawGraphic,drawWork,prepareGraphic} from './graphics.js'
 import {assessment,markText,pageSizes} from './model.js'
 import {runningSettings} from './running.js'
+import {isRemote} from './storage.js'
+import {cleanDividerColor} from './subquestion-layout.js'
 
 const twips=pixels=>Math.round(pixels*15)
 const wordTab=()=>new TextRun({children:[new Tab()]})
@@ -148,7 +150,7 @@ export async function wordEquationFallbacks(doc) {
   const {convertLatexToMathMl}=await loadMath()
   return new Set(equations.filter(({latex})=>equation(latex,convertLatexToMathMl) instanceof TextRun).map(({id})=>id))
 }
-export async function exportWordFile({doc,title,page,font='Arial',size=12,margins,fields={}}) {
+export async function exportWordFile({doc,title,page,font='Arial',size=12,margins,fields={},picturesBlocked=false,leaveOut=()=>{}}) {
   let hasEquations=false
   doc.descendants(node=>{if (node.type.name==='equationInline'||node.type.name==='equationBlock') hasEquations=true})
   const convertLatexToMathMl=hasEquations ? (await loadMath()).convertLatexToMathMl : null
@@ -255,7 +257,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
             used+=span
           }
           for (const width of tracks.slice(used)) cells.push(tableCell([],{width:{type:WidthType.DXA,size:twips(width)}}))
-          blocks.push(new Table({width:{type:WidthType.DXA,size:twips(context.width)},columnWidths:tracks.map(twips),borders:attrs.borders ? undefined : attrs.separators ? {...borderless,insideVertical:{style:BorderStyle.SINGLE,size:Math.max(1,Math.round((attrs.dividerWeight||1)*6)),color:(attrs.dividerColor||'#000000').replace('#','').toUpperCase()}} : borderless,
+          blocks.push(new Table({width:{type:WidthType.DXA,size:twips(context.width)},columnWidths:tracks.map(twips),borders:attrs.borders ? undefined : attrs.separators ? {...borderless,insideVertical:{style:BorderStyle.SINGLE,size:Math.max(1,Math.round((attrs.dividerWeight||1)*6)),color:cleanDividerColor(attrs.dividerColor).replace('#','').toUpperCase()}} : borderless,
             rows:[new TableRow({children:cells})]}))
           if (attrs.rowGap) blocks.push(new Paragraph({spacing:{line:twips(attrs.rowGap),lineRule:'exact',after:0}}))
           break
@@ -310,8 +312,16 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
           break
         }
         case 'image': {
-          const source=await fetch(attrs.src)
-          if (!source.ok) throw new Error('A picture could not be loaded for the Word file.')
+          const remote=isRemote(attrs.src)
+          const source=remote && picturesBlocked ? null : await fetch(attrs.src).catch(error=>{if (!remote) throw error})
+          if (!source?.ok) {
+            // Many websites do not let other pages copy their pictures. Say where it was and carry on.
+            if (!remote) throw new Error('A picture could not be loaded for the Word file.')
+            leaveOut()
+            blocks.push(new Paragraph({alignment:alignment[attrs.position?.toLowerCase()],
+              children:[new TextRun({text:`[Picture left out${attrs.alt?': '+attrs.alt:''}]`,italics:true})]}))
+            break
+          }
           const url=URL.createObjectURL(await source.blob())
           try {
             const image=new Image()

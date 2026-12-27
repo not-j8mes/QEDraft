@@ -112,7 +112,7 @@ try {
   const original=await page.evaluate(key=>localStorage.getItem(key),key)
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new DOMException('Full','QuotaExceededError')}})
   await editor(page).fill('Unsaved work')
-  await page.getByText('Your latest changes haven’t been saved.',{exact:false}).waitFor()
+  await page.getByText('storage is full, so your latest changes aren’t saved.',{exact:false}).waitFor()
   await command(page,'new')
   assert.equal(await editor(page).textContent(),'Unsaved work')
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),original)
