@@ -99,7 +99,7 @@ try {
       await bar.waitFor()
       // Copying a question's content into a new test.
       const prompt=page.locator('#editor .ProseMirror')
-      await prompt.click()
+      await prompt.locator('p').first().click()
       await page.keyboard.press(mod+'+a');await page.keyboard.press(mod+'+c')
       await run(page,'new')
       assert.equal(await bar.isVisible(),false)

@@ -607,7 +607,7 @@ function refreshSelectionTools() {
     }
     if (type==='table') {
       for (const [label,command] of [['Row +','addRowAfter'],['Row −','deleteRow'],['Column +','addColumnAfter'],['Column −','deleteColumn']])
-        button(label,()=>editor.chain().focus()[command]().run(),{addRowAfter:'Add row below',deleteRow:'Delete row',addColumnAfter:'Add column right',deleteColumn:'Delete column'}[command])
+        button(label,()=>focusedChain()[command]().run(),{addRowAfter:'Add row below',deleteRow:'Delete row',addColumnAfter:'Add column right',deleteColumn:'Delete column'}[command])
       button('Table options…',()=>actions.tableOptions())
     } else {
       if (['image','workingSpace'].includes(type)) {
@@ -970,9 +970,15 @@ function selectedAtom(types) {
   if (selection instanceof NodeSelection && typeList.includes(selection.node.type.name)) return selection.node
   return null
 }
+// Phones and tablets focus the page in the middle of a command. That adds the empty line below a
+// picture at the end of a question, and the command no longer fits. Focus before it starts.
+function focusedChain() {
+  editor.view.focus()
+  return editor.chain().focus()
+}
 function insert(node,replace=false) {
   restoreSelection()
-  const chain=editor.chain().focus()
+  const chain=focusedChain()
   if (replace && editor.state.selection instanceof NodeSelection) {
     const {from,to}=editor.state.selection
     return chain.insertContentAt({from,to},node).run()
@@ -1003,7 +1009,7 @@ function paragraphAttrs(attrs) {
     })
   }
   if (tr.docChanged) editor.view.dispatch(tr)
-  editor.commands.focus()
+  editor.view.focus()
   return true
 }
 function indent(direction) {
@@ -1307,7 +1313,7 @@ $('fileInput').onchange=async event=>{
       catch {throw new Error('This backup could not be read. Your current test is still open. Choose another backup.')}
       clearNotice()
       if (!addDocument(imported)) return
-      editor.commands.focus()
+      editor.view.focus()
       return
     }
     if (file.size>50_000_000) throw new Error('Choose a picture smaller than 50 MB.')
@@ -2379,7 +2385,7 @@ function tableDialog() {
   body.append(settings,sample)
   render()
   openDialog('Insert table',body,form=>{
-    editor.chain().focus().insertTable({rows:Number(form.get('rows')),cols:Number(form.get('columns')),withHeaderRow:form.has('header')}).run()
+    focusedChain().insertTable({rows:Number(form.get('rows')),cols:Number(form.get('columns')),withHeaderRow:form.has('header')}).run()
   },'Insert table')
 }
 const tableActions={
@@ -2392,7 +2398,7 @@ function changeHistory(direction) {
 }
 const actions={
   undo:()=>changeHistory('undo'),redo:()=>changeHistory('redo'),
-  new:()=>{if (!transientDrafts.has(active) || samples.has(active)) addDocument(newDraft());editor.commands.focus();return true},
+  new:()=>{if (!transientDrafts.has(active) || samples.has(active)) addDocument(newDraft());editor.view.focus();return true},
   open:()=>chooseDocument(),
   openTemplate:()=>chooseDocument(true),
   duplicate:()=>titleDialog('Make a copy',active.title+' copy',title=>addDocument(copyDocument(active,title)),'Create copy'),
@@ -2417,10 +2423,10 @@ const actions={
   },'Save','Template name'),
   sample:()=>{
     if (!transientDrafts.has(active) || !samples.has(active)) addDocument(sampleTest())
-    editor.commands.focus()
+    editor.view.focus()
   },
   find:findDialog,
-  selectall:()=>editor.chain().focus().selectAll().run(),
+  selectall:()=>focusedChain().selectAll().run(),
   zoomout:()=>setZoom(zoom-10),zoomin:()=>setZoom(zoom+10),zoomreset:()=>setZoom(100),
   outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;rememberWorkspace({showOutline:!closed});if (previewRequested) fitAutomaticPreview()},
   equation:()=>mathEditor.open(),
@@ -2453,17 +2459,17 @@ const actions={
     openDialog('Text columns',picker,()=>{
       if (current && count===1) editor.commands.lift('columns')
       else if (current) editor.commands.updateAttributes('columns',{count})
-      else if (count>1 && !editor.chain().focus().wrapIn('columns',{count}).run()) throw new Error('Select one or more full paragraphs first.')
+      else if (count>1 && !focusedChain().wrapIn('columns',{count}).run()) throw new Error('Select one or more full paragraphs first.')
     })
   },
   font:()=>openDialog('Font',fields([
     field('family','Family',$('fontFamily').value,[...new Set([...fonts,$('fontFamily').value])]),
     num('size','Size (pt)',Number($('fontSize').value)||12,6,96),
-  ]),form=>editor.chain().focus().setFontFamily(form.get('family')).setFontSize(form.get('size')+'pt').run()),
+  ]),form=>focusedChain().setFontFamily(form.get('family')).setFontSize(form.get('size')+'pt').run()),
   heading:()=>openDialog('Paragraph style',fields([field('kind','Style',String(editor.getAttributes('heading').level||0),
     [['Normal text','0'],['Heading 1','1'],['Heading 2','2'],['Heading 3','3']])]),form=>{
     const level=Number(form.get('kind'))
-    const chain=editor.chain().focus()
+    const chain=focusedChain()
     if (!level) chain.setParagraph().run()
     else if (!chain.setHeading({level}).run()) throw fieldError('Headings are available outside question paragraphs.','kind')
   }),
@@ -2562,7 +2568,7 @@ document.addEventListener('click',event=>{
   if (button.dataset.action) actions[button.dataset.action]()
   if (button.dataset.cmd) {
     const cmd=button.dataset.cmd
-    const chain=editor.chain().focus()
+    const chain=focusedChain()
     if (cmd==='undo'||cmd==='redo') changeHistory(cmd)
     else if (alignCommands[cmd]) chain.setTextAlign(alignCommands[cmd]).run()
     else if (formattingCommands[cmd]) chain[formattingCommands[cmd]]().run()
@@ -2588,10 +2594,10 @@ $('zoomPlus').onclick=actions.zoomin
 $('zoomValue').onclick=actions.zoomreset
 $('zoomSlider').oninput=event=>setZoom(Number(event.target.value))
 $('fontFamily').append(...fonts.map(font=>option(font)))
-$('fontFamily').onchange=event=>editor.chain().focus().setFontFamily(event.target.value).run()
-$('fontSize').onchange=event=>editor.chain().focus().setFontSize(event.target.value+'pt').run()
-$('textColor').onchange=event=>editor.chain().focus().setColor(event.target.value).run()
-$('highlightColor').onchange=event=>editor.chain().focus().setHighlight({color:event.target.value}).run()
+$('fontFamily').onchange=event=>focusedChain().setFontFamily(event.target.value).run()
+$('fontSize').onchange=event=>focusedChain().setFontSize(event.target.value+'pt').run()
+$('textColor').onchange=event=>focusedChain().setColor(event.target.value).run()
+$('highlightColor').onchange=event=>focusedChain().setHighlight({color:event.target.value}).run()
 document.addEventListener('keydown',event=>{
   if (event.defaultPrevented || dialog.open || event.target.closest?.('.inline-equation-editor') || (!event.metaKey&&!event.ctrlKey)) return
   const shortcut={f:'find',n:'new',o:'open',p:'print',s:'save',z:event.shiftKey?'redo':'undo',y:'redo'}[event.key.toLowerCase()]

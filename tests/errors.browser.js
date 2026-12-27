@@ -6,14 +6,19 @@ const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/u
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
 const origin=process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/'
 const problems=[]
-const start=async()=>{
-  const page=await browser.newPage({viewport:{width:1366,height:860}})
+const start=async options=>{
+  const page=await browser.newPage({viewport:{width:1366,height:860},...options})
   page.on('pageerror',error=>problems.push(error.message))
   await page.goto(origin)
   await page.locator('#editor .ProseMirror').waitFor()
   return page
 }
 const run=(page,action)=>page.evaluate(name=>document.querySelector(`[data-action="${name}"]`).click(),action)
+const choose=async(page,action,file)=>{
+  const picker=page.waitForEvent('filechooser')
+  await action()
+  await (await picker).setFiles(file)
+}
 // The marked field, and the text a screen reader reads with it.
 const marked=page=>page.locator('[aria-invalid=true]').evaluateAll(nodes=>nodes.map(node=>({
   name:node.name||node.id,focused:node===document.activeElement,
@@ -24,25 +29,20 @@ try {
     async()=>{ // A file that cannot be used
       const page=await start(),error=page.locator('#appError')
       await page.clock.install()
-      const choose=async(action,file)=>{
-        const picker=page.waitForEvent('filechooser')
-        await action()
-        await (await picker).setFiles(file)
-      }
-      await choose(()=>run(page,'import'),{name:'wrong.txt',mimeType:'text/plain',buffer:Buffer.from('x')})
+      await choose(page,()=>run(page,'import'),{name:'wrong.txt',mimeType:'text/plain',buffer:Buffer.from('x')})
       await error.getByText('ending in .qedraft').waitFor()
       assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Choose another file')
       await page.clock.runFor(60_000)
       assert(await error.getByText('ending in .qedraft').isVisible())
-      await choose(()=>page.keyboard.press('Enter'),{name:'broken.qedraft',mimeType:'application/json',buffer:Buffer.from('{')})
+      await choose(page,()=>page.keyboard.press('Enter'),{name:'broken.qedraft',mimeType:'application/json',buffer:Buffer.from('{')})
       await error.getByText('could not be read').waitFor()
       await error.getByRole('button',{name:'Dismiss'}).click()
       assert.equal(await error.textContent(),'')
       assert(await page.evaluate(()=>document.activeElement.classList.contains('ProseMirror')))
-      await choose(()=>run(page,'image'),{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('x')})
+      await choose(page,()=>run(page,'image'),{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('x')})
       await error.getByText('Choose a PNG').waitFor()
       const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
-      await choose(()=>error.getByRole('button',{name:'Choose another file'}).click(),{name:'dot.png',mimeType:'image/png',buffer:pixel})
+      await choose(page,()=>error.getByRole('button',{name:'Choose another file'}).click(),{name:'dot.png',mimeType:'image/png',buffer:pixel})
       await page.locator('#editor img[src^="data:image/png"]').waitFor()
       assert.equal(await error.textContent(),'')
       await page.close()
@@ -98,6 +98,27 @@ try {
       await top.fill('1.5')
       assert.deepEqual(await marked(page),[])
       assert.equal(await page.locator('.field-error').count(),0)
+      await page.close()
+    },
+    async()=>{ // Tablets focus the page during a command, which adds the line below a picture
+      const page=await start({viewport:{width:820,height:1180},hasTouch:true,
+        userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'})
+      const pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+      const doc={type:'doc',content:[{type:'question',attrs:{level:1},content:[
+        {type:'paragraph',content:[{type:'text',text:'Name this shape.'}]},{type:'image',attrs:{src:'data:image/png;base64,'+pixel,alt:'shape',width:200}}]}]}
+      const pictures=page.locator('#editor img')
+      await choose(page,()=>run(page,'import'),{name:'shape.qedraft',mimeType:'application/json',
+        buffer:Buffer.from(JSON.stringify({format:'qedraft',version:1,title:'Shapes',page:{},doc}))})
+      await pictures.waitFor()
+      await page.waitForFunction(()=>document.querySelector('#appNotice').textContent==='')
+      assert.equal(await page.locator('#appError').innerText(),'')
+      await page.waitForFunction(()=>document.querySelector('#saveState').dataset.state==='saved')
+      await page.reload()
+      await pictures.waitFor()
+      await choose(page,()=>run(page,'image'),{name:'second.png',mimeType:'image/png',buffer:Buffer.from(pixel,'base64')})
+      await page.locator('#editor img[alt="second.png"]').waitFor()
+      assert.equal(await page.locator('#appError').innerText(),'')
+      assert.equal(await pictures.count(),2)
       await page.close()
     },
   ].map(check=>check()))
