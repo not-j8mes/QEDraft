@@ -119,8 +119,9 @@ function readHistory() {
   } catch { return {} }
 }
 
+// An equation in a private editor never reaches the printed page.
 // `reveal` brings the writing panel into view, and `onUnchanged` runs when an equation closes without an edit.
-export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged}) {
+export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged,isPrivate}) {
   const commands=document.querySelector('.math-commands')
   const palette=get('mathPalette')
   const categories=get('mathCategories')
@@ -313,7 +314,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
 
   // Preview from a temporary transaction so drafts stay out of saved data and undo history.
   function project() {
-    if (!draft) return null
+    if (!draft || isPrivate(draft.target)) return null
     const range=draftKey.getState(draft.target.state)
     const value=result(draft)
     if (!range || value.latex.length>equationLimit || (!value.latex && !range.existing)) return null

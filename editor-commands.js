@@ -43,8 +43,14 @@ export function mountEditorCommands({icons,setFont,setSize,setColor,setHighlight
   for (const [id,run] of Object.entries({fontFamily:setFont,fontSize:setSize,textColor:setColor,highlightColor:setHighlight}))
     on($(id),'change',event=>run(event.target.value))
 
-  return ()=>{
+  // A teacher answer holds only text and equations, so everything else waits while one is being written.
+  const plain=/^(equation|latex|font|selectall|undo|redo|bold|italic|underline|strikeThrough|superscript|subscript|justify\w+)$/
+  const limit=limited=>{
+    for (const button of bar.querySelectorAll('[data-action],[data-cmd],#insertMenuToggle,#diagramMenuToggle'))
+      button.disabled=limited && !plain.test(button.dataset.action||button.dataset.cmd||'')
+  }
+  return Object.assign(()=>{
     listeners.abort()
     format()
-  }
+  },{limit})
 }

@@ -25,7 +25,7 @@
       <div class="doc-heading"><input id="docName" value="Untitled test" aria-label="Test name"><button type="button" id="saveState" class="save-state" title="Where this test is saved"><i></i> New test</button></div>
       <div class="top-actions" aria-label="Test actions">
         <div class="menu-wrap"><button class="menu-trigger" id="fileBtn">My tests</button><div class="menu-pop"><button data-action="new">New test</button><button data-action="open">Find a test…</button><button data-action="import">Open a backup…</button><hr><button data-action="openTemplate">Start from a template…</button><button data-action="saveTemplate">Save as template…</button><button data-action="sample">Open the sample test</button><hr><button data-action="rename">Rename…</button><button data-action="duplicate">Make a copy…</button><button class="menu-danger" data-action="delete">Delete test…</button><button data-action="deleted">Recently deleted…</button></div></div>
-        <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Export</button><div class="menu-pop"><button data-action="export">Download editable file (.qedraft)</button><button data-action="exportWord">Download as Word (.docx)</button></div></div>
+        <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Export</button><div class="menu-pop"><button data-action="export" aria-describedby="exportPrivate">Download editable file (.qedraft)</button><p id="exportPrivate" class="menu-note">Includes private teacher data</p><button data-action="exportWord">Download as Word (.docx)</button><hr><button data-action="answerKey">Teacher answer key…</button></div></div>
         <button class="print-button" id="printBtn">Review &amp; print</button>
         <button id="previewToggle" type="button" aria-label="Show printed page" title="Show the printed page" aria-controls="pdfPreview" aria-expanded="false">Show printed page</button>
         <div class="menu-wrap"><button class="menu-trigger" id="appSettings" aria-label="Settings &amp; Help" title="Application preferences and help">Settings &amp; Help</button><div class="menu-pop"><button type="button" id="themeToggle" aria-label="Dark mode" aria-pressed="false">Dark mode</button><button id="preferencesButton">Application preferences</button><button id="guideButton">Help</button><button id="resetWorkspace">Reset workspace</button><button type="button" id="assessmentSettingsMenu" class="assessment-settings-menu">Test details</button></div></div>
@@ -142,6 +142,14 @@
         </div>
         <div id="selectionTools" class="selection-tools" hidden></div>
         <div id="questionEditors"></div>
+        <section id="teacherAnswer" class="teacher-answer" aria-label="Teacher answer" hidden>
+          <button type="button" id="answerToggle" aria-expanded="false" aria-controls="answerBody" aria-describedby="answerContext">Teacher answer <span id="answerState"></span></button><span id="answerContext" class="sr-only"></span>
+          <div id="answerBody" hidden>
+            <p id="answerNote" class="field-hint"></p>
+            <p id="answerViewOnly" class="field-hint" hidden>This answer has content that can only be viewed here. It is kept exactly as it was saved.</p>
+            <div id="answerEditor" class="question-document"></div>
+          </div>
+        </section>
         <div id="editorEmpty" class="editor-empty" hidden>
           <h2 class="sr-only">Write your first question</h2>
           <div class="start-links"><button data-action="sample">Try an example</button><button data-action="import">Open a backup</button></div>
@@ -177,7 +185,7 @@
         <section id="reviewActions" class="review-actions" hidden aria-label="Print and download">
           <button id="backToWriting">Back to writing</button><button id="reviewPrint" class="primary">Print</button><span id="reviewProgress" class="sr-only" role="status"></span>
           <div class="menu-wrap review-more"><button class="menu-trigger" id="reviewMore">Save or download</button><div class="menu-pop">
-            <button id="reviewPdf">Save as PDF via Print</button><button data-action="export">Download a backup</button>
+            <button id="reviewPdf">Save as PDF via Print</button><button data-action="export" aria-describedby="backupPrivate">Download a backup</button><p id="backupPrivate" class="menu-note">Includes private teacher data</p>
             <button data-action="exportWord">Download for Word</button>
             <p id="printInstructions">Choose your printer in the print window. For a PDF, choose Save as PDF or use the system PDF menu. Page breaks may change in Word.</p>
           </div></div>

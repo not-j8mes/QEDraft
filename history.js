@@ -58,14 +58,23 @@ export function createHistory(read, restore) {
     selection(document,selection) {
       const history=state(document)
       if (!same(read(document),history.current)) return
-      const cursor=history.current.selection===selection ? history.current.cursor : null
-      history.current={...history.current,selection,cursor}
+      const next={...history.current,selection}
+      if (history.current.selection!==selection) {
+        next.cursor=null
+        delete next.channel
+      }
+      history.current=next
       history.group=null
     },
-    // Remember where the cursor sits before the next edit, so undo can return there.
-    cursor(document,selection,cursor) {
+    // Remember where the cursor sits before the next edit, so undo can return there. A channel says which
+    // text of the question it is in, when that is not the prompt.
+    cursor(document,selection,cursor,channel) {
       const history=state(document)
-      if (history.current.selection===selection) history.current={...history.current,cursor}
+      if (history.current.selection!==selection) return
+      const next={...history.current,cursor}
+      if (channel) next.channel=channel
+      else delete next.channel
+      history.current=next
     },
     can(document,direction) {return Boolean(state(document)[direction].length)},
     step(document,direction) {

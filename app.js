@@ -35,6 +35,8 @@ import {drawGraphic,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic}
 import {hiddenPicture,pictureSource,shrinkSource} from './images.js'
 import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
+import {createAnswerPanel} from './answer-panel.js'
+import {answerDoc,canWriteAnswer} from './answer-key.js'
 import {createLibrary} from './library.js'
 import {bindMarkInput,explainMarks,marksHidden,marksText,noMarksAdvice} from './mark-controls.js'
 import {coverTotal,linkedPattern} from './cover-total.js'
@@ -75,8 +77,10 @@ const selectionByTest=new WeakMap()
 const history=createHistory(item=>({
   ...packTest({title:item.title,page:item.page,assessment:item.assessment}),
   selection:selectedId,
-  cursor:[...questionEditors].find(([question])=>question?.id===selectedId)?.[1].editor.state.selection.toJSON()??null,
+  cursor:(answerFocus?answers.editor:[...questionEditors].find(([question])=>question?.id===selectedId)?.[1].editor)?.state.selection.toJSON()??null,
+  ...(answerFocus?{channel:'answer'}:{}),
 }),snapshot=>{
+  const inAnswer=answerFocus,answersBefore=answerTexts()
   Object.assign(active,unpackTest(snapshot))
   selectedId=snapshot.selection
   const entry=currentEntry()||entries(active.assessment)[0]
@@ -87,10 +91,29 @@ const history=createHistory(item=>({
   applyAssessmentStyle()
   paginator.settings()
   updateAssessment(null,false)
-  if (snapshot.cursor && selectedId===snapshot.selection) selectionByQuestion.set(selectedId,snapshot.cursor)
+  const samePlace=selectedId===snapshot.selection
+  if (snapshot.cursor && samePlace && snapshot.channel!=='answer') selectionByQuestion.set(selectedId,snapshot.cursor)
   else selectionByQuestion.delete(selectedId)
   selectQuestion(selectedId,true)
+  if (inAnswer && answers.editor) {
+    if (samePlace && snapshot.channel==='answer') restoreCursor(answers.editor,snapshot.cursor)
+    answers.editor.view.focus()
+  } else if ([...answerTexts()].some(([id,text])=>answersBefore.has(id) && answersBefore.get(id)!==text)) notify('Teacher answer updated')
 })
+// Whether the teacher is writing in the private answer rather than the prompt. It is only ever the selected question's.
+let answerFocus=false
+const surfaceEditor=()=>answerFocus && answers.editor || editor
+const answerTexts=()=>new Map(entries(active.assessment).map(({question})=>[question.id,JSON.stringify(question.answer)]))
+function setAnswerFocus(value) {
+  if (answerFocus===value) return
+  answerFocus=value
+  editorCommands.limit(value)
+  refreshToolbar()
+}
+function restoreCursor(view,cursor) {
+  if (!cursor) return
+  try {view.view.dispatch(view.state.tr.setSelection(Selection.fromJSON(view.state.doc,cursor)))} catch {}
+}
 
 const numberingPresets=['','%1.','%a)','(%i)']
 let editor, paginator, zoom=100, saveTimer, fileMode
@@ -115,7 +138,7 @@ const runningFields=()=>({course:active.assessment.titleFields?.courseCode||'',t
 // Everything that leaves the open equation asks here first, before it changes anything.
 const finishEditing=reason=>mathEditor.finish({reason})
 const focusWriting=()=>currentEntry() ? editor.view.focus() : $('addQuestion').focus()
-const dialogs=createDialogs({getEditor:()=>editor,finishEditing:()=>finishEditing('dialog')})
+const dialogs=createDialogs({getEditor:surfaceEditor,finishEditing:()=>finishEditing('dialog')})
 const {dialog,open:openDialog,close:closeDialog,value:dialogValue}=dialogs
 let noticeTimer
 function clearNotice() {
@@ -189,7 +212,7 @@ function applyMerge({updated,removed,copies}) {
       switchDocument(library.documents.find(item=>!item.template)||newDraft(),false)
       notify(`“${title}” was deleted in another tab.`,null,12000)
     } else if (updated.includes(active.id)) {
-      const writing=$('questionEditors').contains(document.activeElement)
+      const writing=$('questionEditors').contains(document.activeElement) || $('teacherAnswer').contains(document.activeElement)
       history.reset(active)
       switchDocument(active,false)
       if (writing) editor.view.focus()
@@ -384,7 +407,7 @@ const blockedPictures=content=>active.picturesBlocked && hasRemotePictures(conte
 const keptHidden=new WeakSet()
 function refreshPictureWarning() {
   $('pictureWarning').hidden=!active.picturesBlocked || keptHidden.has(active) ||
-    !document.querySelector(':is(#questionEditors,#printEditor) img[data-remote-src]')
+    !document.querySelector(':is(#questionEditors,#printEditor,#answerEditor) img[data-remote-src]')
 }
 function showPictures() {
   delete active.picturesBlocked
@@ -409,6 +432,7 @@ function refreshStats() {
   const current=positions.find(item=>item.question.id===selectedId)
   const root=current?.root
   renderQuestionEditors(positions,root)
+  answers.sync(current)
   $('selectedQuestion').textContent=current ? current.heading : 'Select a question'
   const index=questions.indexOf(root)
   $('questionTrail').textContent=root ? root.sectionName : ''
@@ -711,8 +735,8 @@ function moveDialog(entry) {
 }
 function refreshSelectionTools() {
   const host=$('selectionTools')
-  const node=selectedAtom(['image','diagram','workingSpace'])
-  const type=node?.type.name||(editor.isActive('table')?'table':'')
+  const node=answerFocus?null:selectedAtom(['image','diagram','workingSpace'])
+  const type=answerFocus?'':node?.type.name||(editor.isActive('table')?'table':'')
   host.hidden=!type||!editor.isEditable
   if (!type) {host.dataset.kind='';return}
   const labels={image:'Picture',diagram:'Diagram',workingSpace:'Working space',table:'Table'}
@@ -759,7 +783,8 @@ function refreshSelectionTools() {
 function refreshToolbar() {
   if (!editor) return
   refreshSelectionTools()
-  const styles=editor.getAttributes('textStyle')
+  const writing=surfaceEditor()
+  const styles=writing.getAttributes('textStyle')
   showOption($('fontFamily'),styles.fontFamily || active.assessment?.font || 'Arial')
   const fontSize=$('fontSize')
   const selectedSize=String(parseFloat(styles.fontSize)||active.assessment?.size||12)
@@ -772,18 +797,18 @@ function refreshToolbar() {
   fontSize.value=selectedSize
   for (const button of document.querySelectorAll('#textTools [data-cmd]')) {
     const name=commandMarks[button.dataset.cmd]
-    if (name) button.setAttribute('aria-pressed',editor.isActive(name))
+    if (name) button.setAttribute('aria-pressed',writing.isActive(name))
     const align=alignCommands[button.dataset.cmd]
-    if (align) button.setAttribute('aria-pressed',editor.isActive({textAlign:align}) || align==='left'&&!editor.getAttributes('paragraph').textAlign)
+    if (align) button.setAttribute('aria-pressed',writing.isActive({textAlign:align}) || align==='left'&&!writing.getAttributes('paragraph').textAlign)
   }
 }
-function editorExtensions(editable) {
+function editorExtensions(editable,keys=Keybindings) {
   return [
     StarterKit.configure({link:false,...(editable?{undoRedo:false}:{})}),TextStyleKit,Highlight.configure({multicolor:true}),
     TextAlign.configure({types:['heading','paragraph']}),Superscript,Subscript,
     TableKit.configure({table:{resizable:editable}}),SmartImage,ParagraphFormatting,Question,AssessmentGroup,Columns,SubquestionCell,SubquestionRow,
     AssessmentMark,TotalMarks,AssessmentDisplay,EquationBlock,EquationInline,PageBreak,WorkingSpace,Diagram,TabCharacter,
-    ListContinuations,...(editable?[Keybindings,InlineEquationEditor]:[PageLayout]),
+    ListContinuations,...(editable?[keys,InlineEquationEditor]:[PageLayout]),
   ]
 }
 function renderPreview() {
@@ -835,9 +860,7 @@ function selectQuestion(id,focus=false) {
   refreshToolbar()
   if (focus) {
     const selection=selectionByQuestion.get(id)
-    if (selection) {
-      try {editor.view.dispatch(editor.state.tr.setSelection(Selection.fromJSON(editor.state.doc,selection)))} catch {}
-    }
+    restoreCursor(editor,selection)
     editor.view.focus()
     editor.view.dom.scrollIntoView({block:'nearest'})
   }
@@ -1015,6 +1038,7 @@ function createQuestionEditor(question,surface) {
       refreshToolbar()
     },
     onFocus:()=>{
+      setAnswerFocus(false)
       if (question && selectedId!==question.id) selectQuestion(question.id)
     },
     onSelectionUpdate:({editor:changed,transaction})=>{
@@ -1024,6 +1048,108 @@ function createQuestionEditor(question,surface) {
     },
   })
 }
+// Turns whatever was copied into paragraphs of text and equations, which is all a teacher answer holds.
+function plainSlice(slice) {
+  let left=false
+  const {schema}=editor
+  const plain=node=>['text','hardBreak','equationInline'].includes(node.type.name)
+  const inline=node=>{
+    const items=[]
+    node.forEach(child=>{
+      if (plain(child)) items.push(child)
+      else if (child.type.name==='tabCharacter') items.push(schema.text(' '))
+      else if (child.type.name!=='assessmentMark') left=true
+    })
+    return items
+  }
+  const blocks=[]
+  const visit=fragment=>fragment.forEach(node=>{
+    if (node.type.name==='equationBlock' || node.type.name==='paragraph' && node.content.content.every(plain)) blocks.push(node)
+    else if (node.isTextblock) blocks.push(schema.nodes.paragraph.create(null,inline(node)))
+    else if (node.isLeaf) left=true
+    else visit(node.content)
+  })
+  // Text copied from inside one paragraph has no block around it.
+  if (slice.content.firstChild?.isInline) return {slice:new Slice(Fragment.fromArray(inline(slice.content)),0,0),left}
+  visit(slice.content)
+  const content=Fragment.fromArray(blocks)
+  const max=Slice.maxOpen(content)
+  return {slice:new Slice(content,Math.min(slice.openStart,max.openStart),Math.min(slice.openEnd,max.openEnd)),left}
+}
+const AnswerKeys=Extension.create({
+  name:'qeAnswerKeys',
+  priority:1000,
+  addKeyboardShortcuts() {
+    return {
+      'Mod-z':()=>{changeHistory('undo');return true},
+      'Mod-Shift-z':()=>{changeHistory('redo');return true},
+      'Mod-y':()=>{changeHistory('redo');return true},
+      'Mod-Alt-e':()=>mathEditor.open(),
+      'Mod-Enter':()=>true,
+      Escape:()=>{queueMicrotask(answers.leave);return true},
+      Enter:()=>{
+        const {selection}=this.editor.state
+        return selection instanceof NodeSelection && mathEditor.open()
+      },
+    }
+  },
+  // Shortcuts for lists and headings, or a dropped picture, would put in something that cannot be edited here.
+  addProseMirrorPlugins() {
+    return [new Plugin({filterTransaction:tr=>!tr.docChanged || canWriteAnswer(tr.doc.toJSON())})]
+  },
+})
+// The private answer to one question. It changes only that answer, so the printed page is never composed from it.
+function createAnswerEditor(surface,question) {
+  return new Editor({
+    element:surface,extensions:editorExtensions(true,AnswerKeys),content:answerDoc(question),
+    enableInputRules:false,enablePasteRules:false,
+    editorProps:{
+      attributes:{role:'textbox','aria-multiline':'true','aria-label':'Teacher answer','aria-describedby':'answerContext answerNote'},
+      transformPasted(copied) {
+        const {slice,left}=plainSlice(copied)
+        if (left) notify('Only text and equations can be pasted into a teacher answer.')
+        return slice
+      },
+      handleDOMEvents:{
+        click(view,event) {
+          const equation=event.target.closest('.equation-inline,.equation-block')
+          if (!equation || !view.dom.contains(equation)) return false
+          const point={x:event.clientX,y:event.clientY}
+          requestAnimationFrame(()=>{
+            if (!equation.isConnected || answers.editor?.view!==view) return
+            setAnswerFocus(true)
+            mathEditor.open(null,equation,point)
+          })
+          return true
+        },
+      },
+    },
+    onUpdate:({editor:changed,transaction})=>{
+      question.answer=changed.getJSON()
+      saveSoon(transaction.getMeta('qedraftEquation')||transaction.getMeta('paste')||
+        transaction.steps.some(step=>step.toJSON().stepType!=='replace')?null:'answer:'+question.id)
+      answers.label()
+      refreshToolbar()
+    },
+    onFocus:()=>setAnswerFocus(true),
+    onSelectionUpdate:({editor:changed,transaction})=>{
+      if (!transaction.docChanged) history.cursor(active,question.id,changed.state.selection.toJSON(),'answer')
+      refreshToolbar()
+    },
+  })
+}
+function createAnswerViewer(element,content) {
+  return new Editor({element,extensions:editorExtensions(false),content,editable:false,editorProps:{attributes:{role:'document'}}})
+}
+const answers=createAnswerPanel({
+  createEditor:createAnswerEditor,createViewer:createAnswerViewer,canLeave:()=>finishEditing('answer'),
+  closed:()=>setAnswerFocus(false),getAssessment:()=>active.assessment,
+  openQuestion:id=>{
+    if (!selectQuestion(id,true)) return false
+    showWorkspacePanel('editor')
+    return true
+  },openDialog,closeDialog,dialog,
+})
 function applyAssessmentStyle() {
   const {font,size,printStyle}=active.assessment
   const style=document.documentElement.style
@@ -1036,6 +1162,7 @@ function applyAssessmentStyle() {
 }
 function switchDocument(next,saveSelection=true) {
   if (!finishEditing('switch') || !canSwitchTest()) return false
+  answers.close()
   review.leave()
   dismissExpandedPreview()
   if (preview) {
@@ -1135,8 +1262,9 @@ function selectedAtom(types) {
 // Phones and tablets focus the page in the middle of a command. That adds the empty line below a
 // picture at the end of a question, and the command no longer fits. Focus before it starts.
 function focusedChain() {
-  editor.view.focus()
-  return editor.chain().focus()
+  const writing=surfaceEditor()
+  writing.view.focus()
+  return writing.chain().focus()
 }
 function insert(node,replace=false) {
   restoreSelection()
@@ -1281,7 +1409,11 @@ function setZoom(value,manual=true) {
 
 const review=createReviewPanel({
   getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
-  finishEditing:()=>finishEditing('review'),showError,clearError,openDialog,closeDialog,openIssue,navigatePreviewPage,
+  finishEditing:()=>{
+    if (!finishEditing('review')) return false
+    answers.close()
+    return true
+  },showError,clearError,openDialog,closeDialog,openIssue,navigatePreviewPage,
   setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,linkTotal,
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
@@ -1322,7 +1454,7 @@ const mountRunningPanel=createRunningPanel({
   getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,
 })
 const mathEditor=createMathEditor({
-  getEditor:()=>editor,
+  getEditor:surfaceEditor,isPrivate:target=>target===answers.editor,
   getQuestionId:()=>selectedId,
   onPreviewChange:()=>{if (previewRequested) renderPreview()},
   showError,clearError,
@@ -1620,6 +1752,7 @@ function openSetupEditor(kind,variant) {
     setupSnapshot={assessment:structuredClone(active.assessment),page:structuredClone(active.page)}
     setupSession++
   }
+  answers.close()
   lastSetupSection=kind==='totals'?'title':kind
   closeSetupEditor()
   setupEditor=kind
@@ -2679,6 +2812,7 @@ const actions={
   rename:()=>titleDialog('Rename test',active.title,title=>{testName.rename(title);testName.offerPrinted()}),
   export:downloadEditable,
   exportWord:downloadWord,
+  answerKey:()=>answers.list(),
   import:()=>chooseFile('import'),
   print:()=>review.open(),
   deleted:recentlyDeleted,
@@ -2892,7 +3026,7 @@ for (const [action,icon] of Object.entries({image:ImageIcon,table:Table2})) {
 }
 $('diagramMenuToggle').prepend(interfaceIcon(Triangle,16))
 const toolbarIcon=icon=>lucide(icon,{width:16,height:16,'aria-hidden':'true'})
-mountEditorCommands({
+const editorCommands=mountEditorCommands({
   icons:Object.fromEntries(Object.entries({
     '[data-cmd=undo]':Undo2,'[data-cmd=redo]':Redo2,'[data-cmd=bold]':Bold,'[data-cmd=italic]':Italic,
     '[data-cmd=underline]':Underline,'[data-cmd=strikeThrough]':Strikethrough,'[data-cmd=superscript]':SuperscriptIcon,
