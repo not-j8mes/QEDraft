@@ -74,8 +74,26 @@ try {
       await check(opener)
       await press('#modalClose')
     }
+    await press('#guideButton')
+    await check('Help')
+    await press('#modalClose')
     await press('#printBtn')
     await check('Review and print')
+    await press('#backToWriting')
+    await press('[data-action=new]')
+    await press('#addSection')
+    await press('#modalApply')
+    await check('A section with no questions')
+    if (touch) {
+      await press('[data-workspace-panel=outline]')
+      await check('Add here in the question list')
+      await press('[data-workspace-panel=editor]')
+    }
+    await press('#questionActions')
+    await page.getByRole('menuitem',{name:/^Delete/}).click()
+    await press('#modalApply')
+    await page.locator('#addFirst').waitFor()
+    await check('A test with no questions')
     await context.close()
   }
   // Phones keep the header short and start writing in the top half of the screen.
@@ -91,7 +109,7 @@ try {
   assert((await prompt.boundingBox()).y<370,'writing starts in the top half with parts')
   for (const width of [320,375,480,640]) {
     await page.setViewportSize({width,height:740})
-    assert.equal(await page.locator('#previewEdge').isVisible(),false)
+    assert.equal(await page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible').count(),1)
     for (const marks of await page.locator('.question-part .part-marks').all()) {
       await marks.scrollIntoViewIfNeeded()
       assert(await marks.evaluate(node=>{

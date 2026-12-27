@@ -1,0 +1,22 @@
+/* The teacher's key on paper. It has its own document, so nothing here reaches the student pages. */
+* { box-sizing: border-box; print-color-adjust: exact; }
+body { margin: 0; background: #fff; color: #000; font-size: 11pt; line-height: 1.35; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* The heading is repeated at the top of every page. */
+thead { display: table-header-group; }
+.key-title { padding: 0 0 8pt; text-align: left; font-size: 11pt; font-weight: 400; }
+.key-title strong { display: block; font-size: 15pt; }
+.key-columns th { padding: 4pt 6pt; border-bottom: 1.5pt solid #000; text-align: left; font-size: 9.5pt; }
+.key-place { width: 26%; }
+.key-marks { width: 13%; }
+tbody td { padding: 6pt; border-bottom: .5pt solid #888; vertical-align: top; }
+tbody tr { break-inside: avoid; }
+/* An answer longer than a page has to continue on the next one. */
+tbody tr.key-long { break-inside: auto; }
+p { margin: 0 0 4pt; orphans: 2; widows: 2; }
+p:last-child { margin-bottom: 0; }
+.key-missing { font-weight: 700; }
+.equation-block { margin-block: 4pt; }
+.equation-inline { white-space: nowrap; }
+img, svg { max-width: 100%; }
+td table td { border: .5pt solid #888; padding: 3pt; }

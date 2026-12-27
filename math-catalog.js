@@ -96,3 +96,30 @@ export const mathShortcuts={
   sin:latex`\sin`,cos:latex`\cos`,tan:latex`\tan`,
   '<=':latex`\le`,'>=':latex`\ge`,'!=':latex`\ne`,'+-':latex`\pm`,'*':latex`\times`,
 }
+
+// Other words teachers use for the same notation.
+const otherNames={
+  fraction:'divide over ratio quotient half',power:'power superscript squared cubed index to the',
+  sqrt:'square root surd',subscript:'index sequence',brackets:'parentheses round',absolute:'modulus magnitude',
+  [latex`\times`]:'times',[latex`\cdot`]:'times product',[latex`\div`]:'division over',[latex`\le`]:'at most <=',[latex`\ge`]:'at least >=',
+  [latex`\ne`]:'!=',[latex`\pm`]:'+-',[latex`\approx`]:'about roughly',[latex`{}^\circ`]:'temperature angle',
+  'Algebra-0':'modulus magnitude','Algebra-2':'cube root nth root','Logarithms-0':'log','Logarithms-1':'ln log',
+  'Calculus-0':'area','Calculus-1':'differentiate','Calculus-3':'sigma series','Matrices and vectors-0':'grid array',
+}
+const catalogue=[...quickMath,...Object.values(structureGroups).flat(),...Object.values(symbolGroups).flat()]
+// Every word typed must match the name, another name for it, or its LaTeX. Names that start with the words come first.
+export function searchMath(query) {
+  const words=query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const found=catalogue.map(item=>{
+    const label=item.label.toLowerCase()
+    const names=[label,otherNames[item.id]||'']
+    const all=[...names,item.code.toLowerCase()].join(' ')
+    if (!words.every(word=>all.includes(word))) return null
+    const starts=words.every(word=>names.some(name=>name.split(' ').some(part=>part.startsWith(word))))
+    return {item,rank:label.startsWith(words[0])?0:starts?1:2}
+  }).filter(Boolean)
+  const seen=new Set()
+  return found.sort((a,b)=>a.rank-b.rank).map(({item})=>item)
+    .filter(item=>!seen.has(item.code) && seen.add(item.code))
+}

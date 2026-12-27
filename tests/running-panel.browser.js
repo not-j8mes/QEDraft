@@ -130,7 +130,7 @@ try {
   await page.locator('#closePreview').click()
   await page.setViewportSize({width:430,height:850})
   const switcher=page.getByRole('navigation',{name:'Editing panels'})
-  await switcher.getByRole('button',{name:'Questions',exact:true}).click()
+  await switcher.getByRole('button',{name:'Test details',exact:true}).click()
   await page.locator('[data-assessment-editor=running]').click()
   assert.equal(await panel.isVisible(),true)
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)

@@ -1,196 +1,269 @@
-import {$,element} from './dom.js'
-import {entries} from './authoring.js'
+import {$,actionButton,element} from './dom.js'
 import {prepareGraphic} from './graphics.js'
 import {loadMath,mathRuntime} from './math-runtime.js'
-import {testIssues} from './review.js'
+import {pageOf,printChecks} from './print-checks.js'
+import {canPrint} from './review.js'
 
-// Checks the finished pages and prints them.
+const longestWait=10_000
+const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+const pictures='img:not(.ProseMirror-separator)'
+const mathItems='.equation-inline,.equation-block'
+
+/**
+ * Checks the finished pages and prints them. Nothing can be edited here, and only pages that were prepared from the
+ * latest version of this test can be printed:
+ *   idle → preparing → ready ⇄ printing, or preparing → failed.
+ * Every request has a number. A slow one that finishes after a newer one, or after Review was left, changes nothing.
+ * @param {any} options
+ */
 export function createReviewPanel({
-  getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,selectQuestion,
-  focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,showPictures,
+  getDocument,getRevision,getPreview,getPaginator,captureView,restoreView,finishEditing,openDialog,closeDialog,openIssue,
+  navigatePreviewPage,setPreviewVisibility,previewExpanded,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,linkTotal,
+  checksChanged,
 }) {
-  let reviewing=false, preparing=false, checked=false, assetIssue=''
-  let previewBeforeReview=false, cleanBeforeReview=false
+  /** @type {'idle'|'preparing'|'ready'|'failed'|'printing'} */
+  let state='idle'
+  let token=0,view=null,verified=null,anchor=null,shownSummary='',recheckTimer,layoutRetries=0
   // With room beside the page the checks stay open; otherwise they start as one line.
   const roomForChecks=matchMedia('(min-width: 901px)')
-  const checks=$('pdfPreview').querySelector('.preview-review')
-  roomForChecks.addEventListener('change',()=>{if (reviewing) {checks.open=roomForChecks.matches;if (!previewBeforeReview) fitPreview(true)}})
-  function renderReviewSummary() {
+  const checksPanel=$('pdfPreview').querySelector('.preview-review')
+  const active=()=>state!=='idle'
+  roomForChecks.addEventListener('change',()=>{if (active()) {checksPanel.open=roomForChecks.matches;if (!view.shown) fitPreview(true)}})
+
+  // The prepared pages still belong to this test, with every change in them.
+  const fresh=()=>Boolean(verified) && verified.document===getDocument() && verified.edits===getRevision() &&
+    verified.layout===getPaginator().getSnapshot().revision
+  function checks() {
+    const {assessment}=getDocument()
+    if (!fresh()) return printChecks({assessment})
+    return printChecks({assessment,snapshot:getPaginator().getSnapshot(),assets:verified.assets,edges:verified.edges})
+  }
+  function leaveTo(record,go) {
+    anchor={document:getDocument(),questionId:record.questionId,page:record.page}
+    leave()
+    go()
+  }
+  // Renumbering and linking a total are finished here, and the pages are prepared again. Anything else is fixed in the test.
+  const actionsFor=record=>{
+    const {kind,reference,page,canContinue,canLink}=record
+    const buttons=[]
+    if (page && getPaginator().getSnapshot().pageCount>1) buttons.push(actionButton({label:'See page '+page,variant:'secondary',onClick:()=>navigatePreviewPage(page)}))
+    if (canContinue) buttons.push(actionButton({label:'Continue numbering',variant:'secondary',onClick:()=>continueNumbering(record.questionId)}))
+    else if (record.target || kind==='empty') {
+      const fix=actionButton({label:kind==='empty'?'Add question':kind==='total'?'Inspect':'Fix',variant:'secondary',onClick:()=>leaveTo(record,()=>openIssue(record))})
+      if (fix.textContent==='Fix') fix.setAttribute('aria-label','Fix '+reference+' '+kind)
+      buttons.push(fix)
+    }
+    if (canLink) buttons.push(actionButton({label:'Link to total',variant:'secondary',onClick:linkTotal}))
+    return buttons
+  }
+  const row=record=>{
+    const item=element('div','review-row')
+    const buttons=element('div','review-row-actions')
+    buttons.append(...actionsFor(record))
+    item.append(element('span','',record.reference+' · '+record.message),buttons)
+    return item
+  }
+  function renderSummary() {
     const host=$('reviewSummary')
     const assessment=getDocument().assessment
-    if (!host||!assessment) return
-    const pageCount=$('pageCount').textContent.replace('of ','')
-    const validation=element('div','review-checks')
-    host.replaceChildren(element('div','review-overview',`${pageCount} page${pageCount==='1'?'':'s'} · ${$('marksStatus').textContent}`),validation)
-    const issues=testIssues(assessment)
-    const broken=new Set()
-    for (const image of $('printEditor').querySelectorAll('img[src]:not(.ProseMirror-separator)')) {
-      if (image.complete && !image.naturalWidth) broken.add(image.closest('[data-question-id]')?.dataset.questionId)
+    if (!host || !assessment) return
+    const {pageCount}=getPaginator().getSnapshot()
+    const records=checks()
+    const finished=['ready','printing'].includes(state) && fresh()
+    const signature=JSON.stringify([state==='printing'?'ready':state,finished,records,pageCount,$('marksStatus').textContent,getDocument().id])
+    if (signature===shownSummary) return
+    shownSummary=signature
+    const list=element('div','review-checks')
+    host.replaceChildren(element('div','review-overview',`${pageCount} page${pageCount===1?'':'s'} · ${$('marksStatus').textContent}`),list)
+    const issues=records.filter(({severity})=>severity==='warning')
+    const suggestions=records.filter(({severity})=>severity==='suggestion')
+    if (issues.length) list.append(element('h3','','Items to check'))
+    if (issues.some(({kind})=>kind==='hidden')) {
+      const item=element('div','review-row')
+      item.append(element('span','','Hidden pictures print as an empty box. Showing them tells their websites you opened this test.'),
+        actionButton({label:'Show pictures',variant:'secondary',onClick:showPictures}))
+      list.append(item)
     }
-    const positions=entries(assessment)
-    for (const id of broken) {
-      const entry=positions.find(item=>item.question.id===id)
-      if (entry) issues.push({question:entry.question,reference:'Question '+entry.label,kind:'image',message:'A picture could not be loaded.'})
-    }
-    const hidden=[...$('printEditor').querySelectorAll('img[data-remote-src]')].map(image=>image.closest('[data-question-id]')?.dataset.questionId)
-    for (const id of new Set(hidden)) {
-      const entry=positions.find(item=>item.question.id===id)
-      const count=hidden.filter(item=>item===id).length
-      issues.push({question:entry?.question,reference:entry?'Question '+entry.label:'Title or instructions',kind:'picture',
-        message:count===1?'A picture from another website is hidden.':`${count} pictures from other websites are hidden.`})
-    }
-    issues.sort((a,b)=>positions.findIndex(item=>item.question===a.question)-positions.findIndex(item=>item.question===b.question))
-    if (issues.length) validation.append(element('h3','','Items to check'))
-    if (hidden.length) {
-      const row=element('div','review-row')
-      const show=element('button','secondary','Show pictures')
-      show.onclick=showPictures
-      row.append(element('span','','Hidden pictures print as an empty box. Showing them tells their websites you opened this test.'),show)
-      validation.append(row)
-    }
-    for (const {question,reference,kind,message} of issues) {
-      const row=element('div','review-row')
-      const fix=element('button','secondary','Fix')
-      fix.setAttribute('aria-label','Fix '+reference+' '+kind)
-      fix.onclick=()=>{
-        selectQuestion(question.id,true)
-        if (kind==='marks') focusQuestionProperty('marks')
-      }
-      row.append(element('span','',reference+' · '+message),...(question?[fix]:[]))
-      validation.append(row)
-    }
-    if (assetIssue) validation.append(element('p','',assetIssue))
-    const splitRows=$('printEditor').querySelectorAll('.subquestion-row.pagination-wide').length
-    if (splitRows) {
-      validation.append(element('h3','','Layout suggestions'),
-        element('p','',`${splitRows} row${splitRows===1?' continues':'s continue'} across pages.`))
-    }
-    const pagePositions=new Map()
-    if (reviewing) [...$('sheets').children].forEach((sheet,index)=>{
-      const ids=new Set([...sheet.querySelectorAll('[data-question-id]')].map(node=>node.dataset.questionId))
-      for (const id of ids) {
-        if (!pagePositions.has(id)) pagePositions.set(id,[])
-        pagePositions.get(id).push(index+1)
-      }
-    })
-    const continues=positions.filter(({question,parent})=>!parent && pagePositions.get(question.id)?.length>1)
-    if (continues.length && !splitRows) validation.append(element('h3','','Layout suggestions'))
-    for (const {label,question} of continues) {
-      const page=pagePositions.get(question.id)[1]
-      const row=element('div','review-row')
-      const see=element('button','secondary','See page '+page)
-      see.onclick=()=>navigatePreviewPage(page)
-      row.append(element('span','',`Question ${label.replace(/[.)]$/,'')} continues on page ${page}.`),see)
-      validation.append(row)
-    }
-    const overflowing=reviewing?[...$('sheets').children].flatMap((sheet,index)=>{
-      const content=sheet.querySelector('.print-content')
-      return content && content.scrollWidth>content.clientWidth+2?[index+1]:[]
-    }):[]
-    if (overflowing.length) validation.append(element('p','','Check content width on page '+overflowing.join(', ')+'.'))
-    const count=issues.length+(overflowing.length?1:0)+(assetIssue?1:0)
-    $('reviewSummaryHeading').textContent='Marks and layout checks'+(!reviewing?'':!checked?' · Checking…':count?` · ${count} to check`:splitRows||continues.length?' · Suggestions':' · No problems')
-    if (!issues.length&&!splitRows&&!continues.length&&!overflowing.length&&!assetIssue&&(checked||!reviewing)) validation.append(element('p','','No issues found.'))
+    list.append(...issues.map(row))
+    if (suggestions.length) list.append(element('h3','','Layout suggestions'),...suggestions.map(row))
+    $('reviewSummaryHeading').textContent='Marks and layout checks'+({idle:'',preparing:' · Checking…',failed:' · Not finished'}[state]??
+      (!finished?' · Checking…':issues.length?` · ${issues.length} to check`:suggestions.length?' · Suggestions':' · No problems'))
+    if (finished && !records.length) list.append(element('p','','No issues found.'))
+    else if (state==='idle') list.append(element('p','field-hint','Review & print also checks pictures and page layout.'))
   }
-  function leaveReview() {
-    if (!reviewing) return
-    reviewing=false
+  function setState(next) {
+    state=next
+    const preparing=state==='preparing'
+    // A title with no questions is not worth printing.
+    $('reviewPrint').disabled=$('reviewPdf').disabled=state!=='ready' || !canPrint(getDocument().assessment)
+    $('reviewPrint').textContent=preparing?'Preparing…':'Print'
+    $('reviewProgress').textContent=preparing?'Preparing the printed pages…':''
+    if (preparing) $('reviewActions').setAttribute('aria-busy','true')
+    else $('reviewActions').removeAttribute('aria-busy')
+    $('reviewFailure').textContent=state==='failed'?'The pages could not be prepared. A picture or symbol may still be loading.':''
+    $('reviewRetry').hidden=state!=='failed'
+    renderSummary()
+    checksChanged()
+  }
+  // Waits for everything a page can show, then lists what is hidden or did not arrive.
+  async function gather(live) {
+    const preview=getPreview(),{ownPlace}=getPaginator()
+    const host=preview.view.dom
+    const graphs=[]
+    let math=null
+    preview.state.doc.descendants(node=>{
+      if (!mathRuntime && ['equationInline','equationBlock'].includes(node.type.name)) math ??= loadMath()
+      if (node.type.name==='diagram') graphs.push(prepareGraphic(node.attrs))
+    })
+    await frame()
+    await math
+    await Promise.allSettled(graphs)
+    await frame()
+    if (!live()) return []
+    const failed=new Set()
+    await Promise.all([...host.querySelectorAll(pictures)].map(image=>{
+      if (!image.hasAttribute('src') || image.dataset.remoteSrc) return null
+      return image.decode().catch(()=>failed.add(image))
+    }))
+    await document.fonts.ready
+    if (!live()) return []
+    const list=(type,selector,wrong)=>[...host.querySelectorAll(selector)].filter(wrong).map(item=>({type,...ownPlace(item,selector)}))
+    return [
+      ...list('hidden',pictures,image=>image.dataset.remoteSrc),
+      ...list('picture',pictures,image=>failed.has(image)),
+      ...list('diagram','.diagram',diagram=>!diagram.querySelector('svg')),
+      ...list('math',mathItems,item=>item.getAttribute('aria-label')!=='Equation: ' && !item.querySelector('.ML__latex')),
+    ]
+  }
+  async function prepare() {
+    clearTimeout(recheckTimer)
+    const request={token:++token,document:getDocument(),edits:getRevision()}
+    const live=()=>request.token===token && active() && getDocument()===request.document && getRevision()===request.edits
+    verified=null
+    setState('preparing')
+    let timer
+    try {
+      const assets=await Promise.race([gather(live),new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Preparing the pages took too long.')),longestWait)
+      })])
+      if (!live()) return
+      const paginator=getPaginator()
+      paginator.preparePrint()
+      verified={document:request.document,edits:request.edits,layout:paginator.getSnapshot().revision,assets,edges:paginator.findEdges()}
+      setState('ready')
+      returnToAnchor()
+    } catch (error) {
+      if (!live()) return
+      console.error(error)
+      setState('failed')
+    } finally {clearTimeout(timer)}
+  }
+  // After a fix, shows the same question again, wherever it is now.
+  function returnToAnchor() {
+    if (!anchor) return
+    const {document:owner,questionId,page}=anchor
+    anchor=null
+    if (owner!==getDocument()) return
+    const snapshot=getPaginator().getSnapshot()
+    const near=Math.min(page||1,snapshot.pageCount)
+    navigatePreviewPage(snapshot.pages[near-1]?.questions.includes(questionId) ? near : pageOf(snapshot,questionId) || near)
+  }
+  function open() {
+    if (!finishEditing()) return
+    if (!active()) {
+      view=captureView()
+      state='preparing'
+      layoutRetries=0
+      setPreviewVisibility(true,false)
+      previewExpanded(true)
+      setCleanPreview(true)
+      $('cleanPreview').disabled=true
+      $('previewHeading').textContent='Review & print'
+      $('printFromPreview').hidden=true
+      $('reviewActions').hidden=false
+      $('printInstructions').hidden=false
+      checksPanel.open=roomForChecks.matches
+      $('pdfPreview').classList.add('reviewing')
+      $('expandPreview').hidden=true
+      if (!view.shown) fitPreview(true)
+      $('backToWriting').focus()
+    }
+    return prepare()
+  }
+  // Puts the screen back the way it was. The result says what had focus before Review.
+  function leave() {
+    if (!active()) return null
+    token++
+    clearTimeout(recheckTimer)
+    verified=null
+    const before=view
+    setState('idle')
+    view=null
     $('reviewActions').hidden=true
+    $('printInstructions').hidden=true
     $('previewHeading').textContent='Printed page'
-    assetIssue=''
-    checks.open=false
+    checksPanel.open=false
     $('pdfPreview').classList.remove('reviewing')
     $('expandPreview').hidden=false
-    setCleanPreview(cleanBeforeReview)
-    setPreviewVisibility(previewBeforeReview,false)
-    dismissExpandedPreview()
+    $('cleanPreview').disabled=false
+    restoreView(before)
     queueMicrotask(syncOtherTabs)
+    return before.opener
   }
-  async function prepareReview() {
-    const target=getDocument()
-    const pending=[]
-    getPreview().state.doc.descendants(node=>{
-      if (!mathRuntime && ['equationInline','equationBlock'].includes(node.type.name)) pending.push(loadMath())
-      if (node.type.name==='diagram') {
-        const ready=prepareGraphic(node.attrs)
-        if (ready) pending.push(ready)
+  // Something changed while the pages were on screen, such as the name of the test.
+  function changed() {
+    if (!active()) return
+    token++
+    layoutRetries=0
+    clearTimeout(recheckTimer)
+    setState('preparing')
+    recheckTimer=setTimeout(prepare,250)
+  }
+  // A font or picture that arrived late can move the pages. A few tries are enough for them to settle.
+  function layoutChanged() {
+    if (state==='ready' && !fresh() && layoutRetries++<3) prepare()
+    else renderSummary()
+  }
+  function send(button) {
+    if (state!=='ready' || !fresh()) return
+    setState('printing')
+    try {window.print()}
+    finally {
+      // Leaving or changing the test while the print window was open has already moved on.
+      if (active() && verified) {
+        setState('ready')
+        button.focus()
       }
-    })
-    const assets=await Promise.allSettled([
-      ...pending,
-      ...[...$('printEditor').querySelectorAll('img[src]:not(.ProseMirror-separator)')].map(image=>image.decode()),
-      document.fonts.ready,
-    ])
-    if (getDocument()!==target) return
-    assetIssue=assets.some(result=>result.status==='rejected')?
-      'Some images, equations or diagrams could not load. Check the printed pages before continuing.':''
-    getPaginator().preparePrint()
-    checked=true
-    renderReviewSummary()
-  }
-  function setPreparing(value) {
-    preparing=value
-    $('reviewPrint').disabled=$('reviewPdf').disabled=value
-    $('reviewPrint').textContent=value?'Preparing…':'Print'
-    $('reviewProgress').textContent=value?'Preparing the printed pages…':''
-    if (value) $('reviewActions').setAttribute('aria-busy','true')
-    else $('reviewActions').removeAttribute('aria-busy')
-  }
-  async function openReview() {
-    if (preparing || !finishEditing()) return
-    if (!reviewing) {
-      previewBeforeReview=previewShown()
-      cleanBeforeReview=$('cleanPreview').getAttribute('aria-pressed')==='true'
     }
-    reviewing=true
-    setPreviewVisibility(true,false)
-    previewExpanded(true)
-    setCleanPreview(true)
-    $('previewHeading').textContent='Review & print'
-    $('printFromPreview').hidden=true
-    $('reviewActions').hidden=false
-    checks.open=roomForChecks.matches
-    $('pdfPreview').classList.add('reviewing')
-    $('expandPreview').hidden=true
-    if (!previewBeforeReview) fitPreview(true)
-    $('backToWriting').focus()
-    checked=false
-    setPreparing(true)
-    renderReviewSummary()
-    try {
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-      await prepareReview()
-      clearError('print')
-    }
-    catch {showError('The printed pages could not be prepared. Return to writing and try again.','print')}
-    finally {setPreparing(false)}
   }
-  async function print() {
-    if (preparing || !finishEditing()) return
-    setPreparing(true)
-    try {
-      await prepareReview()
-      clearError('print')
-      setPreparing(false)
-      window.print()
-    } catch {showError('The printed pages could not be prepared. Try again or download a backup.','print')}
-    finally {setPreparing(false)}
-  }
-  function printWithInstructions(pdf) {
-    const message=pdf
-      ? 'In the print window, select Save as PDF as the destination or choose Save as PDF from the system PDF menu.'
-      : 'In the print window, choose your printer and confirm. You can continue with any issues listed in review.'
-    openDialog(pdf?'Save as PDF via Print':'Print test',element('p','',message),async()=>{
+  function print(button) {
+    if (state!=='ready' || !canPrint(getDocument().assessment) || !finishEditing()) return
+    if (!fresh()) {prepare();return}
+    const warnings=checks().filter(({severity})=>severity==='warning')
+    if (!warnings.length) {send(button);return}
+    const body=element('div','dialog-fields')
+    const list=element('ul','print-warnings')
+    list.append(...warnings.map(record=>{
+      const item=element('li')
+      item.append(element('span','',record.reference+' · '+record.message))
+      if (record.target) {
+        const fix=actionButton({label:'Fix',variant:'secondary',onClick:()=>{closeDialog();leaveTo(record,()=>openIssue(record))}})
+        fix.setAttribute('aria-label','Fix '+record.reference+' '+record.kind)
+        item.append(fix)
+      }
+      return item
+    }))
+    body.append(list)
+    openDialog(warnings.length===1?'Print with 1 item to check?':`Print with ${warnings.length} items to check?`,body,()=>{
       closeDialog()
-      await print()
-      $('backToWriting').focus()
-    },'Open print window')
+      send(button)
+    },'Continue anyway')
   }
   return {
-    open:openReview,leave:leaveReview,print:printWithInstructions,renderSummary:renderReviewSummary,
-    get active(){return reviewing},
-    get busy(){return reviewing || preparing},
+    open,leave,print,retry:()=>{if (state==='failed') prepare()},changed,layoutChanged,renderSummary,checks,
+    get active(){return active()},
     // A preview that was already open keeps the zoom the teacher chose.
-    get keepsView(){return reviewing && previewBeforeReview},
+    get keepsView(){return active() && view.shown},
   }
 }

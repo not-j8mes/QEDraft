@@ -1,13 +1,14 @@
-import {element,control,explainInvalid,fields,field,num} from './dom.js'
+import {actionButton,element,control,explainInvalid,fields,field,num} from './dom.js'
 import {cleanMarkDisplay} from './authoring.js'
 import {cleanSubquestionLayout} from './subquestion-layout.js'
+import {readInstructions,writeInstructions} from './preface.js'
 import {cleanPrintStyle,fonts,markFormats,pageSizes,printStyleFields} from './model.js'
 
 export const markPositions=[['Right margin','right'],['After question text','end'],['Separate line','line']]
 export const markStyles=[...markFormats,'Hidden'].map((label,index)=>[label.replace('4','X'),String(index)])
 
 export function createSetupPanels({
-  getDocument,getSchema,updateAssessment,pageChanged,fitAutomaticPreview,applyAssessmentStyle,layoutChoices,
+  getDocument,createViewer,draftChanged,updateAssessment,pageChanged,fitAutomaticPreview,applyAssessmentStyle,styleChanged,layoutChoices,
 }) {
   function liveFields(panel,definitions,callback) {
     panel.append(fields(definitions,true))
@@ -42,22 +43,62 @@ export function createSetupPanels({
       updateAssessment()
     }
   }
+  // Each field saves on its own. The sizes shown are rounded, so one that is put back to what it said keeps its exact value,
+  // and nothing else in the test is rewritten.
   function mountLayoutPanel(panel) {
     const {page,assessment}=getDocument()
     const style=cleanPrintStyle(assessment.printStyle)
-    liveFields(panel,[
-      field('paper','Paper size',page.paper,Object.keys(pageSizes)),
-      field('orientation','Orientation',page.orientation,['Portrait','Landscape']),
-      ...['top','bottom','left','right'].map(key=>num(key,`${key[0].toUpperCase()+key.slice(1)} margin (inches)`,+(page[key]/96).toFixed(2),.125,2.39,'any')),
-      ...printStyleFields.filter(([key])=>key!=='mathScale').map(([key,label,,min,max])=>num(key,label,style[key],min,max,'any')),
-    ],form=>{
-      for (const [key] of printStyleFields) if (form.has(key)) style[key]=Number(form.get(key))
-      assessment.printStyle=style
-      applyAssessmentStyle()
-      const next={paper:form.get('paper'),orientation:form.get('orientation')}
-      for (const key of ['top','bottom','left','right']) next[key]=Number(form.get(key))*96
-      pageChanged(next)
+    // Until it is set here, the space between stacked parts comes from the default layout.
+    if (typeof assessment.printStyle?.subquestionGap!=='number') style.subquestionGap=cleanSubquestionLayout(assessment.subquestionDefaults).rowGap*.75
+    const definition=new Map(printStyleFields.map(item=>[item[0],item]))
+    const exact=new Map()
+    const measure=(key,label,value,min,max)=>{
+      const shown=+value.toFixed(2)
+      exact.set(key,{shown,value})
+      return num(key,label,shown,min,max,'any')
+    }
+    const spacing=key=>{const [,label,,min,max]=definition.get(key);return measure(key,label,style[key],min,max)}
+    const group=(title,items,hint)=>{
+      const box=element('fieldset','settings-group')
+      box.append(element('legend','',title),fields(items,true))
+      if (hint) box.append(element('p','field-hint',hint))
+      return box
+    }
+    const edges=['top','bottom','left','right']
+    const everyday=['questionGap','subquestionGap']
+    const advanced=element('details','more-properties')
+    advanced.append(element('summary','','Advanced spacing'),
+      fields(printStyleFields.map(([key])=>key).filter(key=>key!=='mathScale' && !everyday.includes(key)).map(spacing),true))
+    panel.append(
+      group('Paper and margins',[
+        field('paper','Paper size',page.paper,Object.keys(pageSizes)),
+        field('orientation','Orientation',page.orientation,['Portrait','Landscape']),
+        ...edges.map(key=>measure(key,`${key[0].toUpperCase()+key.slice(1)} margin (inches)`,page[key]/96,.125,2.39)),
+      ]),
+      group('Spacing',everyday.map(spacing),'Applies to all parts using the default layout.'),advanced)
+    explainInvalid(panel)
+    panel.addEventListener('change',event=>{
+      const {name,value}=event.target
+      if (!['paper','orientation'].includes(name) || getDocument().page[name]===value) return
+      pageChanged({[name]:value})
       fitAutomaticPreview()
+    })
+    panel.addEventListener('input',event=>{
+      const {name,value,validity}=event.target
+      const known=exact.get(name)
+      if (!known || value==='' || !validity.valid) return
+      const typed=Number(value)
+      const next=typed===known.shown ? known.value : typed
+      const {page:latest,assessment:data}=getDocument()
+      if (edges.includes(name)) {
+        const pixels=typed===known.shown ? known.value*96 : typed*96
+        if (Math.abs(latest[name]-pixels)>1e-6) pageChanged({[name]:pixels})
+        return
+      }
+      const current=typeof data.printStyle?.[name]==='number' ? data.printStyle[name] : style[name]
+      if (current===next) return
+      data.printStyle={...data.printStyle,[name]:next}
+      styleChanged(name==='subquestionGap')
     })
   }
   function mountTypographyPanel(panel) {
@@ -121,20 +162,50 @@ export function createSetupPanels({
     panel.append(gaps)
   }
   function mountInstructionsPanel(panel) {
-    const data=getDocument().assessment
-    const current=data.titleFields?.instructions ?? data.preface.filter(item=>item.attrs?.qePart==='instructions')
-      .map(item=>getSchema().nodeFromJSON(item).textContent).join('\n')
-    liveFields(panel,[{key:'assessmentInstructions',label:'Instructions printed before the questions',type:'textarea',value:current}],form=>{
-      const value=form.get('assessmentInstructions')
-      data.titleFields ||= {}
-      data.titleFields.instructions=value
-      data.preface=data.preface.filter(node=>node.attrs?.qePart!=='instructions')
-      for (const line of value.trim().split('\n')) {
-        if (line) data.preface.push({type:'paragraph',attrs:{qePart:'instructions'},content:[{type:'text',text:line}]})
-        else if (value.trim()) data.preface.push({type:'paragraph',attrs:{qePart:'instructions'}})
+    const data=()=>getDocument().assessment
+    panel.append(fields([{key:'assessmentInstructions',label:'Instructions printed before the questions',type:'textarea',value:readInstructions(data()).text}],true))
+    const input=panel.querySelector('textarea')
+    // Typed text has no formatting. Where the printed instructions have some, both are shown and nothing changes until one is chosen.
+    const choice=element('section','instructions-choice')
+    choice.setAttribute('aria-label','Replace formatted instructions')
+    choice.hidden=true
+    const reason=element('p','mark-warning')
+    reason.setAttribute('role','alert')
+    const original=element('div','question-document instructions-original')
+    const proposed=element('div','instructions-proposed')
+    const buttons=element('div','modal-tools')
+    choice.append(reason,element('h3','','Now'),original,element('h3','','Becomes'),proposed,buttons)
+    panel.append(choice)
+    let viewer=null
+    const settle=()=>{
+      viewer?.destroy()
+      viewer=null
+      choice.hidden=true
+      reason.textContent=''
+      draftChanged(false)
+    }
+    const save=flatten=>{
+      const {changed,flattens}=writeInstructions(data(),input.value,{flatten})
+      if (!flattens || flatten) {
+        settle()
+        if (changed) updateAssessment()
+        return
       }
-      updateAssessment()
-    })
+      proposed.textContent=input.value
+      if (viewer) return
+      choice.hidden=false
+      reason.textContent='These instructions have formatting or equations that plain text can’t keep. Your change is not saved yet.'
+      viewer=createViewer(original,{type:'doc',content:readInstructions(data()).blocks})
+      draftChanged(true)
+    }
+    buttons.append(actionButton({label:'Replace with plain text',variant:'secondary',onClick:()=>{save(true);input.focus()}}),
+      actionButton({label:'Cancel',variant:'secondary',onClick:()=>{
+        input.value=readInstructions(data()).text
+        settle()
+        input.focus()
+      }}))
+    input.addEventListener('input',()=>save(false))
+    return settle
   }
   return {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
 }

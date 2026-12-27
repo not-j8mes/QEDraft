@@ -38,6 +38,18 @@ test('selecting another question drops the previous cursor',()=>{
   history.step(document,'undo')
   assert.deepEqual(restored.at(-1),{content:'a',pictures:[],selection:'q2',cursor:null})
 })
+test('a cursor in another text of the question is remembered with its place',()=>{
+  const {document,history,edit,restored}=setup()
+  edit({content:'a',cursor:1})
+  history.cursor(document,'q1',4,'answer')
+  edit({content:'ab',cursor:2})
+  history.step(document,'undo')
+  assert.deepEqual(restored.at(-1),{content:'a',pictures:[],selection:'q1',cursor:4,channel:'answer'})
+  history.cursor(document,'q1',1)
+  edit({content:'abc'})
+  history.step(document,'undo')
+  assert.equal('channel' in restored.at(-1),false)
+})
 const steps=(history,document)=>{
   let count=0
   while (history.step(document,'undo')) count++
@@ -64,4 +76,17 @@ test('changing only a picture is a step, and old pictures still have a limit',()
 test('a packed test comes back exactly',()=>{
   const value={src:'one',list:[{src:null},{src:7},{src:''},{attrs:{src:'one',href:'src'}}],text:'src'}
   assert.deepEqual(unpackTest(packTest(value)),value)
+})
+test('typing marks is one step however long it takes, and putting them back leaves none',t=>{
+  t.mock.timers.enable({apis:['Date']})
+  const {document,history,view}=setup()
+  const type=(content,group)=>{Object.assign(view,{content});history.record(document,group);t.mock.timers.tick(5000)}
+  type('1','marks:q1:1')
+  type('12','marks:q1:1')
+  type('3','marks:q1:2')
+  type('34','marks:q1:2')
+  type('12','marks:q1:2')
+  assert.equal(view.content,'12')
+  assert.equal(steps(history,document),1)
+  assert.equal(view.content,'')
 })

@@ -1,4 +1,7 @@
 import {entries,markIssue} from './authoring.js'
+import {coverTotal} from './cover-total.js'
+import {equationIssue} from './math-notation.js'
+import {indexQuestions,numberIssues} from './question-order.js'
 
 export function emptyPrompt(question) {
   const meaningful=node=>node.type==='text' ? Boolean(node.text?.trim()) :
@@ -8,17 +11,33 @@ export function emptyPrompt(question) {
 }
 // Names each question and part the way a teacher would, such as "Question 2 part a".
 export function questionReferences(assessment) {
-  const labels=new Map()
-  for (const {question,label,parent} of entries(assessment)) {
-    const name=label.replace(/[.)]$/,'')
-    labels.set(question,parent ? labels.get(parent)+' part '+name : 'Question '+name)
-  }
-  return labels
+  return new Map(indexQuestions(assessment).rows.map(({question,path})=>[question,path]))
 }
+const equations=node=>node.type.startsWith('equation') ? [node] : (node.content||[]).flatMap(equations)
+// Says which equation it is, counting from the first in the same prompt, so it can be opened again.
+const equationIssues=node=>equations(node).flatMap((item,occurrence)=>{
+  const issue=equationIssue(item.attrs?.latex)
+  return issue ? [{occurrence,message:['empty','incomplete'].includes(issue)
+    ? 'An equation has an empty box.' : 'An equation is not finished. Open it and check its LaTeX.'}] : []
+})
+/**
+ * Everything a teacher should look at before printing. An issue about one question names it;
+ * the others say which part of Test details to open, or that a question is needed.
+ * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string,occurrence?:number,canContinue?:boolean,canLink?:boolean}[]}
+ */
 export function testIssues(assessment) {
   const issues=[]
+  for (const [index,node] of (assessment.preface||[]).entries()) for (const {message,occurrence} of equationIssues(node))
+    issues.push({setup:node.attrs?.qePart==='instructions'?'instructions':'title',reference:'Title or instructions',kind:'equation',message,
+      occurrence:index*100+occurrence})
+  const cover=coverTotal(assessment)
+  if (cover) issues.push({setup:'title',reference:'Title',kind:'total',canLink:Boolean(cover.link),
+    message:`Cover says ${cover.stated} marks. Questions total ${cover.total}.`})
+  const positions=entries(assessment)
+  if (!positions.length) issues.push({reference:'Test',kind:'empty',message:'Add a question before printing.'})
   const labels=questionReferences(assessment)
-  for (const {question} of entries(assessment)) {
+  const repeated=new Map(numberIssues(assessment).map(item=>[item.question,item]))
+  for (const {question} of positions) {
     const reference=labels.get(question)
     const add=(kind,message)=>issues.push({question,reference,kind,message})
     if (emptyPrompt(question)) add('prompt','Enter a prompt.')
@@ -26,12 +45,14 @@ export function testIssues(assessment) {
       const issue=markIssue(question)
       if (issue) add('marks',issue)
     }
-    const visit=node=>{
-      if (node.type.startsWith('equation') && (!node.attrs?.latex?.trim() || /\\placeholder\b/.test(node.attrs.latex)))
-        add('equation','An equation has an empty box.')
-      node.content?.forEach(visit)
-    }
-    visit(question.content)
+    for (const {message,occurrence} of equationIssues(question.content)) issues.push({question,reference,kind:'equation',message,occurrence})
+    const number=repeated.get(question)
+    if (number) issues.push({question,reference,kind:'number',message:`The number ${number.label} is used twice.`,canContinue:number.canContinue})
   }
   return issues
+}
+// An imported test can have its material above the first question, and that still prints.
+export function canPrint(assessment) {
+  return entries(assessment).length>0 ||
+    (assessment.preface||[]).some(node=>!node.attrs?.titleRow && !['title','instructions'].includes(node.attrs?.qePart))
 }

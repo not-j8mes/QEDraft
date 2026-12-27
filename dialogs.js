@@ -31,7 +31,8 @@ export function createDialogs({getEditor,finishEditing}) {
     message.scrollIntoView({block:'nearest'})
   }
 
-  function open(title,content,onApply,button='Apply') {
+  // `focus` picks the control to start on. Otherwise that is the first field, then the safe button.
+  function open(title,content,onApply,button='Apply',focus='') {
     if (!finishEditing()) return
     generation++
     wrongField=null
@@ -47,6 +48,11 @@ export function createDialogs({getEditor,finishEditing}) {
     $('modalCancel').hidden=button==='Done'
     apply=onApply
     dialog.showModal()
+    const body=$('modalBody')
+    const fields=[...body.querySelectorAll('input,select,textarea,[contenteditable="true"]')]
+    const first=(focus && body.querySelector(focus)) || fields.find(field=>!field.disabled && field.checkVisibility()) ||
+      ($('modalCancel').hidden?applyButton:$('modalCancel'))
+    first.focus()
   }
 
   function close(cancel=false) {

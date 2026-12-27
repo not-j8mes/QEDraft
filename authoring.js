@@ -1,18 +1,39 @@
-import {cellFraction,planSubquestions} from './subquestion-layout.js'
+import {cellFraction,cleanSubquestionCell,planSubquestions} from './subquestion-layout.js'
 import {categories,emptyDoc,numberLabel} from './model.js'
 import {graphicDefaults} from './graphics.js'
 
 const copy=value=>structuredClone(value)
+const questionDefaults={
+  marks:null,category:'',markFormat:0,markPlacement:'right',markOverride:false,
+  work:'None',height:96,columns:1,keep:true,breakBefore:false,
+}
+/** @type {(content?:any)=>any} */
 export const freshQuestion=(content=emptyDoc)=>({
-  id:crypto.randomUUID(),content:copy(content),children:[],marks:null,category:'',markFormat:0,markPlacement:'right',markOverride:false,allocations:[],
-  work:'None',height:96,columns:1,keep:true,breakBefore:false,answer:copy(emptyDoc),scheme:copy(emptyDoc),
+  id:crypto.randomUUID(),content:copy(content),children:[],...questionDefaults,allocations:[],
+  answer:copy(emptyDoc),scheme:copy(emptyDoc),
 })
+// Details a question may lack, and what leaving them out means.
+const optionalDefaults={start:0,format:'',unmarked:false,subquestionLayout:null,acceptedMarks:null}
+const isBlank=doc=>doc?.type==='doc' && doc.content?.length===1 && doc.content[0].type==='paragraph' &&
+  !doc.content[0].content?.length && Object.values(doc.content[0].attrs||{}).every(value=>value==null || value===false)
+// A question exactly as it was created, so removing or replacing it loses nothing.
+// Anything else, including private answers and details this version does not know, must be kept.
+export function isPristineQuestion(question) {
+  const {content,answer,scheme,children,allocations,subquestionCell,...details}=question
+  const defaults={...questionDefaults,...optionalDefaults,id:question.id}
+  const {span,newRow}=cleanSubquestionCell(subquestionCell)
+  return isBlank(content) && [answer,scheme].every(doc=>doc===undefined || isBlank(doc)) &&
+    !children?.length && !allocations?.length && span===1 && !newRow &&
+    Object.entries(details).every(([key,value])=>value==null || value===defaults[key])
+}
 export const freshSection=(title='')=>({id:crypto.randomUUID(),title,questions:[]})
 export function cloneQuestion(question) {
   const clone=migrateQuestionMarks({...copy(question),id:crypto.randomUUID(),children:[]})
   clone.children=question.children.map(cloneQuestion)
   return clone
 }
+// Marks as shown and printed: enough places for any fraction of a mark, without the noise of adding decimals.
+export const formatMarks=value=>Number(value.toFixed(6))
 const paragraph=(text='',attrs={})=>({type:'paragraph',attrs,...(text?{content:[{type:'text',text}]}:{})})
 const printable=node=>node.type==='text' ? Boolean(node.text?.trim()) :
   ['paragraph','heading','hardBreak'].includes(node.type) ? Boolean(node.content?.some(printable)) : true
@@ -160,7 +181,7 @@ export function markSignature(question) {
 export function markIssue(question) {
   const {total,calculated,manual}=questionMarks(question)
   if (manual && question.children.length && Math.abs(total-calculated)>0.000001 && question.acceptedMarks!==markSignature(question))
-    return `Manual total ${Number(total.toFixed(6))} differs from calculated total ${Number(calculated.toFixed(6))} marks.`
+    return `Manual total ${formatMarks(total)} differs from calculated total ${formatMarks(calculated)} marks.`
   if (!total && !question.children.length && !question.unmarked)
     return manual || question.allocations.length ? 'Zero marks assigned.' : 'Marks are unassigned.'
   return ''
@@ -204,7 +225,7 @@ export function composeAssessment(data,draft) {
     const format=question.markOverride?question.markFormat:rule.format
     const placement=question.markOverride?question.markPlacement:rule.placement
     const marks=questionMarks(question)
-    const total=Number(marks.total.toFixed(6))
+    const total=formatMarks(marks.total)
     const showMark=(question.markOverride||rule.enabled) && format!==5 &&
       (!question.unmarked||total>0) && marks.assigned
     const content=draft?.questionId===question.id ? draft.content : question.content
@@ -256,7 +277,7 @@ export function composeAssessment(data,draft) {
     if (section.title) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},content:[{type:'text',text:section.title}]})
     section.questions.forEach((question,index)=>blocks.push(...render(question,1,false,index===0&&section.restartNumbering?1:0)))
   }
-  const total=Number(totals(data).total.toFixed(6))
+  const total=formatMarks(totals(data).total)
   visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={...node.attrs,value:total}})
   return {type:'doc',content:blocks.length?blocks:[paragraph()]}
 }

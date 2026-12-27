@@ -46,7 +46,7 @@ try {
   await marks.fill('7')
   assert.equal(await editor.innerHTML(),oldText)
   assert.equal(await page.locator('#marksStatus').textContent(),'7 marks')
-  assert.match(await page.locator('#propertyTotal').textContent(),/Manual total 7 differs from calculated total 6 marks/)
+  assert.match(await page.locator('#propertyTotal').textContent(),/^Manual 7 · parts 6/)
   assert.equal(await page.locator('#propertyTotal').isVisible(),true)
   await outline.getByRole('button',{name:'Old part A',exact:true}).click()
   assert.equal(await editor.locator('.mark').count(),0)

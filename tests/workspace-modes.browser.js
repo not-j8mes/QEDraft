@@ -137,7 +137,7 @@ try {
     assert.equal(await page.locator('#setupPanel').isVisible(),true)
     assert.equal(await switcher.isVisible(),true)
     assert.equal(await outline.isVisible(),false)
-    await switcher.getByRole('button',{name:'Questions',exact:true}).click()
+    await switcher.getByRole('button',{name:'Test details',exact:true}).click()
     assert.equal(await settingsList.isVisible(),true)
     assert.equal(await page.locator('#setupPanel').isVisible(),false)
     const typography=page.locator('#outlinePanel [data-assessment-editor=typography]')

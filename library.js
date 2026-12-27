@@ -4,8 +4,8 @@ import {nativeFile} from './storage.js'
 
 // My tests, templates, recently deleted tests and backups.
 export function createLibrary({
-  library,getDocument,openDialog,closeDialog,finishEditing,addDocument,switchDocument,copyDocument,run,
-  saveLibraryChange,questionText,partMarkText,
+  library,getDocument,openDialog,closeDialog,finishEditing,offerCommitted,addDocument,switchDocument,copyDocument,run,
+  saveLibraryChange,questionText,marksText,
 }) {
   // An empty list says why it is empty and offers what to do next.
   function emptyState(message,...actions) {
@@ -40,7 +40,7 @@ export function createLibrary({
         const verb=item.template?'Copy ':item===getDocument()?'Continue ':'Open '
         row.append(element('strong','',verb+item.title),element('span','',
           new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.updated||0))+
-          ' · '+questions.length+' questions · '+partMarkText(totals(assessment).total)))
+          ' · '+questions.length+' questions · '+marksText(totals(assessment).total)))
         if (questions.length) row.append(element('span','',questionText(questions[0])))
         row.onclick=()=>{
           if (item.template ? addDocument(copyDocument(item,item.title)) : item===getDocument()||switchDocument(item)) closeDialog()
@@ -73,8 +73,9 @@ export function createLibrary({
     openDialog(templatesOnly?'Start from a template':'My tests',content,()=>{},'Done')
   }
   function downloadEditable() {
-    if (!finishEditing()) return
-    downloadFile(nativeFile(getDocument()),fileName(getDocument().title,'.qedraft'))
+    const save=()=>downloadFile(nativeFile(getDocument()),fileName(getDocument().title,'.qedraft'))
+    if (finishEditing()) save()
+    else offerCommitted(save)
   }
   function recentlyDeleted() {
     const host=element('div','test-library-list')

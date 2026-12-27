@@ -3,8 +3,8 @@ import {NodeSelection,Plugin,PluginKey,Selection} from '@tiptap/pm/state'
 import {Decoration,DecorationSet} from '@tiptap/pm/view'
 import {closeHistory} from '@tiptap/pm/history'
 import {loadMath,mathRuntime,renderMath} from './math-runtime.js'
-import {mathShortcuts,quickMath,structureGroups,symbolGroups} from './math-catalog.js'
-import {stripMathPlaceholders} from './math-notation.js'
+import {mathShortcuts,quickMath,searchMath,structureGroups,symbolGroups} from './math-catalog.js'
+import {equationIssue,equationLimit,stripMathPlaceholders} from './math-notation.js'
 
 function styleMathPlaceholders(math) {
   // MathLive 0.111 renders placeholder atoms as ordinary glyph spans without a
@@ -49,8 +49,15 @@ function styleMathPlaceholders(math) {
 const draftKey=new PluginKey('equationDraft')
 const equationTypes=['equationInline','equationBlock']
 const historyKey='qedraft.math.symbols'
+/** @type {(id:string)=>any} */
 const get=id=>document.getElementById(id)
 const mathArea='.math-commands,.math-popover,.inline-equation-editor,.equation-draft-actions,.ML__keyboard'
+const problems={
+  empty:'Type an equation, or choose Cancel.',
+  incomplete:'Fill each equation box, or choose Cancel.',
+  unbalanced:'A { or } is missing from the LaTeX. Add it, or choose Cancel.',
+  long:'Use an expression under 10,000 characters, or choose Cancel.',
+}
 const isEquation=node=>equationTypes.includes(node?.type.name)
 
 export const InlineEquationEditor=Extension.create({
@@ -112,7 +119,9 @@ function readHistory() {
   } catch { return {} }
 }
 
-export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError}) {
+// An equation in a private editor never reaches the printed page.
+// `reveal` brings the writing panel into view, and `onUnchanged` runs when an equation closes without an edit.
+export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged,isPrivate,shortcuts}) {
   const commands=document.querySelector('.math-commands')
   const palette=get('mathPalette')
   const categories=get('mathCategories')
@@ -121,18 +130,26 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
   const options=get('equationOptions')
   const sourceButton=get('equationSource')
   const keyboardButton=get('equationKeyboard')
+  const actions=get('equationActions')
+  const status=get('equationStatus')
+  const problem=get('equationProblem')
+  const resume=get('equationResume')
+  const search=get('mathSearch')
   const placementButtons=[...menu.querySelectorAll('[data-equation-placement]')]
   const allSymbols=Object.values(symbolGroups).flat()
   const items=new Map([...quickMath,...allSymbols,...Object.values(structureGroups).flat()].map(item=>[item.id,item]))
   const history=readHistory()
-  let draft=null, paletteTrigger=null, mode='symbols', group='Favourites', projectionFrame=0, leaving=0, pendingOpen=0
+  let draft=null, paletteTrigger=null, mode='symbols', group='Favourites', projectionFrame=0, leaving=0, returning=0, pendingOpen=0
 
   get('quickMath').replaceChildren(...quickMath.slice(0,3).map(mathTile))
-  const onMac=/Mac|iPhone|iPad/.test(navigator.platform)
-  const shortcut=onMac?'⌘⌥E':'Ctrl+Alt+E'
   const start=get('startEquation')
-  start.title='Type an equation ('+shortcut+')'
-  start.setAttribute('aria-keyshortcuts',onMac?'Meta+Alt+E':'Control+Alt+E')
+  shortcuts.describe(start,'equation','Type an equation')
+  const startLabel=start.textContent
+  function setLoading(loading) {
+    start.textContent=loading?'Loading…':startLabel
+    if (loading) commands.setAttribute('aria-busy','true')
+    else commands.removeAttribute('aria-busy')
+  }
 
   function remember(item) {
     if (!item.symbol) return
@@ -151,33 +168,51 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     ]]]
   }
 
+  function tileSection([title,entries]) {
+    const section=document.createElement('section')
+    const heading=document.createElement('h3')
+    heading.textContent=title
+    const grid=document.createElement('div')
+    grid.className='math-tile-grid'
+    grid.replaceChildren(...entries.map(mathTile))
+    section.append(heading,grid)
+    return section
+  }
+  // Templates that are already on the toolbar are not shown twice.
+  function commonTemplates() {
+    const shown=get('quickMath').checkVisibility()
+    return ['Templates',shown?quickMath.slice(3):quickMath]
+  }
+
   function renderPalette() {
-    const compact=paletteTrigger?.dataset.mathPalette!=='more'
-    get('mathPaletteModes').hidden=compact
-    palette.classList.toggle('math-popover-compact',compact)
+    const searching=Boolean(search.value.trim())
+    get('mathPaletteModes').hidden=searching
+    categories.hidden=searching
+    if (searching) {
+      const found=searchMath(search.value)
+      if (found.length) tiles.replaceChildren(tileSection(['Results',found]))
+      else {
+        const message=document.createElement('p')
+        message.textContent=`Nothing matches “${search.value.trim()}”.`
+        const clear=button('Clear')
+        clear.onclick=()=>{search.value='';renderPalette();search.focus()}
+        tiles.replaceChildren(message,clear)
+      }
+      return
+    }
     for (const tab of get('mathPaletteModes').querySelectorAll('button')) {
       tab.setAttribute('aria-pressed',tab.dataset.mathMode===mode)
     }
     const groups=mode==='symbols' ? symbolGroups : structureGroups
     const names=mode==='symbols' ? ['Favourites',...Object.keys(groups)] : Object.keys(groups)
-    categories.hidden=compact
-    categories.replaceChildren(...(compact?[]:names.map(name=>{
+    categories.replaceChildren(...names.map(name=>{
       const control=button(name)
       control.dataset.mathGroup=name
       control.setAttribute('aria-pressed',name===group)
       return control
-    })))
-    const sections=group==='Favourites' ? favourites() : [[group,groups[group]]]
-    tiles.replaceChildren(...sections.filter(([,entries])=>entries?.length).map(([title,entries])=>{
-      const section=document.createElement('section')
-      const heading=document.createElement('h3')
-      heading.textContent=title
-      const grid=document.createElement('div')
-      grid.className='math-tile-grid'
-      grid.replaceChildren(...entries.map(mathTile))
-      section.append(heading,grid)
-      return section
     }))
+    const sections=group==='Favourites' ? [commonTemplates(),...favourites()] : [[group,groups[group]]]
+    tiles.replaceChildren(...sections.filter(([,entries])=>entries?.length).map(tileSection))
   }
 
   function closePopovers() {
@@ -188,13 +223,23 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     paletteTrigger=null
   }
 
+  // Searching for a symbol takes the focus away, so go back to the box it was in.
   function focusDraft() {
-    if (draft) (draft.source.hidden?draft.math:draft.source).focus()
-    else getEditor()?.view.focus()
+    if (!draft) {getEditor()?.view.focus();return}
+    const {math,source,place}=draft
+    if (!source.hidden) {source.focus();return}
+    const away=document.activeElement!==math
+    if (away) returning=performance.now()
+    math.focus()
+    if (away && place) math.selection=place
   }
 
   function schedulePreview() {
-    if (draft) draft.widget.toggleAttribute('data-empty',!draft.math.value)
+    if (draft) {
+      draft.widget.toggleAttribute('data-empty',!draft.math.value)
+      const message=hasPendingChanges()?'Equation not yet saved':''
+      if (status.textContent!==message) status.textContent=message
+    }
     if (!projectionFrame) projectionFrame=requestAnimationFrame(()=>{
       projectionFrame=0
       onPreviewChange()
@@ -208,14 +253,50 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       : session.math.getValue('latex-without-placeholders').trim()
   }
 
+  const rawValue=session=>session.source.hidden ? session.math.value : session.source.value
+  // A template nothing has been typed into, or an empty new equation.
+  function isUntouched(session) {
+    const raw=rawValue(session)
+    return !session.originalType && (!raw.trim() || (session.emptyTemplate!==null &&
+      (raw===session.emptyTemplate || currentLatex(session)===stripMathPlaceholders(session.emptyTemplate))))
+  }
+
   function result(session) {
-    const raw=session.source.hidden ? session.math.value : session.source.value
-    const latex=currentLatex(session)
     return {
       type:session.block?'equationBlock':'equationInline',
-      latex:!latex || (session.emptyTemplate!==null &&
-        (raw===session.emptyTemplate || latex===stripMathPlaceholders(session.emptyTemplate))) ? '' : latex,
+      latex:isUntouched(session) ? '' : currentLatex(session),
     }
+  }
+
+  const hasDraft=()=>Boolean(draft)
+  function hasPendingChanges() {
+    if (!draft) return false
+    if (!draft.originalType) return !isUntouched(draft)
+    const {type,latex}=result(draft)
+    return type!==draft.originalType || latex!==stripMathPlaceholders(draft.originalLatex)
+  }
+
+  // Keeps an equation that cannot be saved yet, and says why. Leaving by mouse or Tab is still
+  // allowed; anything that would lose the equation waits until it is finished or cancelled.
+  function keepOpen(issue,reason) {
+    const message=issue==='empty' && draft.originalType
+      ? 'This equation is empty. Type it again, choose Cancel to keep the original, or remove it in Equation options.'
+      : problems[issue]
+    if (problem.textContent!==message) problem.textContent=message
+    draft.problemValue=rawValue(draft)
+    draft.widget.classList.add('equation-unfinished')
+    if (reason==='blur') {resume.hidden=false;return}
+    const inside=draft.widget.contains(document.activeElement)
+    resume.hidden=inside||reason==='done'
+    if (inside) return
+    reveal()
+    if (reason==='done') focusDraft()
+    else resume.focus()
+  }
+  function clearProblem() {
+    problem.textContent=''
+    resume.hidden=true
+    draft?.widget.classList.remove('equation-unfinished')
   }
 
   function applyContent(chain,range,{type,latex},updateSelection) {
@@ -230,10 +311,10 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
 
   // Preview from a temporary transaction so drafts stay out of saved data and undo history.
   function project() {
-    if (!draft) return null
+    if (!draft || isPrivate(draft.target)) return null
     const range=draftKey.getState(draft.target.state)
     const value=result(draft)
-    if (!range || value.latex.length>10000 || (!value.latex && !range.existing)) return null
+    if (!range || value.latex.length>equationLimit || (!value.latex && !range.existing)) return null
     let content
     applyContent(draft.target.chain(),range,value,false).command(({tr})=>{
       content=tr.doc.toJSON()
@@ -243,28 +324,39 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     return content ? {questionId:draft.questionId,content} : null
   }
 
-  /** @param {{cancel?:boolean,focus?:boolean,before?:boolean,remove?:boolean,mapPosition?:(mapping:any)=>void}} [options] */
-  function finish({cancel=false,focus=false,before=false,remove=false,mapPosition}={}) {
+  // Every way out of an equation comes through here. Returns false when the equation has to stay open,
+  // and then nothing has changed.
+  /** @param {{reason?:string,cancel?:boolean,focus?:boolean,before?:boolean,remove?:boolean,mapPosition?:(mapping:any)=>void}} [options] */
+  function finish({reason='leave',cancel=false,focus=false,before=false,remove=false,mapPosition}={}) {
     if (!draft) {
       pendingOpen++
-      commands.removeAttribute('aria-busy')
+      setLoading(false)
       return true
     }
     const session=draft
+    if (!cancel && !remove) session.takeEarly()
     const {target,originalType,originalLatex}=session
     const range=draftKey.getState(target.state)
     const value=result(session)
-    if (!cancel && !remove && value.latex.length>10000) {
-      showError('Use an expression under 10,000 characters.','equation')
-      return false
+    if (!cancel && !remove) {
+      const issue=equationIssue(rawValue(session))
+      const changed=hasPendingChanges()
+      if (issue && (changed || reason==='done')) {
+        keepOpen(issue,reason)
+        return false
+      }
+      // Looking at an unfinished equation from an older file leaves it as it was.
+      if (issue && originalType) value.latex=originalLatex
     }
     clearError('equation')
+    clearProblem()
     if (remove) value.latex=''
     draft=null
     session.slotObserver.disconnect()
-    session.controls.remove()
     closePopovers()
-    commands.classList.remove('math-active')
+    actions.hidden=true
+    status.textContent=''
+    get('editorCommands').classList.remove('math-active')
     if (window.mathVirtualKeyboard?.visible) window.mathVirtualKeyboard.hide()
     const chain=target.chain().setMeta(draftKey,null)
     if (!cancel && range && (value.latex!==originalLatex || value.type!==originalType)) {
@@ -288,8 +380,11 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       return true
     }).run()
     if (changed) target.view.dispatch(closeHistory(target.state.tr))
+    // Selecting it again in its own step also draws it as selected again.
+    if (cancel && session.wasSelected && range) target.view.dispatch(target.state.tr.setSelection(NodeSelection.create(target.state.doc,range.from)))
     if (focus) target.view.focus()
     schedulePreview()
+    if (!changed) onUnchanged()
     return true
   }
 
@@ -313,6 +408,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       source.hidden=!show
     }
     sourceButton.setAttribute('aria-pressed',show)
+    get('equationNext').disabled=show
     schedulePreview()
     focusDraft()
   }
@@ -321,37 +417,43 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     const {math,source}=draft
     const wasEmpty=!result(draft).latex
     if (!source.hidden) showSource(false)
-    math.focus()
+    focusDraft()
     if (!math.insert(item.code,{format:'latex',selectionMode:'placeholder'})) return
     if (wasEmpty && /#[?@]/.test(item.code)) draft.emptyTemplate=math.value
     remember(item)
     schedulePreview()
   }
 
-  function open(item=null,nodeElement=null,point=null) {
+  function open(item=null,nodeElement=null,point=null,asSource=false) {
     const target=getEditor()
     if (!target || !getQuestionId()) return false
     closePopovers()
     if (!mathRuntime) {
       const request=++pendingOpen
-      commands.setAttribute('aria-busy','true')
+      setLoading(true)
+      clearError('equation')
       const questionId=getQuestionId()
       const selection=target.state.selection
+      const sameTarget=()=>target===getEditor() && questionId===getQuestionId() &&
+        (nodeElement ? nodeElement.isConnected : selection.eq(target.state.selection))
+      const again=()=>{
+        if (sameTarget()) open(item,nodeElement,point,asSource)
+        else showError('Return to the question, then choose Equation again.','equation')
+      }
       loadMath().then(()=>{
         if (request!==pendingOpen) return
-        commands.removeAttribute('aria-busy')
-        clearError('equation')
-        if (target===getEditor() && questionId===getQuestionId() &&
-            (nodeElement ? nodeElement.isConnected : selection.eq(target.state.selection))) open(item,nodeElement,point)
+        setLoading(false)
+        if (sameTarget()) again()
       }).catch(()=>{
         if (request!==pendingOpen) return
-        commands.removeAttribute('aria-busy')
-        showError('Unable to load the equation editor. Try again.','equation')
+        setLoading(false)
+        showError('The equation editor could not load.','equation',{label:'Try again',run:again})
       })
       return true
     }
     if (draft?.target===target && !nodeElement) {
       if (item) insertTemplate(item)
+      else if (asSource) showSource(true)
       else focusDraft()
       return true
     }
@@ -391,36 +493,14 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     source.rows=2
     source.maxLength=10000
     source.hidden=true
-    const controls=document.createElement('span')
-    controls.className='equation-draft-actions'
-    const message=document.createElement('span')
-    message.setAttribute('role','status')
-    /** @type {[string,()=>void][]} */
-    const choices=[
-      ['Next box',()=>{math.focus();math.executeCommand('moveToNextPlaceholder')}],
-      ['Done',()=>{
-        const value=source.hidden?math.value:source.value
-        if (!value.trim() || /\\placeholder\b/.test(value)) {
-          message.textContent='Fill each equation box, or choose Cancel.'
-          focusDraft()
-        } else finish({focus:true})
-      }],
-      ['Cancel',()=>finish({cancel:true,focus:true})],
-    ]
-    for (const [label,action] of choices) {
-      const button=document.createElement('button')
-      button.type='button'
-      button.textContent=label
-      button.onclick=action
-      controls.append(button)
-    }
-    controls.append(message)
     widget.append(math,source)
-    commands.append(controls)
     const originalLatex=existing?.attrs.latex||''
-    draft={target,questionId:getQuestionId(),widget,math,source,controls,slotObserver,originalLatex,
-      originalType:existing?.type.name,originalMath:'',emptyTemplate:null,block:false}
-    commands.classList.add('math-active')
+    draft={target,questionId:getQuestionId(),widget,math,source,slotObserver,originalLatex,
+      originalType:existing?.type.name,originalMath:'',emptyTemplate:null,block:false,
+      wasSelected:Boolean(existing)&&!nodeElement,place:null,problemValue:null,takeEarly:()=>{}}
+    get('editorCommands').classList.add('math-active')
+    actions.hidden=false
+    get('equationNext').disabled=false
     sourceButton.setAttribute('aria-pressed','false')
     keyboardButton.setAttribute('aria-pressed','false')
     target.commands.setMeta(draftKey,{from,to,existing:Boolean(existing),marks:existing?.marks,widget})
@@ -441,6 +521,27 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     queueMicrotask(()=>{
       if (draft===session && document.activeElement===target.view.dom) math.focus()
     })
+    // The equation takes a moment to accept the focus. Text typed before that belongs in it, not in the prompt.
+    const opened=performance.now()
+    let early=''
+    const arrived=new AbortController()
+    target.view.dom.addEventListener('keydown',event=>{
+      if (draft!==session || performance.now()-opened>1000) {arrived.abort();return}
+      if (event.key.length>1 || event.isComposing || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      early+=event.key
+    },{capture:true,signal:arrived.signal})
+    math.addEventListener('focusin',()=>{
+      arrived.abort()
+      session.takeEarly()
+    },{once:true})
+    // Also asked for when the equation is finished before it ever had the focus.
+    session.takeEarly=()=>{
+      const typed=early
+      early=''
+      if (typed) math.executeCommand(['typedText',typed,{simulateKeystroke:true}])
+    }
     if (point && existing) {
       const offset=math.getOffsetFromPoint(point.x,point.y)
       if (offset>=0) math.position=offset
@@ -466,19 +567,30 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     }
     math.addEventListener('selection-change',()=>queueMicrotask(showSlotCaret))
     if (item) insertTemplate(item)
+    if (asSource) {
+      const selected=existing?'':doc.textBetween(from,to,' ')
+      showSource(true)
+      if (selected && doc.resolve(from).sameParent(doc.resolve(to))) source.value=selected
+      schedulePreview()
+    }
+    math.addEventListener('focusout',()=>{session.place=math.selection})
     math.addEventListener('beforeinput',event=>{
       if (event.inputType!=='insertLineBreak') return
       event.preventDefault()
-      queueMicrotask(()=>{if (draft===session) finish({focus:true})})
+      queueMicrotask(()=>{if (draft===session) finish({reason:'enter',focus:true})})
     })
-    math.addEventListener('input',schedulePreview)
-    source.addEventListener('input',schedulePreview)
+    for (const input of [math,source]) input.addEventListener('input',()=>{
+      // MathLive reports typing late, so the message stays until the equation differs from the one it is about.
+      if (rawValue(session)!==session.problemValue) clearProblem()
+      schedulePreview()
+    })
+    widget.addEventListener('focusin',()=>{resume.hidden=true;returning=0})
     math.addEventListener('move-out',event=>{
       const direction=event.detail.direction
       if (direction!=='forward' && direction!=='backward') return
       event.preventDefault()
       queueMicrotask(()=>{
-        if (draft===session) finish({focus:true,before:direction==='backward'})
+        if (draft===session) finish({reason:'arrow',focus:true,before:direction==='backward'})
       })
     })
     widget.addEventListener('keydown',event=>{
@@ -494,16 +606,16 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
         if (atEnd() && ['ArrowRight','Tab'].includes(event.key)) {
           event.preventDefault()
           event.stopPropagation()
-          finish({focus:true})
+          finish({reason:'enter',focus:true})
           return
         }
       }
-      const toggle=event.altKey&&(event.ctrlKey||event.metaKey)&&event.code==='KeyE'
+      const toggle=shortcuts.match(event,['prompt'])?.id==='equation'
       if (!toggle && !['Enter','Escape'].includes(event.key)) return
       if (event.key==='Enter' && event.shiftKey && event.target===source) return
       event.preventDefault()
       event.stopPropagation()
-      finish({cancel:event.key==='Escape',focus:true})
+      finish({reason:'enter',cancel:event.key==='Escape',focus:true})
     },true)
     widget.addEventListener('keyup',event=>{
       if (enteringFence) {
@@ -512,7 +624,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       }
       if (event.target!==math || event.shiftKey || event.key!=='Tab' || draft!==session ||
           math.position!==math.lastOffset || /\\placeholder/.test(math.getValue(math.selection,'latex'))) return
-      finish({focus:true})
+      finish({reason:'enter',focus:true})
     },true)
     return true
   }
@@ -521,6 +633,8 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     const control=event.target.closest('button')
     if (!control) return
     if (control.dataset.math) {
+      // Leave the search field before it is hidden, or the focus is lost and the equation closes.
+      if (palette.contains(document.activeElement)) focusDraft()
       closePopovers()
       open(items.get(control.dataset.math))
     }
@@ -531,11 +645,12 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       paletteTrigger=control
       control.setAttribute('aria-expanded','true')
       mode='symbols'
-      group=control.dataset.mathPalette==='greek'?'Greek letters':
-        control.dataset.mathPalette==='operators'?'Operators':'Favourites'
+      group='Favourites'
+      search.value=''
       renderPalette()
       palette.hidden=false
-      if (!event.detail) (get('mathPaletteModes').hidden?tiles:palette).querySelector('button')?.focus()
+      // A tap leaves the keyboard closed, and an open equation keeps its cursor.
+      if (!event.detail || (!draft && matchMedia('(pointer: fine)').matches)) search.focus()
     }
     if (control.dataset.mathMode) {
       mode=control.dataset.mathMode
@@ -571,6 +686,13 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       closePopovers()
       showSource(draft?.source.hidden)
     }
+    if (control===get('equationNext') && draft) {
+      draft.math.focus()
+      draft.math.executeCommand('moveToNextPlaceholder')
+    }
+    if (control===get('equationDone')) finish({reason:'done',focus:true})
+    if (control===get('equationCancel')) finish({cancel:true,focus:true})
+    if (control===resume) focusDraft()
     if (control===keyboardButton) {
       closePopovers()
       if (!draft) return
@@ -583,31 +705,46 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
   })
 
   document.addEventListener('pointerdown',event=>{
-    if (event.target.closest('.math-commands button,.math-popover button')) event.preventDefault()
+    if (event.target.closest('.math-commands button,.math-popover button,.equation-draft-actions button')) event.preventDefault()
     else if (!event.target.closest(mathArea)) closePopovers()
   })
   get('editorCommands').addEventListener('keydown',event=>{
     if (event.key!=='Escape' || (menu.hidden && palette.hidden)) return
     event.preventDefault()
     const trigger=paletteTrigger||options
-    closePopovers()
     if (draft) focusDraft()
     else trigger.focus()
+    closePopovers()
+  })
+
+  search.addEventListener('input',renderPalette)
+  search.addEventListener('keydown',event=>{
+    if (event.key!=='Enter' || event.isComposing) return
+    event.preventDefault()
+    if (search.value.trim()) tiles.querySelector('[data-math]')?.click()
   })
 
   function commitAfterFocusChange() {
     if (!draft || leaving) return
     const session=draft
-    leaving=window.setTimeout(()=>{
+    const check=()=>{
       leaving=0
-      if (draft===session && !document.activeElement?.closest(mathArea)) finish()
-    },0)
+      if (draft!==session || document.activeElement?.closest(mathArea)) return
+      // MathLive takes the focus back a moment after it is asked to. Until then nothing has it.
+      if (document.activeElement===document.body && performance.now()-returning<500) {
+        session.math.focus()
+        leaving=window.setTimeout(check,30)
+      } else finish({reason:'blur'})
+    }
+    leaving=window.setTimeout(check,0)
   }
   document.addEventListener('focusout',event=>{
     if (event.target.closest?.(mathArea) && !event.relatedTarget?.closest(mathArea)) commitAfterFocusChange()
   },true)
   document.addEventListener('focusin',event=>{
-    if (!event.target.closest?.(mathArea)) commitAfterFocusChange()
+    if (event.target.closest?.(mathArea)) return
+    returning=0
+    commitAfterFocusChange()
   },true)
 
   function runHistory(command) {
@@ -618,5 +755,12 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     return true
   }
 
-  return {open,finish,project,runHistory}
+  /** Whether the open equation has a step to take back, or nothing when the test's own history applies.
+   * @param {'undo'|'redo'} direction @returns {boolean|undefined} */
+  function canStep(direction) {
+    if (!draft?.source.hidden) return undefined
+    return direction==='undo' ? draft.math.canUndo() : draft.math.canRedo()
+  }
+
+  return {open,finish,project,runHistory,canStep,hasDraft,hasPendingChanges}
 }
