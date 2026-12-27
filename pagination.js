@@ -121,7 +121,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({})) {
   }
   function validateRunning(settings) {
     const {top,bottom}=measureRunning(settings,getPage())
-    if (top+bottom>height-96) throw new Error('Leave at least one inch of printable space for the document body.')
+    if (top+bottom>height-96) throw new Error('Leave at least one inch of printable space for the questions.')
   }
   function regions(number) {
     return [runningRegion(running,'header',number,{...getFields(),pageCount:frames.length}),runningRegion(running,'footer',number,{...getFields(),pageCount:frames.length})]

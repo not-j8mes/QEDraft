@@ -94,7 +94,7 @@ try {
   assert.match(await rows.first().locator('.subquestion-cell').first().textContent(),/^a\).*BRAVO/s)
   await done()
   await select('CHARLIE ORCA')
-  await page.getByLabel('Subquestion column span').selectOption('full')
+  await page.getByLabel('Part width').selectOption('full')
   await openLayout()
   await preset('Two columns')
   await done()

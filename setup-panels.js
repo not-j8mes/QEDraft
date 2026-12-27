@@ -22,7 +22,7 @@ export function createSetupPanels({
   function mountMarkDisplay(panel) {
     const data=getDocument().assessment
     const rules=cleanMarkDisplay(data.markDisplay)
-    const tiers=['Main question totals','Subquestion allocations','Nested subquestion allocations']
+    const tiers=['Main question totals','Marks for parts','Marks for smaller parts']
     const groups=rules.map((rule,index)=>{
       const group=element('fieldset','settings-group mark-display-group')
       group.append(element('legend','',tiers[index]),fields([
@@ -87,8 +87,8 @@ export function createSetupPanels({
     }
     panel.append(numbering)
     for (const [index,label,options] of [
-      [0,'Subquestion numbering',[['a)  b)  c)','%a)'],['a.  b.  c.','%a.'],['(a)  (b)  (c)','(%a)']]],
-      [1,'Nested numbering',[['i)  ii)  iii)','%i)'],['i.  ii.  iii.','%i.'],['(i)  (ii)  (iii)','(%i)']]],
+      [0,'Part numbering',[['a)  b)  c)','%a)'],['a.  b.  c.','%a.'],['(a)  (b)  (c)','(%a)']]],
+      [1,'Smaller part numbering',[['i)  ii)  iii)','%i)'],['i.  ii.  iii.','%i.'],['(i)  (ii)  (iii)','(%i)']]],
     ]) {
       const setting=control(field('partNumbering',label,data.partNumbering?.[index]||options[0][1],options))
       setting.querySelector('select').onchange=event=>{
@@ -107,7 +107,7 @@ export function createSetupPanels({
       for (const button of presets.children) button.setAttribute('aria-pressed',button.dataset.preset===preset)
       updateAssessment()
     })
-    panel.append(element('h3','','Default subquestion layout'),presets)
+    panel.append(element('h3','','Default part layout'),presets)
     const defaults=cleanSubquestionLayout(data.subquestionDefaults)
     const gaps=fields([num('columnGap','Default column gap (pt)',defaults.columnGap*.75,0,48,'any'),
       num('rowGap','Default grid row gap (pt)',defaults.rowGap*.75,0,72,'any')],true)

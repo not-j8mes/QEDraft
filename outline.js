@@ -136,7 +136,7 @@ export function renderOutline({
       const expand=element('button','outline-expand')
       expand.append(interfaceIcon(collapsedQuestions.has(question.id)?ChevronRight:ChevronDown,14))
       expand.type='button'
-      expand.setAttribute('aria-label',collapsedQuestions.has(question.id)?'Expand subquestions':'Collapse subquestions')
+      expand.setAttribute('aria-label',collapsedQuestions.has(question.id)?'Show parts':'Hide parts')
       expand.setAttribute('aria-expanded',!collapsedQuestions.has(question.id))
       expand.onclick=()=>{
         if (!collapsedQuestions.delete(question.id)) collapsedQuestions.add(question.id)

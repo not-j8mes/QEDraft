@@ -52,7 +52,7 @@ try {
       await run(page,'rename')
       await page.locator('#modalBody [name=title]').fill('  ')
       await apply.click()
-      assert.deepEqual(await marked(page),[{name:'title',focused:true,reason:'Enter a document name.'}])
+      assert.deepEqual(await marked(page),[{name:'title',focused:true,reason:'Enter a name.'}])
       await page.locator('#modalBody [name=title]').fill('Quiz')
       assert.deepEqual(await marked(page),[])
       assert.equal(await page.locator('.field-error').count(),0)

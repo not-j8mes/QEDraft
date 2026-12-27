@@ -110,7 +110,7 @@ async function png(source,width,height) {
   canvas.height=Math.max(1,Math.round(height*2))
   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height)
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
-  if (!blob) throw new Error('The image could not be converted.')
+  if (!blob) throw new Error('A picture could not be converted.')
   return new Uint8Array(await blob.arrayBuffer())
 }
 async function graphic(svg,width,height,displayWidth,label) {
@@ -311,7 +311,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
         }
         case 'image': {
           const source=await fetch(attrs.src)
-          if (!source.ok) throw new Error('An image could not be loaded for Word export.')
+          if (!source.ok) throw new Error('A picture could not be loaded for the Word file.')
           const url=URL.createObjectURL(await source.blob())
           try {
             const image=new Image()

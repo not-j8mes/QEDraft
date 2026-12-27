@@ -15,7 +15,7 @@ try {
   await preview.locator('.equation-inline .ML__latex').first().waitFor()
   await page.locator('#assessmentSettings').click()
   await page.locator('[data-assessment-editor=markDisplay]').first().click()
-  const placement=page.getByRole('group',{name:'Subquestion allocations',exact:true}).locator('[name=placement]')
+  const placement=page.getByRole('group',{name:'Marks for parts',exact:true}).locator('[name=placement]')
   const measure=()=>preview.locator('.subquestion-cell .question-content > p').first().evaluate(p=>{
     const box=p.getBoundingClientRect()
     const equation=p.querySelector('.equation-inline').getBoundingClientRect()

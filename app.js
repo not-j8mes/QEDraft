@@ -423,7 +423,8 @@ function renderQuestionEditors(positions,root) {
     heading.hidden=!part
     if (part) {
       number.textContent='Part '+label
-      view.space.textContent='Answer space · '+answerSpaces.find(([,key])=>key===question.work)?.[0]
+      const answer=question.work==='None'&&!hasSpaceInText(question)?'Add answer space':'Answer space · '+answerSpaceName(question)
+      view.space.textContent=answer
       view.space.onclick=()=>{
         selectQuestion(question.id)
         focusQuestionProperty('work')
@@ -541,7 +542,7 @@ function refreshSelectionTools() {
   const type=node?.type.name||(editor.isActive('table')?'table':'')
   host.hidden=!type||!editor.isEditable
   if (!type) {host.dataset.kind='';return}
-  const labels={image:'Image',diagram:'Diagram',workingSpace:'Working space',table:'Table'}
+  const labels={image:'Picture',diagram:'Diagram',workingSpace:'Working space',table:'Table'}
   if (host.dataset.kind!==type) {
     host.dataset.kind=type
     host.replaceChildren(element('strong','',labels[type]))
@@ -572,7 +573,7 @@ function refreshSelectionTools() {
         setting.querySelector('select').onchange=event=>editor.commands.updateAttributes(type,{[name]:event.target.value})
         host.append(size,setting)
       }
-      button(type==='image'?'Image options…':type==='diagram'?'Edit graph or diagram…':'Working space options…',()=>editableAtoms[type]())
+      button(type==='image'?'Picture options…':type==='diagram'?'Edit graph or diagram…':'Working space options…',()=>editableAtoms[type]())
     }
   }
   if (node) for (const input of host.querySelectorAll('[name]')) {
@@ -1139,10 +1140,10 @@ function graphDialog(edit=false,kind) {
   },edit?'Update':'Insert')
   return true
 }
-function titleDialog(title,defaultTitle,callback,button='Save') {
-  openDialog(title,fields([field('title','Document name',defaultTitle)]),form=>{
+function titleDialog(title,defaultTitle,callback,button='Save',label='Test name') {
+  openDialog(title,fields([field('title',label,defaultTitle)]),form=>{
     const value=String(form.get('title')).trim().slice(0,120)
-    if (!value) throw fieldError('Enter a document name.','title')
+    if (!value) throw fieldError('Enter a name.','title')
     callback(value)
   },button)
 }
@@ -1233,16 +1234,16 @@ $('fileInput').onchange=async event=>{
       editor.commands.focus()
       return
     }
-    if (file.size>2_000_000) throw new Error('Choose an image smaller than 2 MB.')
+    if (file.size>2_000_000) throw new Error('Choose a picture smaller than 2 MB.')
     const target=active
     await showProgress(`Adding “${file.name}”…`)
     const source=await new Promise((resolve,reject)=>{
       const reader=new FileReader()
       reader.onload=()=>resolve(reader.result)
-      reader.onerror=()=>reject(new Error('The selected image could not be read.'))
+      reader.onerror=()=>reject(new Error('The selected picture could not be read.'))
       reader.readAsDataURL(file)
     })
-    if (!safeImage(source)) throw new Error('Choose a PNG, JPEG, GIF, WebP, AVIF, or BMP image.')
+    if (!safeImage(source)) throw new Error('Choose a PNG, JPEG, GIF, WebP, AVIF, or BMP picture.')
     clearNotice()
     if (active===target) insert({type:'image',attrs:{src:source,alt:file.name,width:320}})
   } catch (error) {
@@ -1355,7 +1356,7 @@ function insertTitleTemplate() {
 const {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
   =createSetupPanels({getDocument:()=>active,getSchema:()=>editor.schema,updateAssessment,pageChanged,
     fitAutomaticPreview,applyAssessmentStyle,layoutChoices})
-const setupTitles={typography:'Typography',templates:'Templates',markDisplay:'Marks & numbering',totals:'Assessment mark totals',defaults:'Question defaults',title:'Test title & student information',running:'Page headers & footers',layout:'Page layout & formatting',instructions:'Assessment instructions'}
+const setupTitles={typography:'Typography',templates:'Templates',markDisplay:'Marks & numbering',totals:'Mark totals',defaults:'Question defaults',title:'Test title & student information',running:'Page headers & footers',layout:'Page layout & formatting',instructions:'Student instructions'}
 function closeSetupEditor() {
   disposeSetup()
   disposeSetup=()=>{}
@@ -1384,15 +1385,15 @@ function openSetupEditor(kind,variant) {
   $('backToQuestion').setAttribute('aria-label','Done')
   $('setupHeading').textContent=setupTitles[kind]
   $('setupHint').textContent={
-    templates:'Start with a saved assessment or reuse just its title block.',
+    templates:'Start a test from a template, or reuse just a title block.',
     title:'Choose what students see first. Turn fields on or off and use the arrows to reorder them.',
     running:'Customize what appears at the top and bottom of printed pages.',
     layout:'Choose the paper size, orientation, and margins used in print.',
     instructions:'Write the directions students should see before the questions.',
-    markDisplay:'Choose how questions, subquestions, and marks appear on the printed assessment.',
-    typography:'Set the default typeface and size for the assessment.',
-    totals:'Review totals by section and assessment category.',
-    defaults:'Choose the layout for new groups of subquestions.',
+    markDisplay:'Choose how questions, parts, and marks appear on the printed test.',
+    typography:'Set the default typeface and size for the test.',
+    totals:'Review totals by section and category.',
+    defaults:'Choose how the parts of new questions are laid out.',
   }[kind]
   $('setupOutlineToggle').hidden=!$('assessmentWorkspace').classList.contains('outline-closed')
   document.querySelector(`[data-assessment-editor="${kind}"]`)?.setAttribute('aria-current','page')
@@ -1426,12 +1427,12 @@ function openSetupEditor(kind,variant) {
 }
 function mountTemplatePanel(panel) {
   const pages=[
-    ['Start from a test…',actions.openTemplate],
-    ['Save this assessment as a template…',actions.saveTemplate],
+    ['Start from a template…',actions.openTemplate],
+    ['Save this test as a template…',actions.saveTemplate],
     ['Use a heading…',insertTitleTemplate],
     ['Insert a saved question…',questionBankDialog],
     ['Save this title as a template…',saveTitleTemplate],
-    ['Open sample assessment',actions.sample],
+    ['Open the sample test',actions.sample],
   ]
   for (const [label,run] of pages) {
     const button=element('button','secondary template-action',label)
@@ -1705,8 +1706,8 @@ function addQuestion(level=1,group=false) {
   if (level>1 && current) {
     if (current.level===level-1) destination=current.question.children
     else if (current.level===level) destination=current.items
-    else return notify(level===3?'Select a subquestion first':'Select a question first')
-  } else if (level>1) return notify('Select a parent question first')
+    else return notify(level===3?'Select a part first':'Select a question first')
+  } else if (level>1) return notify('Select a question first')
   // The first editable line is already a question in the assessment model.
   // Reuse it when the teacher starts writing through the outline.
   if (level===1&&!group&&current&&questionIsEmpty(current.question)) {
@@ -1778,7 +1779,7 @@ function applyQuestionDeletion(entry,fromKeyboard=false) {
   return true
 }
 function deleteQuestion(entry) {
-  openDialog('Delete question',element('p','','Remove this question and its subquestions from the assessment?'),()=>{
+  openDialog('Delete question',element('p','','Remove this question and its parts from the test?'),()=>{
     applyQuestionDeletion(entry)
   },'Delete')
 }
@@ -2043,18 +2044,22 @@ function subquestionLayoutDialog(parent) {
     arrangement.append(element('h3','','Arrange parts'),element('p','field-hint','Drag parts to reorder, or use the arrow buttons.'),grid)
     detailed.append(arrangement)
     if (parent.subquestionLayout||parent.columns>1) {
-      const reset=layoutButton('Use assessment default',()=>commit(null))
+      const reset=layoutButton('Use the test default',()=>commit(null))
       reset.classList.add('layout-reset')
       detailed.append(reset)
     }
   }
-  openDialog('Subquestion layout',content,()=>{},'Done')
+  openDialog('Part layout',content,()=>{},'Done')
   render()
 }
 const answerSpaces=[
   ['None','None',96],['One line','Answer line',28],['Lined space','Lined',96],
   ['Room for working','Blank',144],['Graph paper','Graph paper',144],['Coordinate plane','Coordinate plane',144],
 ]
+// Lines or graph paper can also be placed in the question itself, apart from the answer space below it.
+const holdsSpace=node=>node.type==='workingSpace' || Boolean(node.content?.some(holdsSpace))
+const hasSpaceInText=question=>holdsSpace(question.content)
+const answerSpaceName=question=>question.work==='None'&&hasSpaceInText(question)?'In the text':answerSpaces.find(([,key])=>key===question.work)?.[0]
 function renderQuestionProperties(entry) {
   const properties=$('questionProperties')
   properties.hidden=!entry
@@ -2133,7 +2138,7 @@ function renderQuestionProperties(entry) {
         ['Continue',''],['1.','%1.'],['a)','%a)'],['(i)','(%i)'],['Custom…','custom'],
       ]),
       {...field('format','Custom numbering',question.format||''),placeholder:'%1. or %a)'},
-      {key:'markOverride',label:'Override assessment mark display',type:'checkbox',value:question.markOverride},
+      {key:'markOverride',label:'Show marks differently for this question',type:'checkbox',value:question.markOverride},
       field('markFormat','Printed marks',String(question.markFormat),markStyles),
       field('markPlacement','Marks position',question.markPlacement,markPositions),
     ],true))
@@ -2176,6 +2181,7 @@ function renderQuestionProperties(entry) {
     host.oninput=event=>{if (event.target.type==='number') commit(event)}
     host.onchange=event=>{if (event.target.type!=='number') commit(event)}
   }
+  host.querySelector('[name=work] [value=None]').textContent=hasSpaceInText(question)?'In the text':'None'
   const sample=host.querySelector('.answer-sample')
   sample.dataset.work=question.work
   sample.hidden=question.work==='None'
@@ -2275,7 +2281,7 @@ function questionBankDialog() {
 function markSummary() {
   const summary=totals(active.assessment)
   const contents=element('div','dialog-fields')
-  const pairs=[['Assessment total',summary.total],...active.assessment.sections.map(section=>[section.title||'Main section',summary.sections.get(section.id).total]),
+  const pairs=[['Test total',summary.total],...active.assessment.sections.map(section=>[section.title||'Main section',summary.sections.get(section.id).total]),
     ...Object.entries(summary.categories),['Uncategorized',Math.max(0,summary.total-Object.values(summary.categories).reduce((a,b)=>a+b,0))]]
   for (const [label,value] of pairs) contents.append(element('div','',`${label} · ${formatMarks(value)} marks`))
   for (const {question,label} of entries(active.assessment)) {
@@ -2392,7 +2398,7 @@ const actions={
   saveTemplate:()=>titleDialog('Save as template',active.title+' template',title=>{
     library.documents.push(copyDocument(active,title,true))
     saveLibraryChange()
-  }),
+  },'Save','Template name'),
   sample:()=>{
     if (!transientDrafts.has(active) || !samples.has(active)) addDocument(sampleTest())
     editor.commands.focus()
@@ -2405,9 +2411,9 @@ const actions={
   image:()=>chooseFile('image'),
   imageOptions:()=>{
     const selected=selectedAtom('image')
-    if (!selected) return notify('Select an image first')
+    if (!selected) return notify('Select a picture first')
     const {width,position,alt}=selected.attrs
-    openDialog('Image size and position',fields([
+    openDialog('Picture size and position',fields([
       num('width','Width (inches)',(width||320)/96,.25,12.5,'any'),field('position','Position',position,['Left','Center','Right']),field('alt','Alternative text',alt),
     ]),form=>editor.commands.updateAttributes('image',{width:Number(form.get('width'))*96,position:form.get('position'),alt:form.get('alt')}))
   },
@@ -2925,7 +2931,7 @@ $('guideButton').onclick=()=>{
   for (const [label,key] of [
     ['Find and replace',mod+'F'],['Select all in the editor',mod+'A'],
     ['Start an equation',mod+alt+'E'],['Move between equation slots','Tab or arrow keys'],
-    ['Move through the question outline','↑ / ↓'],['Open a focused question','Enter'],
+    ['Move through the question list','↑ / ↓'],['Open a focused question','Enter'],
     ['Remove a blank question or part','Backspace'],
 
     ['Print or save as PDF',mod+'P'],
@@ -2937,7 +2943,7 @@ $('guideButton').onclick=()=>{
   }
   shortcuts.append(element('h3','','Keyboard shortcuts'),keys)
   content.append(shortcuts)
-  const sample=element('button','secondary','Open sample assessment')
+  const sample=element('button','secondary','Open the sample test')
   sample.type='button'
   sample.onclick=()=>{closeDialog();actions.sample()}
   content.append(sample)
@@ -3026,7 +3032,7 @@ $('preferencesButton').onclick=()=>openDialog('Application preferences',fields([
   field('previewFit','Default preview zoom',preferences.previewFit||'width',[
     ['Fit width','width'],['Fit page','page'],['Actual size','actual'],
   ]),
-  {key:'showOutline',label:'Show assessment outline on desktop',type:'checkbox',value:preferences.showOutline!==false},
+  {key:'showOutline',label:'Show the sidebar on computers',type:'checkbox',value:preferences.showOutline!==false},
 ]),form=>{
   rememberWorkspace({previewFit:form.get('previewFit'),showOutline:form.has('showOutline')})
   applyPreferences()

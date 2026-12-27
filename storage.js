@@ -34,7 +34,7 @@ export function cleanPage(raw) {
     if (Number.isFinite(raw[key])) page[key]=Math.max(12,Math.min(230,raw[key]))
   return page
 }
-export function createDocument(title='Untitled assessment',doc=emptyDoc,page=defaultPage,template=false) {
+export function createDocument(title='Untitled test',doc=emptyDoc,page=defaultPage,template=false) {
   return {id:crypto.randomUUID(),title,doc,page:{...page},template,updated:Date.now()}
 }
 function readableTest(item) {
@@ -209,31 +209,31 @@ export function nativeFile(document) {
 }
 export function readNative(source,schema) {
   const data=JSON.parse(source)
-  if (data.format!=='qedraft' || data.version!==1 || data.doc?.type!=='doc') throw new Error('Choose a QEDraft version 1 document.')
+  if (data.format!=='qedraft' || data.version!==1 || data.doc?.type!=='doc') throw new Error('Choose a QEDraft version 1 test.')
   const content=validateDocument(data.doc,schema)
-  const imported=createDocument(String(data.title || 'Imported assessment').slice(0,120),content,cleanPage(data.page))
+  const imported=createDocument(String(data.title || 'Opened test').slice(0,120),content,cleanPage(data.page))
   if (data.assessment) imported.assessment=normalizeAssessmentMarks(validateAssessment(data.assessment,schema))
   return imported
 }
 function validateDocument(value,schema) {
   const doc=schema.nodeFromJSON(value)
-  if (doc.type!==schema.topNodeType) throw new Error('Invalid document content.')
+  if (doc.type!==schema.topNodeType) throw new Error('The test content is invalid.')
   doc.check()
   doc.descendants(node=>{
-    if (node.type.name==='image' && !safeImage(node.attrs.src)) throw new Error('The document contains an unsupported image.')
+    if (node.type.name==='image' && !safeImage(node.attrs.src)) throw new Error('The test contains an unsupported picture.')
     if (node.type.name==='question' && (![1,2,3].includes(node.attrs.level) ||
       !Number.isInteger(node.attrs.start) || node.attrs.start<0 || node.attrs.start>9999 ||
-      typeof node.attrs.format!=='string' || node.attrs.format.length>40)) throw new Error('The document contains invalid question numbering.')
+      typeof node.attrs.format!=='string' || node.attrs.format.length>40)) throw new Error('The test contains invalid question numbering.')
     if (node.type.name==='assessmentMark' && (!Number.isFinite(node.attrs.value) || node.attrs.value<0))
-      throw new Error('The document contains an invalid mark allocation.')
+      throw new Error('The test contains an invalid mark allocation.')
     if (node.type.name.startsWith('equation') && (typeof node.attrs.latex!=='string' || node.attrs.latex.length>10000))
-      throw new Error('The document contains an invalid equation.')
+      throw new Error('The test contains an invalid equation.')
     if (node.type.name==='text') {
       for (const mark of node.marks) {
         if (mark.type.name==='textStyle' && Object.values(mark.attrs).some(value=>value && !/^[a-zA-Z0-9 (),.%#-]{1,100}$/.test(value)))
-          throw new Error('The document contains unsupported text formatting.')
+          throw new Error('The test contains unsupported text formatting.')
         if (mark.type.name==='highlight' && mark.attrs.color && !/^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(mark.attrs.color))
-          throw new Error('The document contains an unsupported highlight.')
+          throw new Error('The test contains an unsupported highlight.')
       }
     }
   })
@@ -241,7 +241,7 @@ function validateDocument(value,schema) {
 }
 function validateAssessment(value,schema) {
   if (!Array.isArray(value.sections)||!value.sections.length||!Array.isArray(value.preface))
-    throw new Error('The assessment structure is invalid.')
+    throw new Error('The test structure is invalid.')
   const text=(value,limit)=>typeof value==='string'?value.slice(0,limit):''
   const choose=(value,options,fallback)=>options.includes(value)?value:fallback
   const numeric=(value,min,max,fallback)=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback
@@ -268,7 +268,7 @@ function validateAssessment(value,schema) {
   }
   return {
     sections:value.sections.map(raw=>{
-      if (!Array.isArray(raw?.questions)) throw new Error('The assessment section is invalid.')
+      if (!Array.isArray(raw?.questions)) throw new Error('The test section is invalid.')
       return {...freshSection(text(raw.title,100)),restartNumbering:raw.restartNumbering===true,questions:raw.questions.map(question=>readQuestion(question,1))}
     }),
     printStyle:cleanPrintStyle(value.printStyle),

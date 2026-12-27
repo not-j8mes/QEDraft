@@ -19,7 +19,7 @@ try {
   await page.getByRole('button',{name:'Help',exact:true}).click()
   assert.equal(await page.getByRole('heading',{name:'Using QEDraft'}).isVisible(),true)
   assert.equal(await page.getByRole('heading',{name:'Keyboard shortcuts'}).isVisible(),true)
-  assert.match(await page.locator('.guide-shortcuts').textContent(),/Move through the question outline/)
+  assert.match(await page.locator('.guide-shortcuts').textContent(),/Move through the question list/)
   await page.getByRole('button',{name:'Done',exact:true}).click()
   await page.locator('#assessmentSettings').click()
   assert.match(await page.locator('#setupHint').textContent(),/Turn fields on or off/)
@@ -37,7 +37,7 @@ try {
   await page.locator('#insertMenuToggle').focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('ArrowDown')
-  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Assessment mark total')
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Test mark total')
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#questionInsertMenu').isVisible(),false)
   for (const text of ['Draw a triangle.','Find the hypotenuse.']) {

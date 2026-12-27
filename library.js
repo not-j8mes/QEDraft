@@ -78,7 +78,7 @@ export function createLibrary({
       content.append(note)
     }
     render()
-    openDialog(templatesOnly?'Start from a test':'My tests',content,()=>{},'Done')
+    openDialog(templatesOnly?'Start from a template':'My tests',content,()=>{},'Done')
   }
   function downloadEditable() {
     if (!finishEditing()) return
