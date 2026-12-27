@@ -43,6 +43,7 @@ export function createDialogs({getEditor,finishEditing}) {
     applyButton.classList.toggle('primary',button!=='Delete')
     applyButton.classList.toggle('destructive',button==='Delete')
     applyButton.disabled=false
+    applyButton.removeAttribute('aria-busy')
     $('modalCancel').hidden=button==='Done'
     apply=onApply
     dialog.showModal()
@@ -64,6 +65,7 @@ export function createDialogs({getEditor,finishEditing}) {
       let result=apply(new FormData(form))
       if (result?.then) {
         applyButton.disabled=true
+        applyButton.setAttribute('aria-busy','true')
         result=await result
       }
       if (result!==false && dialog.open && opened===generation) close()
@@ -71,7 +73,10 @@ export function createDialogs({getEditor,finishEditing}) {
       if (opened!==generation || !dialog.open) return
       showError(error)
     } finally {
-      if (opened===generation) applyButton.disabled=false
+      if (opened===generation) {
+        applyButton.disabled=false
+        applyButton.removeAttribute('aria-busy')
+      }
     }
   })
   // An error about one field stays until that field is changed.

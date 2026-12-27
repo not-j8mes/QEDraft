@@ -53,6 +53,16 @@ function newDraft() {
   transientDrafts.add(draft)
   return draft
 }
+// The sample is saved only once it is changed, so looking at it leaves nothing in My tests.
+const samples=new WeakSet()
+function sampleTest() {
+  let title=sample.title
+  for (let copy=2;library.documents.some(item=>item.title===title);copy++) title=sample.title+' '+copy
+  const test=createDocument(title,sample.doc,cleanPage(sample.page))
+  transientDrafts.add(test)
+  samples.add(test)
+  return test
+}
 let active=library.documents.find(item=>item.id===library.active) || library.documents.find(item=>!item.template) || newDraft()
 let activeDirty=false, libraryDirty=false
 const selectionByQuestion=new Map()
@@ -141,6 +151,13 @@ function notify(message,action,duration=action?8000:5000) {
     notice.append(button)
   }
   noticeTimer=setTimeout(clearNotice,duration)
+}
+// Stays until the work is done, then clearNotice or the next notice replaces it.
+// Waiting for a drawn frame lets it appear before work that holds up the page.
+function showProgress(message) {
+  clearNotice()
+  $('appNotice').append(element('span','busy-notice',message))
+  return new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve)))
 }
 function saveStatus(message,state='saved') {
   const status=$('saveState')
@@ -799,7 +816,7 @@ function switchDocument(next,saveSelection=true) {
   library.active=transientDrafts.has(active)?null:active.id
   $('propertyFields').dataset.question=''
   testName.show()
-  if (transientDrafts.has(active) && !active.assessment.titleDesign) {
+  if (transientDrafts.has(active) && !samples.has(active) && !active.assessment.titleDesign) {
     const items=titleSpecs.map(([key,,value])=>({
       key,value:key==='assessmentTitle'?'':value,enabled:key==='student'||key==='marks',
       alignment:'auto',linked:key==='marks',bold:key==='assessmentTitle',size:'',
@@ -829,7 +846,7 @@ function switchDocument(next,saveSelection=true) {
     $('saveProblem').hidden=false
     $('saveProblemMessage').textContent='Saved tests could not be read. Automatic saving is paused.'
     saveStatus('Saved tests unavailable','error')
-  } else if (transientDrafts.has(active)) saveStatus('New test','pending')
+  } else if (transientDrafts.has(active)) saveStatus(samples.has(active)?'Sample, not saved':'New test','pending')
   else if (!libraryDirty && library.documents.includes(active)) saveStatus('Saved in this browser')
   return true
 }
@@ -1000,8 +1017,9 @@ const review=createReviewPanel({
   setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
-  library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>mathEditor.finish(),addDocument,switchDocument,copyDocument,
-  saveLibraryChange,notify,questionText,partMarkText,
+  library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>mathEditor.finish(),
+  addDocument,switchDocument,copyDocument,run:name=>actions[name](),
+  saveLibraryChange,questionText,partMarkText,
 })
 const findDialog=createFind({
   getAssessment:()=>active.assessment,getSchema:()=>editor.schema,getSelectedQuestion:()=>selectedId,openDialog,dialogValue,
@@ -1150,7 +1168,7 @@ async function downloadWord() {
   const style=getComputedStyle(document.documentElement)
   const margins={top:parseFloat(style.getPropertyValue('--mt'))||page.top,
     bottom:parseFloat(style.getPropertyValue('--mb'))||page.bottom}
-  notify('Preparing Word file…')
+  await showProgress('Preparing Word file…')
   try {
     const {exportWordFile,wordEquationFallbacks}=await import('./word-export.js')
     const fallback=await wordEquationFallbacks(doc)
@@ -1162,6 +1180,7 @@ async function downloadWord() {
       const body=element('div','dialog-fields')
       body.append(element('p','','Word will show some equations as editable source text. Page breaks may change. Use Review & print to preserve the printed appearance.'),
         element('p','',[...new Set(labels)].join(', ')))
+      clearNotice()
       openDialog('Check Word download',body,()=>saveWord(),'Download for Word')
     } else await saveWord()
     async function saveWord() {
@@ -1177,6 +1196,7 @@ async function downloadWord() {
     }
   } catch (error) {
     console.error(error)
+    clearNotice()
     const body=element('div','dialog-fields')
     const backup=element('button','','Download a backup')
     backup.type='button'
@@ -1202,14 +1222,18 @@ $('fileInput').onchange=async event=>{
     if (fileMode==='import') {
       if (file.size>12_000_000) throw new Error('Choose a QEDraft file smaller than 12 MB.')
       if (!/\.qedraft$/i.test(file.name)) throw new Error('Choose the file ending in .qedraft that you downloaded from QEDraft.')
+      await showProgress(`Opening “${file.name}”…`)
       let imported
       try {imported=readNative(await file.text(),editor.schema)}
       catch {throw new Error('This backup could not be read. Your current test is still open. Choose another backup.')}
+      clearNotice()
       if (!addDocument(imported)) return
       editor.commands.focus()
       return
     }
     if (file.size>2_000_000) throw new Error('Choose an image smaller than 2 MB.')
+    const target=active
+    await showProgress(`Adding “${file.name}”…`)
     const source=await new Promise((resolve,reject)=>{
       const reader=new FileReader()
       reader.onload=()=>resolve(reader.result)
@@ -1217,8 +1241,10 @@ $('fileInput').onchange=async event=>{
       reader.readAsDataURL(file)
     })
     if (!safeImage(source)) throw new Error('Choose a PNG, JPEG, GIF, WebP, AVIF, or BMP image.')
-    insert({type:'image',attrs:{src:source,alt:file.name,width:320}})
+    clearNotice()
+    if (active===target) insert({type:'image',attrs:{src:source,alt:file.name,width:320}})
   } catch (error) {
+    clearNotice()
     showError(error.message,'file',{label:'Choose another file',run:()=>chooseFile(mode)})
     $('appError').querySelector('button').focus()
   }
@@ -2342,7 +2368,7 @@ function changeHistory(direction) {
 }
 const actions={
   undo:()=>changeHistory('undo'),redo:()=>changeHistory('redo'),
-  new:()=>{if (!transientDrafts.has(active)) addDocument(newDraft());editor.commands.focus();return true},
+  new:()=>{if (!transientDrafts.has(active) || samples.has(active)) addDocument(newDraft());editor.commands.focus();return true},
   open:()=>chooseDocument(),
   openTemplate:()=>chooseDocument(true),
   duplicate:()=>titleDialog('Make a copy',active.title+' copy',title=>addDocument(copyDocument(active,title)),'Create copy'),
@@ -2365,7 +2391,10 @@ const actions={
     library.documents.push(copyDocument(active,title,true))
     saveLibraryChange()
   }),
-  sample:()=>{addDocument(createDocument(sample.title,sample.doc,cleanPage(sample.page)));editor.commands.focus()},
+  sample:()=>{
+    if (!transientDrafts.has(active) || !samples.has(active)) addDocument(sampleTest())
+    editor.commands.focus()
+  },
   find:findDialog,
   selectall:()=>editor.chain().focus().selectAll().run(),
   zoomout:()=>setZoom(zoom-10),zoomin:()=>setZoom(zoom+10),zoomreset:()=>setZoom(100),

@@ -12,9 +12,23 @@ export function downloadFile(data,filename) {
 
 // My tests, templates, recently deleted tests and backups.
 export function createLibrary({
-  library,getDocument,openDialog,closeDialog,finishEditing,addDocument,switchDocument,copyDocument,
-  saveLibraryChange,notify,questionText,partMarkText,
+  library,getDocument,openDialog,closeDialog,finishEditing,addDocument,switchDocument,copyDocument,run,
+  saveLibraryChange,questionText,partMarkText,
 }) {
+  // An empty list says why it is empty and offers what to do next.
+  function emptyState(message,...actions) {
+    const empty=element('div','test-library-empty')
+    const buttons=element('div','modal-tools')
+    for (const [label,action] of actions) {
+      const button=element('button','secondary',label)
+      button.type='button'
+      button.onclick=action
+      buttons.append(button)
+    }
+    empty.append(element('p','',message),buttons)
+    return empty
+  }
+  const leaveFor=action=>()=>{closeDialog();run(action)}
   function chooseDocument(templatesOnly=false) {
     const content=element('div','test-library')
     const search=element('input')
@@ -41,9 +55,16 @@ export function createLibrary({
         }
         list.append(row)
       }
-      if (!matches.length) list.append(element('p','','No tests found.'))
+      if (matches.length) return
+      if (current.length) list.append(emptyState(`No ${templatesOnly?'templates':'tests'} match “${search.value.trim()}”.`,
+        ['Clear search',()=>{search.value='';render();search.focus()}]))
+      else if (templatesOnly) list.append(emptyState('No templates yet. Save a test as a template to start new tests from it.',
+        ['Save this test as a template…',leaveFor('saveTemplate')]))
+      else list.append(emptyState('No saved tests yet. A test is saved here as soon as you change it.',
+        ['Start writing',()=>closeDialog()],['Open the sample test',leaveFor('sample')],['Open a backup…',leaveFor('import')]))
     }
     search.oninput=render
+    search.hidden=!current.length
     content.append(search,list)
     if (library.damaged?.length) {
       const count=library.damaged.length
@@ -66,7 +87,12 @@ export function createLibrary({
   }
   function recentlyDeleted() {
     const host=element('div','test-library-list')
-    host.append(element('p','','Recently deleted tests still use browser storage.'))
+    const note=element('p','','Recently deleted tests still use browser storage.')
+    const showEmpty=()=>{
+      if (!library.deleted?.length) note.textContent='Nothing here. Tests you delete stay here until you permanently remove them.'
+    }
+    host.append(note)
+    showEmpty()
     for (const item of library.deleted||[]) {
       const row=element('div','test-library-row')
       const name=element('strong','',item.title)
@@ -76,8 +102,15 @@ export function createLibrary({
         library.deleted=library.deleted.filter(test=>test!==item)
         library.documents.push(item)
         saveLibraryChange()
-        row.remove()
-        notify('Test restored to My tests.')
+        showEmpty()
+        const open=element('button','','Open '+item.title)
+        open.type='button'
+        open.onclick=()=>{if (switchDocument(item)) closeDialog()}
+        name.textContent=`“${item.title}” is back in ${item.template?'your templates':'My tests'}.`
+        name.setAttribute('role','status')
+        restore.remove()
+        remove.remove()
+        if (!item.template) {row.append(open);open.focus()}
       }
       const remove=element('button','','Permanently remove…')
       remove.type='button'

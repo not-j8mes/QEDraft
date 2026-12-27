@@ -9,7 +9,7 @@ export function createReviewPanel({
   getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,showError,clearError,selectQuestion,
   focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
 }) {
-  let reviewing=false, preparing=false, assetIssue=''
+  let reviewing=false, preparing=false, checked=false, assetIssue=''
   let previewBeforeReview=false, cleanBeforeReview=false
   // With room beside the page the checks stay open; otherwise they start as one line.
   const roomForChecks=matchMedia('(min-width: 901px)')
@@ -75,8 +75,8 @@ export function createReviewPanel({
     }):[]
     if (overflowing.length) validation.append(element('p','','Check content width on page '+overflowing.join(', ')+'.'))
     const count=issues.length+(overflowing.length?1:0)+(assetIssue?1:0)
-    $('reviewSummaryHeading').textContent='Marks and layout checks'+(!reviewing?'':count?` · ${count} to check`:splitRows||continues.length?' · Suggestions':' · No problems')
-    if (!issues.length&&!splitRows&&!continues.length&&!overflowing.length&&!assetIssue) validation.append(element('p','','No issues found.'))
+    $('reviewSummaryHeading').textContent='Marks and layout checks'+(!reviewing?'':!checked?' · Checking…':count?` · ${count} to check`:splitRows||continues.length?' · Suggestions':' · No problems')
+    if (!issues.length&&!splitRows&&!continues.length&&!overflowing.length&&!assetIssue&&(checked||!reviewing)) validation.append(element('p','','No issues found.'))
   }
   function leaveReview() {
     if (!reviewing) return
@@ -111,7 +111,16 @@ export function createReviewPanel({
     assetIssue=assets.some(result=>result.status==='rejected')?
       'Some images, equations or diagrams could not load. Check the printed pages before continuing.':''
     getPaginator().preparePrint()
+    checked=true
     renderReviewSummary()
+  }
+  function setPreparing(value) {
+    preparing=value
+    $('reviewPrint').disabled=$('reviewPdf').disabled=value
+    $('reviewPrint').textContent=value?'Preparing…':'Print'
+    $('reviewProgress').textContent=value?'Preparing the printed pages…':''
+    if (value) $('reviewActions').setAttribute('aria-busy','true')
+    else $('reviewActions').removeAttribute('aria-busy')
   }
   async function openReview() {
     if (preparing || !finishEditing()) return
@@ -131,30 +140,27 @@ export function createReviewPanel({
     $('expandPreview').hidden=true
     if (!previewBeforeReview) fitPreview(true)
     $('backToWriting').focus()
-    preparing=true
-    $('reviewPrint').disabled=$('reviewPdf').disabled=true
-    $('reviewActions').setAttribute('aria-busy','true')
+    checked=false
+    setPreparing(true)
+    renderReviewSummary()
     try {
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
       await prepareReview()
       clearError('print')
     }
     catch {showError('The printed pages could not be prepared. Return to writing and try again.','print')}
-    finally {
-      preparing=false
-      $('reviewPrint').disabled=$('reviewPdf').disabled=false
-      $('reviewActions').removeAttribute('aria-busy')
-    }
+    finally {setPreparing(false)}
   }
   async function print() {
     if (preparing || !finishEditing()) return
-    preparing=true
+    setPreparing(true)
     try {
       await prepareReview()
       clearError('print')
+      setPreparing(false)
       window.print()
     } catch {showError('The printed pages could not be prepared. Try again or download a backup.','print')}
-    finally {preparing=false}
+    finally {setPreparing(false)}
   }
   function printWithInstructions(pdf) {
     const message=pdf
