@@ -82,7 +82,7 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 
 **Do not change:** appearance, wording or storage format.
 
-### Phase 1. Foundation and design system
+### Phase 1. Foundation and design system (done 2026-12-26)
 
 | Step | Files | Done when |
 | --- | --- | --- |
@@ -94,6 +94,8 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 | 1.6 Shared control sizes and primary button | `theme.css`, `styles.css` | Print button is at least 4.5:1. Touch controls are at least 44 × 44 px (U9) |
 
 **Do not change:** print rules, `.document` styles or page layout. Do 1.1–1.4 before any visual work.
+
+**Found while doing this, for step 2.3:** larger touch controls push typing further down on phones, so U8 is slightly worse until then. At 320 px the **My tests** menu runs off the left edge (already so before Phase 1).
 
 ### Phase 2. Core flows
 
