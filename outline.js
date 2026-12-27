@@ -40,7 +40,7 @@ export function presentQuestion(container,question,schema) {
       renderMath(math,node.attrs.latex)
       const unit=element('span','outline-equation-unit')
       const previous=pieces.at(-1)
-      const opening=previous?.nodeType===Node.TEXT_NODE && previous.data.match(/[(\[{]+$/)
+      const opening=previous?.nodeType===Node.TEXT_NODE && previous.data.match(/[([{]+$/)
       if (opening) {
         previous.deleteData(opening.index,opening[0].length)
         unit.append(document.createTextNode(opening[0]))
@@ -136,7 +136,7 @@ export function renderOutline({
       const expand=element('button','outline-expand')
       expand.append(interfaceIcon(collapsedQuestions.has(question.id)?ChevronRight:ChevronDown,14))
       expand.type='button'
-      expand.setAttribute('aria-label',collapsedQuestions.has(question.id)?'Expand subquestions':'Collapse subquestions')
+      expand.setAttribute('aria-label',collapsedQuestions.has(question.id)?'Show parts':'Hide parts')
       expand.setAttribute('aria-expanded',!collapsedQuestions.has(question.id))
       expand.onclick=()=>{
         if (!collapsedQuestions.delete(question.id)) collapsedQuestions.add(question.id)

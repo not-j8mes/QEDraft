@@ -1,3 +1,5 @@
+import {fieldError} from './dom.js'
+
 const ns = 'http://www.w3.org/2000/svg'
 let engine, loading
 
@@ -23,20 +25,24 @@ function svgElement(tag, attrs, value) {
   return element
 }
 export function validateGraphic(spec) {
-  if (!graphicKinds.includes(spec.kind)) throw new Error('Choose a graphic type.')
+  if (!graphicKinds.includes(spec.kind)) throw fieldError('Choose a graphic type.','kind')
   const numbers = ['width','height','xmin','xmax','ymin','ymax','step','sides','angle']
-  if (!numbers.every(key => Number.isFinite(spec[key]))) throw new Error('Use finite numbers for the graphic dimensions.')
-  if (spec.width < 100 || spec.width > 1200 || spec.height < 65 || spec.height > 650) throw new Error('Use a width of 100–1200 px and height of 65–650 px.')
-  if (spec.xmin >= spec.xmax || spec.ymin >= spec.ymax || spec.step < .000001 ||
+  const unusable = numbers.find(key => !Number.isFinite(spec[key]))
+  if (unusable) throw fieldError('Enter a number.',unusable)
+  if (spec.width < 100 || spec.width > 1200) throw fieldError('Use a width from 1.05 to 12.5 inches.','width')
+  if (spec.height < 65 || spec.height > 650) throw fieldError('Use a height from 0.7 to 6.75 inches.','height')
+  if (spec.xmin>=spec.xmax) throw fieldError('The largest x value must be greater than the smallest.','xmax')
+  if (spec.ymin>=spec.ymax) throw fieldError('The largest y value must be greater than the smallest.','ymax')
+  if (spec.step < .000001 ||
       [spec.xmin,spec.xmax,spec.ymin,spec.ymax].some(value=>Math.abs(value)>100000) ||
       (spec.xmax - spec.xmin) / spec.step > 80 || (spec.ymax - spec.ymin) / spec.step > 80)
-    throw new Error('Use increasing axis ranges and an increment that gives at most 80 divisions.')
-  if (spec.sides < 3 || spec.sides > 12 || !Number.isInteger(spec.sides) || spec.angle < 10 || spec.angle > 170)
-    throw new Error('Use 3–12 sides and an angle of 10–170 degrees.')
+    throw fieldError('Use a larger tick increment. The axes can have up to 80 divisions.','step')
+  if (spec.sides < 3 || spec.sides > 12 || !Number.isInteger(spec.sides)) throw fieldError('Use 3 to 12 sides.','sides')
+  if (spec.angle < 10 || spec.angle > 170) throw fieldError('Use an angle from 10 to 170 degrees.','angle')
   if (spec.kind === 'Function graph') {
     const expression = parseFunction(spec.expression)
     if (!expression.isValid || expression.symbols.some(symbol => !['x','Pi','ExponentialE','ImaginaryUnit'].includes(symbol)))
-      throw new Error('Enter a valid function of x, such as x^2 or \\sin(x).')
+      throw fieldError('Enter a valid function of x, such as x^2 or \\sin(x).','expression')
   }
 }
 export function drawGraphic(spec) {

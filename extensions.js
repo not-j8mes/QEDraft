@@ -5,6 +5,7 @@ import {renderMath} from './math-runtime.js'
 import { stripMathPlaceholders } from './math-notation.js'
 import { assessment, markText } from './model.js'
 import { drawGraphic, drawWork, graphicDefaults, prepareGraphic, validateGraphic } from './graphics.js'
+import {cleanDividerColor} from './subquestion-layout.js'
 
 function storedAttrs(defaults) {
   return Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,{
@@ -91,6 +92,7 @@ export const WorkingSpace=atom('workingSpace','working-space',{kind:'Blank',heig
   dom.replaceChildren(drawWork(attrs.kind,height))
 })
 export const PageBreak=atom('pageBreak','page-break',{},false,dom=>{
+  dom.setAttribute('role','separator')
   dom.setAttribute('aria-label','Page break')
 })
 export const TabCharacter=Node.create({
@@ -150,7 +152,7 @@ export const SubquestionRow=Node.create({
     const {weights,columnGap,rowGap,alignment}=node.attrs
     const template=(Array.isArray(weights)?weights:[1]).slice(0,4).map(value=>`minmax(0,${Number(value)||1}fr)`).join(' ')
     return ['div',mergeAttributes(HTMLAttributes,{class:'subquestion-row','data-row-alignment':alignment,'data-grid-borders':node.attrs.borders,'data-grid-separators':node.attrs.separators,
-      style:`grid-template-columns:${template};column-gap:${Number(columnGap)||0}px;--layout-column-gap:${Number(columnGap)||0}px;--layout-columns:${Array.isArray(weights)?weights.length:1};--divider-weight:${Number(node.attrs.dividerWeight)||1}px;--divider-color:${node.attrs.dividerColor||'#000000'};margin-bottom:${Number(rowGap)||0}px`}),0]
+      style:`grid-template-columns:${template};column-gap:${Number(columnGap)||0}px;--layout-column-gap:${Number(columnGap)||0}px;--layout-columns:${Array.isArray(weights)?weights.length:1};--divider-weight:${Number(node.attrs.dividerWeight)||1}px;--divider-color:${cleanDividerColor(node.attrs.dividerColor)};margin-bottom:${Number(rowGap)||0}px`}),0]
   },
 })
 export const SubquestionCell=Node.create({

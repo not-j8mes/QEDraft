@@ -1,7 +1,7 @@
-import {$,element,control,fields,field,num} from './dom.js'
+import {element,control,explainInvalid,fields,field,num} from './dom.js'
 import {cleanMarkDisplay} from './authoring.js'
 import {cleanSubquestionLayout} from './subquestion-layout.js'
-import {cleanPrintStyle,markFormats,pageSizes,printStyleFields} from './model.js'
+import {cleanPrintStyle,fonts,markFormats,pageSizes,printStyleFields} from './model.js'
 
 export const markPositions=[['Right margin','right'],['After question text','end'],['Separate line','line']]
 export const markStyles=[...markFormats,'Hidden'].map((label,index)=>[label.replace('4','X'),String(index)])
@@ -15,13 +15,14 @@ export function createSetupPanels({
       if (!panel.checkValidity()) return
       callback(new FormData(panel))
     }
+    explainInvalid(panel)
     panel.addEventListener('input',apply)
     panel.addEventListener('change',apply)
   }
   function mountMarkDisplay(panel) {
     const data=getDocument().assessment
     const rules=cleanMarkDisplay(data.markDisplay)
-    const tiers=['Main question totals','Subquestion allocations','Nested subquestion allocations']
+    const tiers=['Main question totals','Marks for parts','Marks for smaller parts']
     const groups=rules.map((rule,index)=>{
       const group=element('fieldset','settings-group mark-display-group')
       group.append(element('legend','',tiers[index]),fields([
@@ -62,7 +63,7 @@ export function createSetupPanels({
   function mountTypographyPanel(panel) {
     const data=getDocument().assessment
     liveFields(panel,[
-      field('font','Default font',data.font,[...$('fontFamily').options].map(item=>item.value)),
+      field('font','Default font',data.font,fonts),
       num('size','Default text size (pt)',data.size,6,36),
       num('mathScale','Math size (% of body text)',cleanPrintStyle(data.printStyle).mathScale,80,180),
       num('tab','Tab interval (inches)',+(getDocument().page.tab/96).toFixed(2),.125,2.39,'any'),
@@ -85,10 +86,12 @@ export function createSetupPanels({
       updateAssessment()
     }
     panel.append(numbering)
-    for (const [index,label,options] of [
-      [0,'Subquestion numbering',[['a)  b)  c)','%a)'],['a.  b.  c.','%a.'],['(a)  (b)  (c)','(%a)']]],
-      [1,'Nested numbering',[['i)  ii)  iii)','%i)'],['i.  ii.  iii.','%i.'],['(i)  (ii)  (iii)','(%i)']]],
-    ]) {
+    /** @type {[number,string,string[][]][]} */
+    const partStyles=[
+      [0,'Part numbering',[['a)  b)  c)','%a)'],['a.  b.  c.','%a.'],['(a)  (b)  (c)','(%a)']]],
+      [1,'Smaller part numbering',[['i)  ii)  iii)','%i)'],['i.  ii.  iii.','%i.'],['(i)  (ii)  (iii)','(%i)']]],
+    ]
+    for (const [index,label,options] of partStyles) {
       const setting=control(field('partNumbering',label,data.partNumbering?.[index]||options[0][1],options))
       setting.querySelector('select').onchange=event=>{
         data.partNumbering ||= []
@@ -106,7 +109,7 @@ export function createSetupPanels({
       for (const button of presets.children) button.setAttribute('aria-pressed',button.dataset.preset===preset)
       updateAssessment()
     })
-    panel.append(element('h3','','Default subquestion layout'),presets)
+    panel.append(element('h3','','Default part layout'),presets)
     const defaults=cleanSubquestionLayout(data.subquestionDefaults)
     const gaps=fields([num('columnGap','Default column gap (pt)',defaults.columnGap*.75,0,48,'any'),
       num('rowGap','Default grid row gap (pt)',defaults.rowGap*.75,0,72,'any')],true)

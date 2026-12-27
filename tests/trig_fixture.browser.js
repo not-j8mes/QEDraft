@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict'
-import {existsSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {chromium} from 'playwright-core'
 import {applyLayout} from './trig-layout.js'
 import {applyHeaders} from './trig-headers.js'
 const binary=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||binary})
-const out='output/pdf'
+// Set QEDRAFT_OUTPUT=output/pdf to regenerate the committed examples on purpose.
+const source='output/pdf'
+const out=process.env.QEDRAFT_OUTPUT||mkdtempSync(tmpdir()+'/qedraft-trig-')
 mkdirSync(out,{recursive:true})
 try {
  const page=await browser.newPage({viewport:{width:1500,height:1000},acceptDownloads:true})
  const errors=[]; page.on('pageerror',e=>errors.push(e.message))
  await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'})
- const menu=async(name,action)=>{await page.locator('.top-actions').getByRole('button',{name,exact:true}).click(); await page.locator(`.menu-wrap.open [data-action="${action}"]`).first().click()}
- await page.locator('.top-actions').getByRole('button',{name:'File',exact:true}).click()
- await page.getByRole('button',{name:'Import .qedraft…',exact:true}).click()
- await page.locator('#fileInput').setInputFiles(`${out}/MCR3U Trigonometry Part 1.qedraft`)
+ await page.locator('.top-actions').getByRole('button',{name:'My tests',exact:true}).click()
+ await page.getByRole('button',{name:'Open a backup…',exact:true}).click()
+ await page.locator('#fileInput').setInputFiles(`${source}/MCR3U Trigonometry Part 1.qedraft`)
+ await page.locator('#previewToggle').click()
  await page.waitForTimeout(1200)
  console.log('Imported title/rows/pages:',await page.locator('#docName').inputValue(),await page.locator('.outline-row').count(),await page.locator('#sheets .sheet').count(),await page.locator('[role=alert]').allTextContents())
  const roots=page.locator('#outlineItems .outline-row[data-level]')
@@ -34,7 +37,7 @@ try {
    const editor=page.locator('#editor .ProseMirror')
    const selected=await editor.evaluate(node=>{
      const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT); let text
-     while(text=walker.nextNode()){const match=text.textContent.match(/\s*\[\d+(?:\s+marks?)?\]\s*$/i);if(match){const hard=text.previousSibling?.tagName==='BR'||Boolean(text.previousSibling?.classList?.contains('hard-break'));node.focus();const range=document.createRange();range.setStart(text,match.index);range.setEnd(text,text.length);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);return hard?'hard':true}}
+     while((text=walker.nextNode())){const match=text.textContent.match(/\s*\[\d+(?:\s+marks?)?\]\s*$/i);if(match){const hard=text.previousSibling?.tagName==='BR'||Boolean(text.previousSibling?.classList?.contains('hard-break'));node.focus();const range=document.createRange();range.setStart(text,match.index);range.setEnd(text,text.length);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);return hard?'hard':true}}
      return false
    })
    if(selected) {await page.keyboard.press('Backspace');if(i===12||selected==='hard')await page.keyboard.press('Backspace')}
@@ -63,9 +66,10 @@ try {
  assert.equal(savedQuestions[8].content.content.length,2)
  const wordDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Export',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="exportWord"]').click(); const word=await wordDownload
  await word.saveAs(`${out}/MCR3U Trigonometry Part 1 - linked labels.docx`)
- await page.evaluate(()=>{window.print=()=>{}}); await page.getByRole('button',{name:'Print / PDF'}).click()
+ await page.evaluate(()=>{window.print=()=>{}}); await page.locator('#printBtn').click()
+ await page.locator('#reviewPrint:enabled').waitFor()
  const pdf=await page.pdf({preferCSSPageSize:true}); assert(pdf.length>5000)
- const {writeFileSync}=await import('node:fs'); writeFileSync(`${out}/MCR3U Trigonometry Part 1 - linked labels.pdf`,pdf)
+ writeFileSync(`${out}/MCR3U Trigonometry Part 1 - linked labels.pdf`,pdf)
  await page.locator('#fileInput').setInputFiles(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`)
  await page.waitForTimeout(1200)
  assert((await page.locator('#sheets').innerText()).includes('MCR3U'))

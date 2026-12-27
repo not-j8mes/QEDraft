@@ -94,6 +94,7 @@ export function entries(data) {
   const result=[]
   const counters=[0,0,0]
   for (const section of data.sections) {
+    if (section.restartNumbering) counters[0]=0
     const visit=(items,parent=null,level=1)=>{
       counters[level-1]=level===1 ? counters[0] : 0
       for (const question of items) {
@@ -152,9 +153,13 @@ export function totals(data) {
   }
   return {...all,sections}
 }
+export function markSignature(question) {
+  const values=item=>[item.marks,item.unmarked===true,(item.allocations||[]).map(mark=>mark.value),item.children.map(values)]
+  return JSON.stringify(values(question))
+}
 export function markIssue(question) {
   const {total,calculated,manual}=questionMarks(question)
-  if (manual && question.children.length && Math.abs(total-calculated)>0.000001)
+  if (manual && question.children.length && Math.abs(total-calculated)>0.000001 && question.acceptedMarks!==markSignature(question))
     return `Manual total ${Number(total.toFixed(6))} differs from calculated total ${Number(calculated.toFixed(6))} marks.`
   if (!total && !question.children.length && !question.unmarked)
     return manual || question.allocations.length ? 'Zero marks assigned.' : 'Marks are unassigned.'
@@ -194,7 +199,7 @@ export function composeAssessment(data,draft) {
     if (node.type==='paragraph'||node.type==='heading') node.attrs={qePart:'title',...node.attrs}
   })
   const rules=cleanMarkDisplay(data.markDisplay)
-  const render=(question,level,skipBreak=false)=>{
+  const render=(question,level,skipBreak=false,restart=0)=>{
     const rule=rules[level-1]
     const format=question.markOverride?question.markFormat:rule.format
     const placement=question.markOverride?question.markPlacement:rule.placement
@@ -244,12 +249,12 @@ export function composeAssessment(data,draft) {
     else if (question.work!=='None') children.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
     if (!grouped) children.push(...childLayout)
     const formatPattern=question.format || (level===1?data.numbering:data.partNumbering?.[level-2]) || ''
-    const block={type:'question',attrs:{level,start:question.start||0,format:formatPattern,qeId:question.id,grouped,keep:question.keep},content:children}
+    const block={type:'question',attrs:{level,start:question.start||restart,format:formatPattern,qeId:question.id,grouped,keep:question.keep},content:children}
     return breakBefore ? [{type:'pageBreak'},block] : [block]
   }
   for (const section of data.sections) {
     if (section.title) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},content:[{type:'text',text:section.title}]})
-    for (const question of section.questions) blocks.push(...render(question,1))
+    section.questions.forEach((question,index)=>blocks.push(...render(question,1,false,index===0&&section.restartNumbering?1:0)))
   }
   const total=Number(totals(data).total.toFixed(6))
   visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={...node.attrs,value:total}})

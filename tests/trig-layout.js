@@ -20,7 +20,7 @@ export async function applyLayout(page) {
   await sameRow.uncheck()
   await page.waitForFunction(()=>document.querySelectorAll('#sheets .column-layout.title-fields').length===0)
   await sameRow.check()
-  await page.getByRole('button',{name:'Back to questions'}).click()
+  await page.getByRole('button',{name:'Done'}).click()
 
   // Update only top-level questions 3, 5, and 8. Q1 stays stacked.
   const parents=page.locator('#outlineItems .outline-row[data-level="1"]')

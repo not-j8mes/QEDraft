@@ -4,6 +4,7 @@ export const layoutPresets=[
 ]
 const counts={stacked:1,two:2,three:3,four:4,'two-full':2,'full-two':2}
 const clamp=(value,min,max,fallback)=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback
+export const cleanDividerColor=color=>/^#[0-9a-f]{6}$/i.test(color)?color:'#000000'
 export function cleanSubquestionLayout(value) {
   const raw=value||{}
   const preset=layoutPresets.some(([id])=>id===raw.preset)?raw.preset:'stacked'
@@ -11,7 +12,7 @@ export function cleanSubquestionLayout(value) {
   const weights=Array.from({length:columns},(_,index)=>clamp(raw.weights?.[index],.1,20,1))
   return {preset,columns,weights,columnGap:clamp(raw.columnGap,0,64,20),rowGap:clamp(raw.rowGap,0,96,8),
     alignment:raw.alignment==='equal'?'equal':'independent',borders:raw.borders===true,separators:raw.separators===true,
-    dividerWeight:clamp(raw.dividerWeight,.25,8,1),dividerColor:/^#[0-9a-f]{6}$/i.test(raw.dividerColor||'')?raw.dividerColor:'#000000'}
+    dividerWeight:clamp(raw.dividerWeight,.25,8,1),dividerColor:cleanDividerColor(raw.dividerColor)}
 }
 export function cleanSubquestionCell(value) {
   return {span:value?.span==='full'?'full':Math.trunc(clamp(value?.span,1,4,1)),newRow:value?.newRow===true}

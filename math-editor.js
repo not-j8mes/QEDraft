@@ -50,7 +50,7 @@ const draftKey=new PluginKey('equationDraft')
 const equationTypes=['equationInline','equationBlock']
 const historyKey='qedraft.math.symbols'
 const get=id=>document.getElementById(id)
-const mathArea='.math-commands,.math-popover,.inline-equation-editor,.ML__keyboard'
+const mathArea='.math-commands,.math-popover,.inline-equation-editor,.equation-draft-actions,.ML__keyboard'
 const isEquation=node=>equationTypes.includes(node?.type.name)
 
 export const InlineEquationEditor=Extension.create({
@@ -112,7 +112,7 @@ function readHistory() {
   } catch { return {} }
 }
 
-export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify}) {
+export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError}) {
   const commands=document.querySelector('.math-commands')
   const palette=get('mathPalette')
   const categories=get('mathCategories')
@@ -243,6 +243,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     return content ? {questionId:draft.questionId,content} : null
   }
 
+  /** @param {{cancel?:boolean,focus?:boolean,before?:boolean,remove?:boolean,mapPosition?:(mapping:any)=>void}} [options] */
   function finish({cancel=false,focus=false,before=false,remove=false,mapPosition}={}) {
     if (!draft) {
       pendingOpen++
@@ -254,12 +255,14 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     const range=draftKey.getState(target.state)
     const value=result(session)
     if (!cancel && !remove && value.latex.length>10000) {
-      notify('Use an expression under 10,000 characters.')
+      showError('Use an expression under 10,000 characters.','equation')
       return false
     }
+    clearError('equation')
     if (remove) value.latex=''
     draft=null
     session.slotObserver.disconnect()
+    session.controls.remove()
     closePopovers()
     commands.classList.remove('math-active')
     if (window.mathVirtualKeyboard?.visible) window.mathVirtualKeyboard.hide()
@@ -280,7 +283,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     let changed=false
     chain.command(({tr})=>{
       changed=tr.docChanged
-      if (changed) closeHistory(tr)
+      if (changed) closeHistory(tr).setMeta('qedraftEquation',true)
       mapPosition?.(tr.mapping)
       return true
     }).run()
@@ -337,12 +340,13 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
       loadMath().then(()=>{
         if (request!==pendingOpen) return
         commands.removeAttribute('aria-busy')
+        clearError('equation')
         if (target===getEditor() && questionId===getQuestionId() &&
             (nodeElement ? nodeElement.isConnected : selection.eq(target.state.selection))) open(item,nodeElement,point)
       }).catch(()=>{
         if (request!==pendingOpen) return
         commands.removeAttribute('aria-busy')
-        notify('Unable to load the equation editor. Try again.')
+        showError('Unable to load the equation editor. Try again.','equation')
       })
       return true
     }
@@ -387,9 +391,34 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
     source.rows=2
     source.maxLength=10000
     source.hidden=true
+    const controls=document.createElement('span')
+    controls.className='equation-draft-actions'
+    const message=document.createElement('span')
+    message.setAttribute('role','status')
+    /** @type {[string,()=>void][]} */
+    const choices=[
+      ['Next box',()=>{math.focus();math.executeCommand('moveToNextPlaceholder')}],
+      ['Done',()=>{
+        const value=source.hidden?math.value:source.value
+        if (!value.trim() || /\\placeholder\b/.test(value)) {
+          message.textContent='Fill each equation box, or choose Cancel.'
+          focusDraft()
+        } else finish({focus:true})
+      }],
+      ['Cancel',()=>finish({cancel:true,focus:true})],
+    ]
+    for (const [label,action] of choices) {
+      const button=document.createElement('button')
+      button.type='button'
+      button.textContent=label
+      button.onclick=action
+      controls.append(button)
+    }
+    controls.append(message)
     widget.append(math,source)
+    commands.append(controls)
     const originalLatex=existing?.attrs.latex||''
-    draft={target,questionId:getQuestionId(),widget,math,source,slotObserver,originalLatex,
+    draft={target,questionId:getQuestionId(),widget,math,source,controls,slotObserver,originalLatex,
       originalType:existing?.type.name,originalMath:'',emptyTemplate:null,block:false}
     commands.classList.add('math-active')
     sourceButton.setAttribute('aria-pressed','false')
@@ -453,7 +482,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
       })
     })
     widget.addEventListener('keydown',event=>{
-      if (event.isComposing) return
+      if (event.isComposing || event.target.closest?.('button')) return
       // Smart fences need the empty atom selected when replacing it.
       if (event.target===math && ['(','[','{'].includes(event.key) && math.selectionIsCollapsed &&
           math.position>0 && math.getValue(math.position-1,math.position,'latex')===emptyPlaceholder) {
@@ -569,7 +598,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,notify
   function commitAfterFocusChange() {
     if (!draft || leaving) return
     const session=draft
-    leaving=setTimeout(()=>{
+    leaving=window.setTimeout(()=>{
       leaving=0
       if (draft===session && !document.activeElement?.closest(mathArea)) finish()
     },0)

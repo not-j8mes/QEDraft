@@ -1,11 +1,21 @@
 export const pageSizes = {Letter:[816,1056],Legal:[816,1344],A4:[793.7,1122.52]}
 export const defaultPage = {paper:'Letter', orientation:'Portrait', top:72,right:72,bottom:72,left:72,header:'',footer:'',numbers:false,tab:48}
 export const emptyDoc = {type:'doc',content:[{type:'paragraph'}]}
+// The fonts offered for a test. Text in a saved test can name others, and keeps them.
+export const fonts = ['Arial','Times New Roman','Calibri','Georgia','Cambria']
+// The lines a title can have: saved key, label, and the text each starts with.
+export const titleSpecs = [
+  ['student','Student name','Name: ____________________________'],['date','Date','Date: ____________________________'],
+  ['courseCode','Course code',''],['courseName','Course name',''],['assessmentTitle','Test title','Assessment'],
+  ['subtitle','Subtitle',''],['className','Class or period',''],['teacher','Teacher name',''],
+  ['marks','Total marks',''],['time','Time allowed',''],['calculator','Calculator permission',''],
+]
 export const categories = ['','Knowledge and Understanding','Thinking','Communication','Application']
 export const markFormats = ['[4 marks]','[4]','(4 marks)','/4','(4)']
 export function markText({value,format}) {
   return (markFormats[format] || markFormats[0]).replace('4',String(value)).replace(' marks',value===1?' mark':' marks')
 }
+/** @type {[number,string][]} */
 const romanValues = [[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']]
 function roman(n) {
   let text = ''
@@ -60,6 +70,7 @@ export function assessment(doc) {
   return {labels,questionCount,total:Number(total.toFixed(6))}
 }
 
+/** @type {[string,string,number,number,number][]} */
 export const printStyleFields = [
   ['mathScale','Math size (% of body text)',112,80,180],
   ['labelWidth','Main number gutter (em)',2.35,1.5,8],
