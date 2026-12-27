@@ -1,4 +1,5 @@
 import {$,actionButton,element} from './dom.js'
+import {prepareKey} from './answer-print.js'
 import {answerDoc,buildAnswerKey,canWriteAnswer,hasAnswer} from './answer-key.js'
 import {marksText} from './mark-controls.js'
 
@@ -9,9 +10,9 @@ const states={answered:'',missing:'Answer missing',unfinished:'An equation is no
  * The teacher's own answer to the selected question. It is closed until asked for, and closing removes its editor,
  * so nothing private stays on the page.
  * @param {{createEditor:(element:any,question:any)=>any,createViewer:(element:any,content:any)=>any,canLeave:()=>boolean,
- *   closed:()=>void,getAssessment:()=>any,openQuestion:(id:string)=>boolean,openDialog:any,closeDialog:()=>void,dialog:any}} options
+ *   closed:()=>void,getAssessment:()=>any,getPrintDetails:()=>{title:string,paper:string,orientation:string,font:string},openQuestion:(id:string)=>boolean,openDialog:any,closeDialog:()=>void,dialog:any}} options
  */
-export function createAnswerPanel({createEditor,createViewer,canLeave,closed,getAssessment,openQuestion,openDialog,closeDialog,dialog}) {
+export function createAnswerPanel({createEditor,createViewer,canLeave,closed,getAssessment,getPrintDetails,openQuestion,openDialog,closeDialog,dialog}) {
   const host=$('teacherAnswer'),toggle=$('answerToggle'),body=$('answerBody'),surface=$('answerEditor')
   let current=null,open=false,editor=null,viewer=null
   $('answerNote').textContent=privateNote
@@ -58,6 +59,62 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
     event.preventDefault()
     leave()
   })
+  // Two ways into the same print window. The key is prepared as soon as the list opens, so one press prints it.
+  // What prints is always the whole key, whichever rows the list is showing.
+  function printControls({rows,total,answered},addFirst) {
+    const host=element('div','answer-print')
+    const missing=rows.length-answered
+    const status=element('p','field-hint')
+    status.setAttribute('role','status')
+    const which=missing?'incomplete key':'teacher key'
+    const send=event=>{
+      if (!answered) {addFirst.focus();return}
+      if (!prepared) return
+      pressed=event.currentTarget
+      try {prepared.print()} catch {fail()}
+    }
+    const buttons=['Print '+which,`Save ${which} as PDF via Print`].map(label=>actionButton({label,variant:'secondary',onClick:send}))
+    const retry=actionButton({label:'Try again',variant:'secondary',onClick:()=>prepare()})
+    let prepared=null,work=null,pressed=null,closedList=false
+    const show=(message,ready,failed=false)=>{
+      status.textContent=message
+      retry.hidden=!failed
+      for (const button of buttons) button.disabled=!ready
+    }
+    const note=`Prints separately from the student test. Page breaks follow the answers.${missing?` ${missing} of ${rows.length} answers ${missing===1?'is':'are'} missing.`:''}`
+    const fail=()=>{
+      work?.remove()
+      prepared=work=null
+      show('The key could not be prepared for printing. You can still read it here.',false,true)
+    }
+    async function prepare() {
+      const current=work=prepareKey({...getPrintDetails(),rows,total,createViewer,finished:()=>{
+        prepared=work=null
+        if (closedList) return
+        prepare().then(()=>{if (pressed?.isConnected && !pressed.disabled) pressed.focus();pressed=null})
+      }})
+      prepared=null
+      show('Preparing the key…',false)
+      try {
+        await current.ready
+        if (work!==current) return
+        prepared=current
+        show(note,true)
+      } catch (error) {
+        if (work!==current) return
+        console.error(error)
+        fail()
+      }
+    }
+    host.append(...buttons,retry,status)
+    if (answered) prepare()
+    else show('Write an answer to print a key.',true)
+    return {host,dispose() {
+      closedList=true
+      work?.remove()
+      prepared=work=null
+    }}
+  }
   return {
     get editor() {return editor},
     get shown() {return open},
@@ -81,7 +138,8 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
     },
     // Lists the answers for checking. It is made again each time it opens.
     list() {
-      const {rows,total,answered}=buildAnswerKey(getAssessment())
+      const answerKey=buildAnswerKey(getAssessment())
+      const {rows,total,answered}=answerKey
       const content=element('div','answer-list')
       const viewers=[]
       const edit=id=>{
@@ -91,7 +149,10 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
       content.append(element('p','field-hint',privateNote),
         element('p','answer-count',`${answered} of ${rows.length} answered · ${marksText(total)}`))
       const missing=rows.filter(row=>row.state!=='answered')
-      if (!answered && rows.length) content.append(actionButton({label:'Add first answer',variant:'secondary',onClick:()=>edit(missing[0].id)}))
+      const addFirst=actionButton({label:'Add first answer',variant:'secondary',onClick:()=>edit(missing[0].id)})
+      if (!answered && rows.length) content.append(addFirst)
+      const printing=rows.length ? printControls(answerKey,addFirst) : null
+      if (printing) content.append(printing.host)
       if (!rows.length) content.append(element('p','','Add a question first.'))
       const items=element('ol','answer-rows')
       if (missing.length && answered) {
@@ -120,7 +181,10 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
       }
       content.append(items)
       openDialog('Teacher answer key',content,()=>{},'Done')
-      const dispose=()=>{for (const view of viewers) view.destroy()}
+      const dispose=()=>{
+        printing?.dispose()
+        for (const view of viewers) view.destroy()
+      }
       if (dialog.open) dialog.addEventListener('close',dispose,{once:true})
       else dispose()
     },

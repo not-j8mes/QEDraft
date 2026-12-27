@@ -1179,6 +1179,7 @@ function createAnswerViewer(element,content) {
 const answers=createAnswerPanel({
   createEditor:createAnswerEditor,createViewer:createAnswerViewer,canLeave:()=>finishEditing('answer'),
   closed:()=>setAnswerFocus(false),getAssessment:()=>active.assessment,
+  getPrintDetails:()=>({title:printedTitle(active.assessment)||active.title,paper:active.page.paper,orientation:active.page.orientation,font:active.assessment.font}),
   openQuestion:id=>{
     if (!selectQuestion(id,true)) return false
     showWorkspacePanel('editor')
@@ -1656,8 +1657,7 @@ function showWordLimits() {
 }
 let wordExportInProgress=false
 async function downloadWord() {
-  if (wordExportInProgress || !finishEditing('download')) return
-  wordExportInProgress=true
+  if (wordExportInProgress || dialog.open || !finishEditing('download')) return
   wordExportInProgress=true
   const test=active,title=active.title
   const page=structuredClone(active.page)
@@ -1703,11 +1703,13 @@ async function downloadWord() {
     body.append(element('p','','Word will show some equations as editable source text. Page breaks may change. Use Review & print to preserve the printed appearance.'),
       element('p','',[...new Set([...fallback].map(id=>names.get(id)||'Title or instructions'))].join(', ')))
     if (wordLimits()) body.append(element('p','mark-warning',wordLimits()))
-    let confirmed=false
-    openDialog('Check Word download',body,()=>{confirmed=true;closeDialog();saveWord()},'Download for Word')
-    // Cancelling, or a dialog that could not open, lets the download be started again.
-    if (dialog.open) dialog.addEventListener('close',()=>{if (!confirmed) release()},{once:true})
-    else release()
+    // While this is open no other download can start. Once it is closed, only an accepted one is still busy.
+    release()
+    openDialog('Check Word download',body,()=>{
+      wordExportInProgress=true
+      closeDialog()
+      saveWord()
+    },'Download for Word')
   } catch (error) {
     release()
     failed(error)

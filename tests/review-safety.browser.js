@@ -160,6 +160,31 @@ const checks={
     assert.deepEqual(await gaps(),['8px','20px'])
     assert.equal((await stored(page)).page.left,61.3)
   },
+  async 'answer space stays a size that prints'() {
+    const page=await start(file('Sizes',[question(line('Plane'),{work:'Coordinate plane',height:760}),
+      question(Array.from({length:60},(_,index)=>line('Tall '+index)))]))
+    await showPage(page)
+    const height=async()=>(await stored(page)).assessment.sections[0].questions[0].height
+    const said=page.locator('#answerSpaceNote')
+    // A taller plane from a file prints at the limit, and is only rewritten once it is edited.
+    assert.equal(await said.textContent(),'Below the prompt · 6.77 in tall')
+    assert.equal(await height(),760)
+    assert.equal(await page.locator('.answer-sample svg').count(),1)
+    await page.getByRole('button',{name:'More space'}).click()
+    assert.equal(await height(),650)
+    await page.getByRole('button',{name:'Less space'}).click()
+    assert.equal(await height(),626)
+    const box=await page.locator('#printEditor .diagram').boundingBox()
+    await page.mouse.move(box.x+30,box.y+box.height-3);await page.mouse.down()
+    await page.mouse.move(box.x+30,box.y+box.height+700,{steps:4});await page.mouse.up()
+    assert.equal(await height(),650)
+    // Keeping a question together cannot help when it is taller than the page.
+    await page.locator('[data-question]').nth(1).locator('.outline-select').click()
+    const hint=page.locator('#pageChoiceHint').getByText(/too tall for one page, so it continues on page \d/)
+    await hint.waitFor()
+    const next=await page.evaluate(()=>[...document.querySelectorAll('#sheets .sheet')].map((sheet,index)=>/Tall \d/.test(sheet.textContent)?index+1:0).filter(Boolean)[1])
+    assert.match(await hint.textContent(),new RegExp('page '+next+'\\.'))
+  },
   async 'an old preparation cannot print'() {
     const page=await start(file('Slow',[question([line('SLOWONE'),picture])]))
     await holdPictures(page)

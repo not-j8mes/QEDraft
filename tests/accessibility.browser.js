@@ -20,6 +20,12 @@ const screens={
   'page layout':async page=>{await click(page,'#assessmentSettings');await click(page,'[data-assessment-editor=layout]');await page.locator('#setupPanel input').first().waitFor()},
   'test title':async page=>{await click(page,'#assessmentSettings');await click(page,'[data-assessment-editor=title]');await page.locator('#setupPanel input').first().waitFor()},
   review:async page=>{await click(page,'#printBtn');await page.locator('#reviewPrint:not([disabled])').waitFor()},
+  'print with items to check':async page=>{
+    await click(page,'#addQuestion')
+    await click(page,'#printBtn');await page.locator('#reviewPrint:not([disabled])').waitFor()
+    await click(page,'#reviewPrint');await page.locator('#modalBackdrop[open]').waitFor()
+  },
+  'teacher key':async page=>{await click(page,'[data-action=answerKey]');await page.locator('.answer-print').waitFor()},
   'hidden pictures':async page=>{
     const image={type:'image',attrs:{src:'http://127.0.0.1:9/picture.png',alt:'Tree'}}
     const doc={type:'doc',content:[{type:'question',attrs:{level:1},content:[{type:'paragraph',content:[{type:'text',text:'Height?'}]},image]}]}

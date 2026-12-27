@@ -69,6 +69,54 @@ const rows=page=>page.locator('.answer-rows > li').evaluateAll(items=>items.map(
 const everywhere=page=>page.evaluate(()=>['#printEditor','#printRoot','#sheets','#outlineItems','#reviewSummary'].map(id=>document.querySelector(id)?.textContent||'').join(' '))
 
 const checks={
+  'a key says when it is incomplete, and can be tried again':async()=>{
+    const page=await start()
+    await page.evaluate(()=>{
+      window.keyPrints=[]
+      window.print=()=>window.keyPrints.push('student')
+      document.addEventListener('load',event=>{
+        const frame=event.target
+        if (!(frame instanceof HTMLIFrameElement)) return
+        if (window.breakKey) frame.contentDocument.importNode=()=>{throw new Error('broken')}
+        frame.contentWindow.print=()=>{window.keyPrints.push(frame.contentDocument.body.textContent);frame.contentWindow.dispatchEvent(new Event('afterprint'))}
+      },true)
+    })
+    // With nothing to print, the button leads to the first answer.
+    await key(page)
+    await page.getByRole('button',{name:'Print incomplete key',exact:true}).click()
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Add first answer')
+    assert.equal(await page.locator('iframe').count(),0)
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(()=>document.activeElement?.closest('#answerEditor'))
+    await page.keyboard.type('PRIVATE42')
+    await saved(page)
+    await key(page)
+    await page.locator('.answer-print').getByText('3 of 4 answers are missing.').waitFor()
+    assert.equal(await page.getByRole('button',{name:'Print teacher key'}).count(),0)
+    // The filter changes what is on screen, not what prints.
+    await page.getByLabel('Unanswered only').check()
+    const print=page.getByRole('button',{name:'Print incomplete key',exact:true})
+    await print.click()
+    await page.waitForFunction(()=>window.keyPrints.length===1)
+    const [text]=await page.evaluate(()=>window.keyPrints)
+    assert.match(text,/PRIVATE42/)
+    assert.equal(text.match(/Answer missing/g).length,3)
+    // A page that cannot be made ready says so, prints nothing, and leaves the list to read.
+    await page.locator('#modalApply').click()
+    await page.evaluate(()=>{window.breakKey=true})
+    await key(page)
+    await page.locator('.answer-print').getByText('could not be prepared').waitFor()
+    assert.equal(await print.isDisabled(),true)
+    assert.match(await page.locator('.answer-rows').textContent(),/PRIVATE42/)
+    await page.evaluate(()=>{window.breakKey=false})
+    await page.getByRole('button',{name:'Try again'}).click()
+    await page.waitForFunction(()=>!document.querySelector('.answer-print button').disabled)
+    assert.equal(await page.locator('iframe').count(),1)
+    assert.equal(await page.evaluate(()=>window.keyPrints.length),1)
+    await page.locator('#modalApply').click()
+    await page.waitForFunction(()=>!document.querySelector('iframe'))
+    await page.close()
+  },
   'an answer stays private, follows its question and survives a backup':async()=>{
     const page=await start()
     const before=await stored(page)

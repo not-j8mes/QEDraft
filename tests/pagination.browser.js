@@ -123,6 +123,8 @@ try {
       }
     },tokens.source)
     assert(layout.editorPages.length>1,name)
+    assert.equal(await page.locator('#pageCount').textContent(),'of '+layout.editorPages.length,name)
+    assert.equal(await page.locator('#previewPage option').count(),layout.editorPages.length,name)
     assert(layout.fixedHeight,name)
     assert.deepEqual(layout.overflow,[],name)
     assert.deepEqual(layout.editorPages,layout.printPages,name)
