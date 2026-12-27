@@ -132,7 +132,7 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 
 **Left as it is:** the printed default "Assessment" for the title of an older unnamed test, because changing it would change printed output.
 
-### Phase 4. Hardening
+### Phase 4. Hardening (done 2026-12-26)
 
 | Step | Files | Done when |
 | --- | --- | --- |
@@ -143,11 +143,21 @@ Each numbered step is one commit that can be reverted alone. Stop for review aft
 
 **Do not change:** the visible workflow approved in Phases 2 and 3.
 
+**Result:** ten generated 12-megapixel photos save in one browser at up to 2000 px each. Fifty undo steps remain beside a large picture, and typing in a test with eight photos is about a quarter faster. No outside request was made by 598 files with a hostile value in each setting. Printed pages match the end of Phase 3 to the pixel for the sample, seven layout tests and both trigonometry files, and each version opens tests saved by the other. Typing at 6× slowdown is 84 ms at the 95th percentile.
+
+**How hidden pictures work:** a test is marked when its file is opened, and the mark follows copies, saved questions, saved headings and pasted content. It is never written to a file. Tests already saved in the browser keep showing their pictures.
+
+**Also fixed:** a damaged divider colour in a file could contact a website and stopped the Word download. On phones and tablets, opening a file whose first question ends with a picture showed a false error, although the test had opened. One web picture that could not be fetched no longer stops the whole Word download.
+
+**Not checked:** the GitHub workflow has not run on GitHub, because nothing has been pushed. Its commands pass on a fresh copy of the repository. Safari cannot make WebP pictures, so it uses JPEG instead. That path works in Chrome with WebP turned off, but has not been run in Safari.
+
 ## D. Verification
 
 **Every commit**
 
 ```sh
+npm run lint
+npm run typecheck
 npm test
 npm run build
 npm run test:browser   # builds to a temporary folder, no dev server needed
@@ -155,7 +165,7 @@ npm run test:browser   # builds to a temporary folder, no dev server needed
 
 Add suite names to run only some, such as `npm run test:browser -- data-safety`. To regenerate the committed trigonometry examples on purpose, start `npm run dev`, then run `QEDRAFT_OUTPUT=output/pdf node tests/trig_fixture.browser.js`.
 
-**Added in Phase 4:** `npm run lint` (ESLint) and `npm run typecheck` (`tsc --noEmit --allowJs --checkJs`). Neither exists today.
+GitHub runs the same commands on every pull request and every push to `main` (`.github/workflows/test.yml`).
 
 **Proof of no regression**
 
