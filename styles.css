@@ -436,11 +436,14 @@ button.destructive-choice:hover:not(:disabled) {
 
 .app-notice:has(.notice-action) {
   display: flex;
+  width: max-content;
+  border-radius: 18px;
   align-items: center;
   gap: var(--space-3);
   pointer-events: auto;
 }
 .notice-action {
+  flex: none;
   min-height: 30px;
   padding: 2px 8px;
   border-color: transparent;
@@ -3134,6 +3137,9 @@ button.destructive-choice:hover:not(:disabled) {
 .table-choice-preview .table-choice-header { background: var(--accent-soft); }
 #assessmentWorkspace > .preview-drawer { transition: none; }
 
+.title-match { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-radius: 12px; background: var(--accent-soft); font-size: var(--text-sm); }
+.title-match p { flex: 1 1 260px; margin: 0; }
+.title-match button { min-height: var(--control-h); padding: 0 12px; }
 .find-status { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 .find-results { display: grid; gap: 2px; max-height: 32vh; overflow: auto; }
 .find-result { display: grid; gap: 2px; padding: 8px 10px; text-align: left; font-size: var(--text-sm); }

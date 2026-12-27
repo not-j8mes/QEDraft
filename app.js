@@ -41,6 +41,7 @@ import {createRunningPanel} from './running-panel.js'
 import {emptyPrompt as questionIsEmpty,testIssues} from './review.js'
 import {createHistory} from './history.js'
 import {createFind} from './find.js'
+import {createTestName,printedTitle} from './test-name.js'
 import {sample} from './sample.js'
 
 const library=loadLibrary()
@@ -66,7 +67,7 @@ const history=createHistory(item=>({
   const entry=currentEntry()||entries(active.assessment)[0]
   selectedId=entry?.question.id
   selectedSection=entry?.section.id||active.assessment.sections[0]?.id
-  $('docName').value=active.title
+  testName.show()
   $('propertyFields').dataset.question=''
   applyAssessmentStyle()
   paginator.settings()
@@ -101,18 +102,22 @@ function clearNotice() {
   clearTimeout(noticeTimer)
   $('appNotice').replaceChildren()
 }
-function notify(message,undo,duration=undo?8000:5000) {
+// The optional action is either an undo function or {label,run}.
+function notify(message,action,duration=action?8000:5000) {
   clearNotice()
   const notice=$('appNotice')
   notice.append(element('span','',message))
-  if (undo) {
-    const button=element('button','notice-action','Undo')
+  if (action) {
+    const undo=typeof action==='function'
+    const button=element('button','notice-action',undo?'Undo':action.label)
     button.type='button'
-    button.setAttribute('aria-label','Undo question deletion')
+    if (undo) button.setAttribute('aria-label','Undo question deletion')
     button.onclick=()=>{
       clearNotice()
-      undo()
-      $('questionActions').focus({preventScroll:true})
+      if (undo) {
+        action()
+        $('questionActions').focus({preventScroll:true})
+      } else action.run()
     }
     notice.append(button)
   }
@@ -128,7 +133,7 @@ function saveStatus(message,state='saved') {
 const busyTest=()=>dialog.open || review.busy || mathEditor.project() ? active.id : undefined
 function applyMerge({updated,removed,copies}) {
   if (copies.includes(active.id)) {
-    $('docName').value=active.title
+    testName.show()
     paginator.settings()
     notify(`This test was also changed in another tab. Both versions are saved. This one is now “${active.title}”.`,null,12000)
   } else if (removed.length || updated.includes(active.id)) queueMicrotask(()=>{
@@ -315,7 +320,7 @@ function refreshStats() {
   $('editorEmpty').hidden=!showWelcome
   $('editorEmpty').querySelector('h2').textContent=current?'Write your first question':'Add a question to start'
   $('docName').title=active.title
-  $('startTitle').textContent=active.assessment.titleFields?.assessmentTitle?'Edit title':'Add a title'
+  $('startTitle').textContent=printedTitle(active.assessment)!==''?'Edit title':'Add a title'
   $('startTitle').setAttribute('aria-label',$('startTitle').textContent)
   $('outlineSearch').hidden=positions.length<3 && !outlineFilter
   renderOutline({
@@ -774,7 +779,7 @@ function switchDocument(next,saveSelection=true) {
   else normalizeAssessmentMarks(active.assessment)
   library.active=transientDrafts.has(active)?null:active.id
   $('propertyFields').dataset.question=''
-  $('docName').value=active.title
+  testName.show()
   if (transientDrafts.has(active) && !active.assessment.titleDesign) {
     const items=titleSpecs.map(([key,,value])=>({
       key,value:key==='assessmentTitle'?'':value,enabled:key==='student'||key==='marks',
@@ -992,6 +997,9 @@ const findDialog=createFind({
     for (const question of questions) questionEditors.get(question)?.editor.commands.setContent(question.content,{emitUpdate:false})
     updateAssessment()
   },
+})
+const testName=createTestName({
+  getDocument:()=>active,titleDesign,applyTitleDesign,updateAssessment,openTitleSettings:()=>openSetupEditor('title'),saveSoon,notify,
 })
 const mountRunningPanel=createRunningPanel({
   getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,dialog,openDialog,
@@ -1494,6 +1502,9 @@ function applyTitleDesign(design) {
 }
 function mountTitlePanel(panel) {
   let design=titleDesign()
+  const match=testName.matchNote(()=>openSetupEditor('title'))
+  panel.addEventListener('input',()=>queueMicrotask(match.update))
+  panel.addEventListener('change',()=>queueMicrotask(match.update))
   const layout=control(field('titleLayout','Title layout',design.layout,['Classic','Stacked','Compact']))
   const templateButtons=element('div','modal-tools')
   const saveButton=element('button','secondary','Save title template…')
@@ -1589,7 +1600,7 @@ function mountTitlePanel(panel) {
     ['Total marks: 20','Total marks: {total}'],['/20 marks','/{total} marks'],['20 marks','{total} marks'],
   ]))
   pattern.querySelector('select').onchange=event=>{design.totalPattern=event.target.value;design.legacyPreface=false;applyTitleDesign(design)}
-  panel.append(layout,studentDate,sameLine,pattern,templateButtons,list)
+  panel.append(match,layout,studentDate,sameLine,pattern,templateButtons,list)
   render()
 }
 function sectionDialog(section) {
@@ -2295,7 +2306,7 @@ const actions={
   open:()=>chooseDocument(),
   openTemplate:()=>chooseDocument(true),
   duplicate:()=>titleDialog('Make a copy',active.title+' copy',title=>addDocument(copyDocument(active,title)),'Create copy'),
-  rename:()=>titleDialog('Rename document',active.title,title=>{$('docName').value=active.title=title;saveSoon()}),
+  rename:()=>titleDialog('Rename test',active.title,title=>{testName.rename(title);testName.offerPrinted()}),
   export:downloadEditable,
   exportWord:downloadWord,
   import:()=>chooseFile('import'),
@@ -2475,10 +2486,12 @@ document.addEventListener('click',event=>{
 })
 $('docName').addEventListener('input',()=>{
   active.title=$('docName').value.trim().slice(0,120)||'Untitled test'
+  document.title=active.title
   if (!active.assessment.titleFields?.assessmentTitle) paginator.settings()
   saveSoon('rename')
 })
 $('docName').addEventListener('blur',()=>{$('docName').value=active.title})
+$('docName').addEventListener('change',()=>testName.offerPrinted())
 $('outlineToggle').onclick=$('setupOutlineToggle').onclick=actions.outline
 $('closeOutline').onclick=actions.outline
 $('printBtn').onclick=actions.print
@@ -2593,13 +2606,14 @@ $('startTitle').onclick=()=>{
   if (!active.assessment.titleDesign || active.assessment.titleDesign.legacyPreface) return openSetupEditor('title')
   openDialog('Test title',fields([field('title','Title on the printed test',active.assessment.titleFields?.assessmentTitle||'')]),form=>{
     const title=String(form.get('title')).trim().slice(0,120)
+    const previous=printedTitle(active.assessment)
     const design=titleDesign()
     const item=design.items.find(item=>item.key==='assessmentTitle')
     if (!item) return openSetupEditor('title')
     item.value=title
     item.enabled=Boolean(title)
-    if (title) $('docName').value=active.title=title
     applyTitleDesign(design)
+    testName.titleChanged(previous)
   },'Save title')
 }
 document.querySelectorAll('[data-assessment-editor]').forEach(button=>button.onclick=()=>openSetupEditor(button.dataset.assessmentEditor))
