@@ -1756,6 +1756,7 @@ function questionActionsFor(entry) {
   const index=items.indexOf(question)
   return [
     ['Edit question',()=>selectQuestion(question.id,true)],
+    ['Show on page',()=>{selectQuestion(question.id);locateQuestion()}],
     ['Duplicate question',()=>duplicateQuestion(entry)],
     [level===2?'Divide this part into smaller parts':'Add part',()=>{selectQuestion(question.id);addQuestion(level+1)},level>=3],
     ['Move up',()=>moveQuestion(question.id,items,items[index-1]?.id),index===0],
@@ -2470,7 +2471,10 @@ for (const menu of menus) {
       const pop=menu.lastElementChild
       pop.style.left=''
       pop.style.right=''
-      if (pop.getBoundingClientRect().right>innerWidth) {pop.style.left='auto';pop.style.right='0'}
+      // Slide a menu that would run off either edge back onto the screen.
+      const box=pop.getBoundingClientRect()
+      const left=Math.max(8,Math.min(box.left,innerWidth-8-box.width))
+      if (Math.abs(left-box.left)>1) {pop.style.right='auto';pop.style.left=left-menu.getBoundingClientRect().left+'px'}
     }
   }
   trigger.addEventListener('keydown',event=>{
@@ -2612,7 +2616,7 @@ function navigateQuestion(delta) {
 }
 $('previousQuestion').onclick=()=>navigateQuestion(-1)
 $('nextQuestion').onclick=()=>navigateQuestion(1)
-$('locateQuestion').onclick=()=>{
+function locateQuestion() {
   if (!previewRequested) setPreviewVisibility(true)
   requestAnimationFrame(()=>{
     const node=$('printEditor').querySelector(`[data-question-id="${CSS.escape(selectedId||'')}"]`)
@@ -2624,6 +2628,7 @@ $('locateQuestion').onclick=()=>{
     setTimeout(()=>node.classList.remove('preview-located'),850)
   })
 }
+$('locateQuestion').onclick=locateQuestion
 $('startTitle').onclick=()=>{
   if (!active.assessment.titleDesign || active.assessment.titleDesign.legacyPreface) return openSetupEditor('title')
   openDialog('Test title',fields([field('title','Title on the printed test',active.assessment.titleFields?.assessmentTitle||'')]),form=>{
@@ -2676,6 +2681,7 @@ function setPreviewVisibility(enabled,remember=true) {
     updateEditorExpansion(false)
   }
   $('pdfPreview').inert=!enabled
+  syncWorkspaceTabs()
   syncDrawerInteraction()
   if (remember) rememberWorkspace({previewVisible:enabled})
   if (enabled&&paginator) {
@@ -2701,7 +2707,11 @@ function syncDrawerInteraction() {
 function showWorkspacePanel(panel) {
   if (!compactWorkspace.matches) return
   $('assessmentWorkspace').dataset.panel=panel
-  workspacePanels.forEach(button=>button.setAttribute('aria-pressed',button.dataset.workspacePanel===panel))
+  syncWorkspaceTabs()
+}
+function syncWorkspaceTabs() {
+  const shown=previewRequested?'preview':$('assessmentWorkspace').dataset.panel||'editor'
+  workspacePanels.forEach(button=>button.setAttribute('aria-pressed',button.dataset.workspacePanel===shown))
 }
 function setWorkspaceMode(mode) {
   const workspace=$('assessmentWorkspace')
@@ -2731,6 +2741,7 @@ $('assessmentSettingsMenu').onclick=()=>{
   openSetupEditor(lastSetupSection)
 }
 workspacePanels.forEach(button=>button.onclick=()=>{
+  if (button.dataset.workspacePanel==='preview') {setPreviewVisibility(true);return}
   if (compactWorkspace.matches&&previewRequested) setPreviewVisibility(false)
   showWorkspacePanel(button.dataset.workspacePanel)
 })
@@ -2755,12 +2766,17 @@ $('previewEdge').onclick=showPreview
 $('closePreview').onclick=()=>{
   if (review.active) {review.leave();$('printBtn').focus();return}
   setPreviewVisibility(false)
-  $('previewToggle').focus({preventScroll:true})
+  const opener=compactWorkspace.matches?document.querySelector('[data-workspace-panel=preview]'):$('previewToggle')
+  opener.focus({preventScroll:true})
 }
 compactWorkspace.addEventListener('change',()=>{
   syncDrawerInteraction()
   setWorkspaceMode($('assessmentWorkspace').dataset.mode||'build')
 })
+$('formatToggle').onclick=()=>{
+  const open=$('editorCommands').classList.toggle('show-format')
+  $('formatToggle').setAttribute('aria-expanded',open)
+}
 function toggleInsertMenu(open) {
   $('questionInsertMenu').hidden=!open
   $('insertMenuToggle').setAttribute('aria-expanded',open)

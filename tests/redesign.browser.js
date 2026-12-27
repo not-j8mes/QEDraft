@@ -199,7 +199,7 @@ try {
   await page.locator('#closePreview').click()
   await page.getByRole('button',{name:'Settings and help',exact:true}).click()
   await page.locator('#assessmentSettingsMenu').click()
-  await page.locator('#previewToggle').click()
+  await page.getByRole('button',{name:'Printed page',exact:true}).click()
   assert(await page.locator('.preview-panel').isVisible())
   assert.equal(await page.locator('#setupPanel').evaluate(node=>node.inert),true)
   await page.getByRole('button',{name:'Hide preview',exact:true}).click()

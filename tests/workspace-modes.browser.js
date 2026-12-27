@@ -140,7 +140,7 @@ try {
     await switcher.getByRole('button',{name:'Questions',exact:true}).click()
     assert.equal(await questionList.isVisible(),true)
     assert.equal(await settingsList.isVisible(),false)
-    await switcher.getByRole('button',{name:'Back to writing',exact:true}).click()
+    await switcher.getByRole('button',{name:'Writing',exact:true}).click()
   }
   assert.deepEqual(errors,[])
   console.log('Sidebar accordions, remembered forms, selected question, Hide/Show outline, phone settings navigation, and preview layouts passed.')

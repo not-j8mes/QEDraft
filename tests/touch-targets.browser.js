@@ -52,7 +52,14 @@ try {
       await check('Question list')
       await press('[data-workspace-panel=editor]')
     }
+    if (width===320) {
+      await press('#formatToggle')
+      await check('Formatting tools')
+      await press('#formatToggle')
+    }
     await press('#fileBtn')
+    const menu=await page.locator('.menu-wrap.open .menu-pop').boundingBox()
+    assert(menu.x>=0 && menu.x+menu.width<=width,`My tests menu stays on screen at ${width} px`)
     await check('My tests menu')
     await page.keyboard.press('Escape')
     await press('.more-properties summary')
@@ -71,6 +78,29 @@ try {
     await check('Review and print')
     await context.close()
   }
+  // Phones keep the header short and start writing in the top half of the screen.
+  const phone=await browser.newContext({viewport:{width:375,height:740},hasTouch:true,isMobile:true})
+  const page=await phone.newPage()
+  await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/')
+  const prompt=page.locator('#editor .ProseMirror')
+  await prompt.waitFor()
+  assert((await page.locator('.topbar').boundingBox()).height<=112)
+  assert((await prompt.boundingBox()).y<370,'writing starts in the top half')
+  await page.evaluate(()=>document.querySelector('[data-action=sample]').click())
+  await page.locator('#questionEditors .question-part').first().waitFor()
+  assert((await prompt.boundingBox()).y<370,'writing starts in the top half with parts')
+  for (const width of [320,375,480,640]) {
+    await page.setViewportSize({width,height:740})
+    assert.equal(await page.locator('#previewEdge').isVisible(),false)
+    for (const marks of await page.locator('.question-part .part-marks').all()) {
+      await marks.scrollIntoViewIfNeeded()
+      assert(await marks.evaluate(node=>{
+        const box=node.getBoundingClientRect()
+        return node.contains(document.elementFromPoint(box.right-4,box.top+box.height/2))
+      }),`Part marks are uncovered at ${width} px`)
+    }
+  }
+  await phone.close()
 } finally {
   await browser.close()
 }

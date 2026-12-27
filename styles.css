@@ -2651,6 +2651,8 @@ button.destructive-choice:hover:not(:disabled) {
 
 @media (max-width: 1210px) {
   .save-state { gap: 0; }
+  /* The top bar button opens the page here; a floating tab would cover marks. */
+  #previewEdge { display: none; }
 }
 
 @media (max-width: 980px) {
@@ -2681,6 +2683,7 @@ button.destructive-choice:hover:not(:disabled) {
   .assessment-workspace.preview-expanded .preview-panel { visibility: visible; position: static; pointer-events: auto; }
   .assessment-workspace.preview-expanded :is(.assessment-outline, .question-panel) { display: none; }
   #closeOutline, #outlineToggle, #setupOutlineToggle { display: none !important; }
+  #previewToggle { display: none !important; }
 }
 
 @media (max-width: 720px) {
@@ -3095,7 +3098,6 @@ button.destructive-choice:hover:not(:disabled) {
                 repeating-linear-gradient(to right, transparent 0 13px, var(--border) 13px 14px);
 }
 @media (max-width: 650px) {
-  .topbar .top-actions { flex-wrap: wrap; }
   .doc-heading { min-width: 0; }
   #printBtn { order: -1; }
 }
@@ -3132,6 +3134,39 @@ button.destructive-choice:hover:not(:disabled) {
 .table-choice-preview .table-choice-header { background: var(--accent-soft); }
 #assessmentWorkspace > .preview-drawer { transition: none; }
 
+/* Phones: two short header rows, and formatting behind one button, so writing starts
+   in the top half of the screen. */
+.phone-only { display: none !important; }
+@media (max-width: 640px) {
+  .phone-only { display: flex !important; }
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "brand document" "file file";
+    gap: 2px var(--space-2);
+    min-height: 0;
+    padding: 4px var(--space-2);
+  }
+  .topbar .top-actions { justify-content: space-between; }
+  .topbar .top-actions button:not(.menu-pop button) { padding-inline: 9px; }
+  .menu-pop { max-height: 75dvh; overflow: auto; }
+  #questionInsertMenu { max-height: 45dvh; }
+  #questionInsertMenu button { justify-content: flex-start; text-align: left; }
+  .workspace-switcher { padding: 3px var(--space-2); }
+  #questionPanel > .panel-heading { min-height: 0; padding: 4px var(--space-2); gap: 4px; }
+  #questionPanel #questionTrail, #questionPanel #locateQuestion { display: none; }
+  #questionPanel .question-heading-text strong { font-size: 17px; }
+  #questionPanel #propertyTotal { padding-top: 4px; }
+  .question-scroll { padding-top: 4px; }
+  .title-link { margin-block-end: 2px; }
+  .editor-command-bar { padding: 4px var(--space-2); }
+  #editorCommands .quick-math,
+  #editorCommands .content-commands > :is(.insert-icon, .diagram-menu) { display: none; }
+  #editorCommands:not(.show-format) .toolbar { display: none; }
+  #editorCommands .toolbar { flex-basis: 100%; padding-inline-start: 0; border-inline-start: 0; }
+  #editorCommands #formatToggle { padding-inline: 8px; }
+  #editorCommands #formatToggle[aria-expanded="true"] { background: var(--bg-active); }
+}
+
 /* Touch: every application control is at least 44 x 44 px. These win over the compact
    sizes above on purpose, so a new compact control cannot fall below the minimum. */
 @media screen and (pointer: coarse) {
@@ -3152,7 +3187,7 @@ button.destructive-choice:hover:not(:disabled) {
   .outline-row .outline-more,
   .outline-grip { opacity: 1; }
   .running-top-controls { flex-wrap: wrap; }
-  @container (max-width: 440px) {
+  @container (max-width: 330px) {
     #questionPanel .question-header-actions { grid-column: 1 / -1; justify-self: end; }
   }
 }

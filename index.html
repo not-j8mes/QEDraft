@@ -36,7 +36,7 @@
       <button id="downloadLibrary" hidden>Download saved library data</button>
     </section>
     <nav class="workspace-switcher" aria-label="Editing panels">
-      <button data-workspace-panel="outline">Questions</button><button data-workspace-panel="editor" aria-pressed="true">Back to writing</button>
+      <button data-workspace-panel="outline">Questions</button><button data-workspace-panel="editor" aria-pressed="true">Writing</button><button data-workspace-panel="preview" aria-controls="pdfPreview">Printed page</button>
     </nav>
     <div class="assessment-workspace" id="assessmentWorkspace">
       <aside class="assessment-outline" id="outlinePanel">
@@ -102,14 +102,15 @@
           <div class="menu-wrap diagram-menu"><button type="button" class="menu-trigger" id="diagramMenuToggle" aria-label="Diagram">Diagram</button><div class="menu-pop"><button type="button" data-action="graph">Graph</button><button type="button" data-action="plane">Coordinate plane</button><button type="button" data-action="geometry">Geometry diagram</button></div></div>
           <button id="insertMenuToggle" aria-controls="questionInsertMenu" aria-expanded="false">Insert <span aria-hidden="true">⌄</span></button>
           <div id="questionInsertMenu" class="menu-pop" hidden>
-
+            <button class="phone-only" data-action="image">Picture…</button><button class="phone-only" data-action="table">Table…</button><button class="phone-only" data-action="graph">Graph…</button><button class="phone-only" data-action="plane">Coordinate plane…</button><button class="phone-only" data-action="geometry">Geometry diagram…</button>
             <button data-action="choices">Multiple-choice options…</button><button data-action="total">Assessment mark total</button><button data-action="pagebreak">Page break</button><button data-action="working">Custom working-space block…</button>
             <p class="menu-label">At the cursor</p>
             <button data-action="answerline">Answer lines</button><button data-action="graphpaper">Graph paper</button>
           </div>
+          <button type="button" id="formatToggle" class="phone-only" aria-controls="formatTools" aria-expanded="false">Format</button>
           </div>
           </div>
-          <div class="toolbar" role="group" aria-label="Formatting">
+          <div class="toolbar" id="formatTools" role="group" aria-label="Formatting">
           <div class="tool-group"><button class="tool-icon" data-cmd="undo" title="Undo">↶</button><button class="tool-icon" data-cmd="redo" title="Redo">↷</button></div>
           <select id="fontFamily" class="font-select" aria-label="Font family"><option>Arial</option><option>Times New Roman</option><option>Calibri</option><option>Georgia</option><option>Cambria</option></select>
           <select id="fontSize" class="size-select" aria-label="Font size"><option>10</option><option>11</option><option selected>12</option><option>14</option><option>16</option><option>18</option><option>24</option><option>36</option></select>
