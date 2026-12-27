@@ -152,17 +152,21 @@
       <section class="preview-panel" id="pdfPreview" aria-label="PDF preview" inert>
         <div class="panel-heading preview-heading"><strong id="previewHeading">Printed page</strong><div><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
         <div class="preview-controls" aria-label="Preview navigation"><span id="pageStatus" class="sr-only" role="status">Page 1 of 1</span>
-          <div class="tool-group"><button id="previousPage" title="Previous page" aria-label="Previous page">‹</button><label class="page-picker">Page <select id="previewPage" aria-label="Preview page"><option>1</option></select></label><span id="pageCount">of 1</span><button id="nextPage" title="Next page" aria-label="Next page">›</button></div>
+          <div class="tool-group"><button id="previousPage" title="Previous page" aria-label="Previous page">‹</button><label class="page-picker"><span>Page</span> <select id="previewPage" aria-label="Preview page"><option>1</option></select></label><span id="pageCount">of 1</span><button id="nextPage" title="Next page" aria-label="Next page">›</button></div>
           <div class="tool-group"><button id="zoomMinus" aria-label="Zoom out">−</button><input id="zoomSlider" type="range" min="20" max="160" value="100" aria-label="Preview zoom"><button id="zoomPlus" aria-label="Zoom in">+</button><button id="zoomValue" title="Reset zoom" aria-label="Reset zoom">100%</button></div>
           <div class="tool-group"><button id="fitPreview" title="Fit width">Fit width</button><button id="fitPage" title="Fit entire page">Fit page</button><button id="cleanPreview" type="button" aria-pressed="false" title="Hide editing indicators and show the print layout">Clean view</button></div>
         </div>
+        <div class="review-side">
         <section id="reviewActions" class="review-actions" hidden aria-label="Print and download">
           <button id="backToWriting">Back to writing</button><button id="reviewPrint" class="primary">Print</button>
-          <button id="reviewPdf">Save as PDF via Print</button><button data-action="export">Download a backup</button>
-          <button data-action="exportWord">Download for Word</button>
-          <p id="printInstructions">Choose your printer in the print window. For a PDF, choose Save as PDF or use the system PDF menu. Page breaks may change in Word.</p>
+          <div class="menu-wrap review-more"><button class="menu-trigger" id="reviewMore">Save or download</button><div class="menu-pop">
+            <button id="reviewPdf">Save as PDF via Print</button><button data-action="export">Download a backup</button>
+            <button data-action="exportWord">Download for Word</button>
+            <p id="printInstructions">Choose your printer in the print window. For a PDF, choose Save as PDF or use the system PDF menu. Page breaks may change in Word.</p>
+          </div></div>
         </section>
-        <details class="preview-review"><summary>Marks and layout checks</summary><div id="reviewSummary"></div><button data-assessment-editor="totals">Mark breakdown</button></details>
+        <details class="preview-review"><summary id="reviewSummaryHeading">Marks and layout checks</summary><div id="reviewSummary"></div><button data-assessment-editor="totals">Mark breakdown</button></details>
+        </div>
         <div class="preview-context" id="previewContext">Click a question or the title on the page to edit it.</div><div class="workspace"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Assessment print preview"></article></div></div>
       </section>
       </div>

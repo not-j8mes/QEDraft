@@ -7,10 +7,14 @@ import {testIssues} from './review.js'
 // Checks the finished pages and prints them.
 export function createReviewPanel({
   getDocument,getPreview,getPaginator,previewShown,finishEditing,openDialog,closeDialog,notify,selectQuestion,
-  focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,syncOtherTabs,
+  focusQuestionProperty,navigatePreviewPage,setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
 }) {
   let reviewing=false, preparing=false, assetIssue=''
   let previewBeforeReview=false, cleanBeforeReview=false
+  // With room beside the page the checks stay open; otherwise they start as one line.
+  const roomForChecks=matchMedia('(min-width: 901px)')
+  const checks=$('pdfPreview').querySelector('.preview-review')
+  roomForChecks.addEventListener('change',()=>{if (reviewing) {checks.open=roomForChecks.matches;if (!previewBeforeReview) fitPreview(true)}})
   function renderReviewSummary() {
     const host=$('reviewSummary')
     const assessment=getDocument().assessment
@@ -70,6 +74,8 @@ export function createReviewPanel({
       return content && content.scrollWidth>content.clientWidth+2?[index+1]:[]
     }):[]
     if (overflowing.length) validation.append(element('p','','Check content width on page '+overflowing.join(', ')+'.'))
+    const count=issues.length+(overflowing.length?1:0)+(assetIssue?1:0)
+    $('reviewSummaryHeading').textContent='Marks and layout checks'+(!reviewing?'':count?` · ${count} to check`:splitRows||continues.length?' · Suggestions':' · No problems')
     if (!issues.length&&!splitRows&&!continues.length&&!overflowing.length&&!assetIssue) validation.append(element('p','','No issues found.'))
   }
   function leaveReview() {
@@ -78,7 +84,9 @@ export function createReviewPanel({
     $('reviewActions').hidden=true
     $('previewHeading').textContent='Printed page'
     assetIssue=''
-    $('pdfPreview').querySelector('.preview-review').open=false
+    checks.open=false
+    $('pdfPreview').classList.remove('reviewing')
+    $('expandPreview').hidden=false
     setCleanPreview(cleanBeforeReview)
     setPreviewVisibility(previewBeforeReview,false)
     dismissExpandedPreview()
@@ -118,7 +126,10 @@ export function createReviewPanel({
     $('previewHeading').textContent='Review & print'
     $('printFromPreview').hidden=true
     $('reviewActions').hidden=false
-    $('pdfPreview').querySelector('.preview-review').open=true
+    checks.open=roomForChecks.matches
+    $('pdfPreview').classList.add('reviewing')
+    $('expandPreview').hidden=true
+    if (!previewBeforeReview) fitPreview(true)
     $('backToWriting').focus()
     preparing=true
     $('reviewPrint').disabled=$('reviewPdf').disabled=true
@@ -157,6 +168,7 @@ export function createReviewPanel({
     open:openReview,leave:leaveReview,print:printWithInstructions,renderSummary:renderReviewSummary,
     get active(){return reviewing},
     get busy(){return reviewing || preparing},
+    // Page breaks can shift slightly with zoom, so a preview that was already open keeps its zoom.
     get keepsView(){return reviewing && previewBeforeReview},
   }
 }

@@ -973,7 +973,7 @@ function setZoom(value,manual=true) {
 const review=createReviewPanel({
   getDocument:()=>active,getPreview:()=>preview,getPaginator:()=>paginator,previewShown:()=>previewRequested,
   finishEditing:()=>mathEditor.finish(),openDialog,closeDialog,notify,selectQuestion,focusQuestionProperty,navigatePreviewPage,
-  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,syncOtherTabs,
+  setPreviewVisibility,previewExpanded,dismissExpandedPreview,setCleanPreview,fitPreview,syncOtherTabs,
 })
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>mathEditor.finish(),addDocument,switchDocument,copyDocument,
@@ -2483,7 +2483,7 @@ for (const menu of menus) {
   menu.lastElementChild.addEventListener('keydown',event=>{
     const items=[...menu.lastElementChild.querySelectorAll('button')]
     const index=items.indexOf(document.activeElement)
-    if (event.key==='Escape') {closeMenus();trigger.focus()}
+    if (event.key==='Escape') {event.preventDefault();closeMenus();trigger.focus()}
     if (event.key==='ArrowDown' || event.key==='ArrowUp') {
       event.preventDefault()
       items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
@@ -3013,12 +3013,13 @@ $('expandPreview').onclick=()=>{
   }
 }
 document.addEventListener('fullscreenchange',()=>{
-  if (!document.fullscreenElement) previewExpanded(false)
+  if (!document.fullscreenElement && !review.active) previewExpanded(false)
   if (!previewRequested) $('previewToggle').focus({preventScroll:true})
 })
 document.addEventListener('keydown',event=>{
   if (event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open]')&&
       $('assessmentWorkspace').classList.contains('preview-expanded')&&!document.fullscreenElement) {
+    if (document.querySelector('.menu-wrap.open')) {closeMenus();return}
     if (review.active) {review.leave();$('printBtn').focus();return}
     dismissExpandedPreview()
     $('expandPreview').focus()

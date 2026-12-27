@@ -52,6 +52,7 @@ try {
     assert.match(await page.locator('#reviewSummary').textContent(),/1 page · 5 marks.*No issues found/)
     assert.match(await page.locator('#sheets').textContent(),/Name:.*Friday quiz.*Total marks: 5/)
     await page.evaluate(()=>{window.print=()=>window.qedraftPrinted=true})
+    if (!await page.locator('#reviewPdf').isVisible()) await page.locator('#reviewMore').click()
     await page.locator('#reviewPdf').click()
     assert.match(await page.locator('#modalBody').textContent(),/system PDF menu/)
     await page.locator('#modalApply').click()
@@ -154,6 +155,28 @@ try {
     await fixture.locator('#reviewPrint:enabled').waitFor()
     assert.deepEqual(await read(),baseline,source)
     await fixture.close()
+  }
+  // The printed page, not the controls, gets most of the screen in review.
+  for (const [width,height] of [[375,740],[1366,800]]) {
+    const page=await browser.newPage({viewport:{width,height}})
+    await page.goto(origin)
+    await command(page,'sample')
+    await page.locator('#printBtn').click()
+    await page.locator('#reviewPrint:enabled').waitFor()
+    await page.waitForFunction(()=>{
+      const area=document.querySelector('#pdfPreview .workspace').getBoundingClientRect()
+      const sheet=document.querySelector('#sheets .sheet').getBoundingClientRect()
+      return Math.min(area.bottom,sheet.bottom)-Math.max(area.top,sheet.top)>=innerHeight/2
+    })
+    const print=await page.locator('#reviewPrint').boundingBox()
+    assert(print.y>=0 && print.y+print.height<=height && print.x+print.width<=width)
+    if (width===375) {
+      await page.locator('#reviewMore').click()
+      await page.keyboard.press('Escape')
+      assert.equal(await page.locator('#reviewPdf').isVisible(),false)
+      assert.equal(await page.locator('#reviewPrint').isVisible(),true)
+    }
+    await page.close()
   }
   console.log('First session, four widths, part marks, document undo, save recovery, and both fixture round trips passed.')
 } finally {
