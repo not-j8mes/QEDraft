@@ -3246,8 +3246,8 @@ const editorCommands=mountEditorCommands({
     '[data-cmd=justifyRight]':AlignRight,'[data-cmd=insertUnorderedList]':List,'[data-cmd=insertOrderedList]':ListOrdered,
     '[data-action=indent]':IndentIncrease,'[data-action=outdent]':IndentDecrease,'[data-action=line]':MoveVertical,
   }).map(([selector,icon])=>[selector,toolbarIcon(icon)])),
-  setFont:font=>focusedChain().setFontFamily(font).run(),
-  setSize:size=>focusedChain().setFontSize(size+'pt').run(),
+  setFont:(font,stepping)=>(stepping?surfaceEditor().chain():focusedChain()).setFontFamily(font).run(),
+  setSize:(size,stepping)=>(stepping?surfaceEditor().chain():focusedChain()).setFontSize(size+'pt').run(),
   setColor:color=>focusedChain().setColor(color).run(),
   setHighlight:color=>focusedChain().setHighlight({color}).run(),
 })

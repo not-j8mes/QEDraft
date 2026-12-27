@@ -1,4 +1,4 @@
-import {$,element,option,control,explainInvalid,showOption} from './dom.js'
+import {$,element,option,control,explainInvalid,onListChange,showOption} from './dom.js'
 import {fonts} from './model.js'
 import {cleanRunning,createRunningEditor,customRunningCells,runningKeys,runningPositions,runningRegion,runningSettings,withNumbers} from './running.js'
 
@@ -97,8 +97,9 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     sizeSelect.name='runningSize'
     sizeSelect.setAttribute('aria-label','Header and footer text size')
     sizeSelect.append(...['8','9','10','11','12','14','16','18','24','36'].map(size=>option(size+' pt',size)))
-    fontSelect.onchange=()=>activeEditor()?.chain().focus().setFontFamily(fontSelect.value).run()
-    sizeSelect.onchange=()=>activeEditor()?.chain().focus().setFontSize(sizeSelect.value+'pt').run()
+    const styled=stepping=>stepping?activeEditor()?.chain():activeEditor()?.chain().focus()
+    onListChange(fontSelect,(font,stepping)=>styled(stepping)?.setFontFamily(font).run())
+    onListChange(sizeSelect,(size,stepping)=>styled(stepping)?.setFontSize(size+'pt').run())
     tools.append(fontSelect,sizeSelect)
     const styles=element('div','running-text-styles')
     styles.setAttribute('role','group')

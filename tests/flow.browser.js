@@ -237,6 +237,46 @@ const checks={
     assert.equal(await page.locator('[data-keys=find]').textContent(),mac?'⌘F':'Ctrl+F')
     await page.close()
   },
+  'the arrow keys go through a closed font list':async()=>{
+    const page=await start()
+    // Windows and Linux change a closed list on each key press. Macs open it instead, so the change is made here.
+    const step=name=>page.evaluate(name=>{
+      const list=document.querySelector(name)
+      list.focus()
+      list.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))
+      list.selectedIndex++
+      list.dispatchEvent(new Event('change',{bubbles:true}))
+      return [document.activeElement===list,list.value]
+    },name)
+    await page.keyboard.type('One')
+    await press(page,'ControlOrMeta+a')
+    await page.locator('#formatToggle').click()
+    assert.deepEqual(await step('#fontFamily'),[true,'Times New Roman'])
+    assert.deepEqual(await step('#fontFamily'),[true,'Calibri'])
+    assert.equal(await editor(page).locator('span').evaluate(node=>node.style.fontFamily),'Calibri')
+    // Choosing from the open list goes back to the writing, with the same words selected.
+    await page.waitForTimeout(20)
+    await page.locator('#fontSize').selectOption('18')
+    assert.equal(await focused(page),'editor')
+    assert.equal(await page.evaluate(()=>getSelection().toString()),'One')
+    // With nothing selected, the font is used for what is typed next.
+    await press(page,'ArrowRight')
+    // The editor hears about the moved cursor just after the key press.
+    await page.waitForFunction(()=>getSelection().isCollapsed)
+    await page.waitForTimeout(50)
+    assert.deepEqual(await step('#fontFamily'),[true,'Georgia'])
+    await editor(page).focus()
+    await page.keyboard.type('Two')
+    assert.equal(await editor(page).locator('span').last().evaluate(node=>node.style.fontFamily+node.textContent),'GeorgiaTwo')
+    await setup(page,'running')
+    await page.getByRole('textbox',{name:'Header left running text',exact:true}).click()
+    await page.keyboard.type('Header')
+    const first=await page.locator('[name=runningFont]').inputValue()
+    const [stayed,second]=await step('[name=runningFont]')
+    assert(stayed && second!==first)
+    assert((await step('[name=runningSize]'))[0])
+    await page.close()
+  },
   'the question list':async()=>{
     const page=await start(file('List',[],[question('Alpha',{children:[question('Alpha one'),question('Alpha two')]}),question('Beta'),question('Gamma')]))
     const focusedRow=()=>page.evaluate(()=>[document.activeElement.className,document.activeElement.closest('.outline-row')?.querySelector('.outline-select').title])

@@ -1,4 +1,4 @@
-import {$,bindDisclosure} from './dom.js'
+import {$,bindDisclosure,onListChange} from './dom.js'
 
 const isList=node=>node instanceof HTMLSelectElement
 /** Makes a group of buttons one Tab stop. The arrow keys, Home and End move inside it, and Tab leaves.
@@ -56,7 +56,7 @@ export function bindRoving(host,{buttons=()=>[...host.querySelectorAll('button')
 
 // The writing toolbar: the Insert menu, the Format row and the font controls. What each command does
 // is passed in. The stylesheet decides which controls fit, from the width of the writing panel.
-/** @param {{icons:Record<string,Element>,setFont:(font:string)=>void,setSize:(size:string)=>void,
+/** @param {{icons:Record<string,Element>,setFont:(font:string,stepping:boolean)=>void,setSize:(size:string,stepping:boolean)=>void,
  *   setColor:(color:string)=>void,setHighlight:(color:string)=>void}} commands */
 export function mountEditorCommands({icons,setFont,setSize,setColor,setHighlight}) {
   const bar=$('editorCommands')
@@ -94,7 +94,9 @@ export function mountEditorCommands({icons,setFont,setSize,setColor,setHighlight
     showMenu(false)
     trigger.focus()
   })
-  for (const [id,run] of Object.entries({fontFamily:setFont,fontSize:setSize,textColor:setColor,highlightColor:setHighlight}))
+  onListChange($('fontFamily'),setFont,{signal:listeners.signal})
+  onListChange($('fontSize'),setSize,{signal:listeners.signal})
+  for (const [id,run] of Object.entries({textColor:setColor,highlightColor:setHighlight}))
     on($(id),'change',event=>run(event.target.value))
 
   // The toolbar is one Tab stop and an open equation's own buttons are another. Menus and the maths palette have their own keys.
