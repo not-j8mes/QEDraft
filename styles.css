@@ -620,7 +620,7 @@ button.menu-danger:hover:not(:disabled),
 
 /* Visibility states */
 .assessment-workspace.outline-closed :is(.assessment-outline, [data-panel="outline"]),
-.assessment-workspace.preview-expanded :is(.assessment-outline, .question-panel, .setup-navigation, .panel-resize),
+.assessment-workspace.preview-expanded :is(.assessment-outline, .question-panel, .setup-navigation, .panel-resize, #previewToggle),
 .assessment-workspace[data-preview="hidden"] > [data-panel="editor"],
 .assessment-workspace.editor-expanded > [data-panel="outline"],
 .assessment-workspace.editor-expanded > .assessment-outline {
@@ -631,12 +631,47 @@ button.menu-danger:hover:not(:disabled),
   max-width: none;
 }
 
+/* A tab on the right edge that pulls the printed page out. While the page is open it sits on the
+   page's left edge and pushes it back. */
+.assessment-workspace { --preview-tab: 32px; }
 #previewToggle {
+  position: absolute;
+  z-index: 8;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: var(--preview-tab);
+  min-height: 104px;
+  padding: 10px 0;
+  writing-mode: vertical-rl;
   border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
   background: var(--bg-surface);
   color: var(--accent-ink);
+  box-shadow: var(--shadow-card);
+  font-size: var(--text-sm);
+  font-weight: 600;
 }
+#previewToggle[aria-expanded="true"] { right: calc(var(--drawer-size) + 3px); }
+#previewToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 #previewToggle:hover { background: var(--accent-soft); }
+#previewToggle:focus-visible { outline-offset: -4px; }
+@media (pointer: coarse) {
+  .assessment-workspace { --preview-tab: 44px; }
+}
+@media (min-width: 951px) {
+  /* The tab closes the page here. The × is for a page that fills the screen. */
+  .assessment-workspace:not(.preview-expanded) #closePreview { display: none; }
+  /* Once the writing would reach the tab, it leaves room instead of running under it. */
+  @container question-panel (max-width: 980px) {
+    .question-panel :is(.question-scroll, .setup-content) { padding-right: calc(var(--preview-tab) + 10px); }
+  }
+}
 .preview-drawer {
   position: relative;
   flex: 0 0 auto;
@@ -1683,6 +1718,29 @@ button.menu-danger:hover:not(:disabled),
 
 .editor-empty:has(#addFirst:not([hidden])) { padding: var(--space-6); }
 #addFirst { min-height: var(--control-h); padding: 0 var(--space-3); font-size: var(--text-sm); }
+
+/* What prints around the words: answer space and page starts. */
+.answer-space { box-sizing: border-box; max-width: 100%; cursor: pointer; }
+.answer-space svg { display: block; width: 100%; }
+.answer-space[data-work="Coordinate plane"] svg { height: auto; background: #fff; color: #000; }
+/* Blank room prints as nothing, so its edges only show here. */
+.answer-space[data-work="Blank"],
+.question-document .working-space[data-kind='"Blank"'] { outline: 1px dashed var(--border-hover); outline-offset: -1px; border-radius: var(--radius-sm); }
+.answer-space:hover { background: var(--bg-hover); }
+[data-theme="dark"] :is(.answer-space:not([data-work="Coordinate plane"]), .question-document .working-space) :is(line, path) { stroke: var(--text-secondary); }
+.page-start,
+.question-document .page-break {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: auto;
+  margin: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
+  color: var(--text-secondary);
+  font: 500 var(--text-xs)/1.4 var(--font-ui);
+}
+.question-document .page-break { margin-inline: 0; }
+.question-document .page-break::before { content: "New page"; }
+.page-start::after, .question-document .page-break::after { content: ""; flex: 1; border-top: 1px dashed var(--border-hover); }
 
 /* Editable question parts */
 .part-answer-space:focus-visible { position: relative; z-index: 1; }
@@ -3117,7 +3175,10 @@ button.menu-danger:hover:not(:disabled),
 .print-warnings li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .answer-sizes { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
 .answer-sizes[hidden], .answer-sample[hidden] { display: none; }
-#questionEditors .part-answer-space { grid-column: 2; grid-row: 2; justify-self: start; margin-inline-start: -8px; font: inherit; font-size: var(--text-xs); color: var(--text-secondary); }
+#questionEditors > .question-editor-row:not(.question-part) > .answer-space { margin: 0 var(--space-6) var(--space-4); max-width: calc(100% - 2 * var(--space-6)); }
+#questionEditors > .answer-space { margin: var(--space-3) var(--space-6) var(--space-4); max-width: calc(100% - 2 * var(--space-6)); }
+#questionEditors .question-part > .answer-space { grid-column: 2; grid-row: 2; margin-block: 7px; }
+#questionEditors .part-answer-space { grid-column: 2; grid-row: 3; justify-self: start; margin-inline-start: -8px; font: inherit; font-size: var(--text-xs); color: var(--text-secondary); }
 .topbar #printBtn { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) {
   .app-shell *, .modal * { scroll-behavior: auto !important; transition-duration: 0s !important; }

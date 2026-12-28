@@ -54,6 +54,25 @@ const fit=page=>page.evaluate(()=>{
   if (canvas.measureText('9999').width+18>room+1 || canvas.measureText('Auto').width>room) found.push('marks are clipped')
   return found
 })
+// On wide screens the tab is on the edge of the workspace or of the open page, halfway down,
+// and nothing to write in or press sits under it.
+const tab=page=>page.evaluate(()=>{
+  const tab=document.querySelector('#previewToggle').getBoundingClientRect()
+  const workspace=document.querySelector('#assessmentWorkspace').getBoundingClientRect()
+  const edge=document.querySelector('#previewDrawer').getBoundingClientRect().left
+  const found=Math.abs(tab.right-edge)<=6 && Math.abs((tab.top+tab.bottom-workspace.top-workspace.bottom)/2)<1?[]:['the tab is off the edge']
+  const scroller=document.querySelector('#questionScroll')
+  const before=scroller.scrollTop
+  for (let top=0;top<=scroller.scrollHeight-scroller.clientHeight+40;top+=40) {
+    scroller.scrollTop=top
+    for (const node of document.querySelectorAll('#questionPanel :is(button,input,select,textarea,summary,.ProseMirror)')) {
+      const box=node.getBoundingClientRect()
+      if (node.checkVisibility() && box.right>tab.left && box.left<tab.right && box.top<tab.bottom && box.bottom>tab.top) found.push((node.id||node.textContent||node.tagName)+' is under the tab')
+    }
+  }
+  scroller.scrollTop=before
+  return [...new Set(found)]
+})
 const widths=page=>page.evaluate(()=>({
   workspace:document.querySelector('#assessmentWorkspace').clientWidth,
   outline:document.querySelector('#outlinePanel').getBoundingClientRect().width,
@@ -78,11 +97,11 @@ try {
       // One way to open the printed page in each mode.
       const openers=await page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible').count()
       assert.equal(openers,1,`${width} openers`)
-      assert.equal(await page.locator('#previewEdge').count(),0)
+      if (!compact) assert.deepEqual(await tab(page),[],`${width} tab`)
       const opener=page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible')
       await opener.focus()
       await page.keyboard.press('Enter')
-      await page.locator('#closePreview').waitFor()
+      await page.locator('#pdfPreview:not([inert])').waitFor()
       if (compact) assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#outlinePanel,#questionPanel,#pdfPreview')]
         .filter(node=>node.checkVisibility({visibilityProperty:true}) && !node.closest('[inert]')).length),1)
       else {
@@ -90,11 +109,14 @@ try {
         const {workspace,outline,editor,preview,reported}=await widths(page)
         assert(Math.abs(outline+editor+preview+12-workspace)<1,JSON.stringify({outline,editor,preview,workspace}))
         assert(Math.abs(reported[0][0]-outline)<=1 && Math.abs(reported[1][0]-preview)<=1,JSON.stringify(reported))
+        assert.deepEqual(await tab(page),[],`${width} tab with the page open`)
         if (width===951) assert.deepEqual([outline,editor,preview].map(Math.round),[179,420,340])
       }
       assert.deepEqual(await fit(page),[],`${width} with the page open`)
-      await page.locator('#closePreview').focus()
+      // The tab closes what it opened. A page that fills the screen has a close button instead.
+      if (compact) await page.locator('#closePreview').focus()
       await page.keyboard.press('Enter')
+      assert.equal(await visible(page,'#pdfPreview'),false,`${width} closes`)
       assert(await opener.evaluate(node=>node===document.activeElement),`${width} focus returns to the opener`)
       await page.context().close()
     }),
@@ -132,7 +154,7 @@ try {
       const again=await check()
       assert(Math.abs(again.preview-wide.preview)<1.5 && Math.abs(again.outline-wide.outline)<1)
       await page.reload()
-      await page.locator('#closePreview').waitFor()
+      await page.locator('#pdfPreview:not([inert])').waitFor()
       const reloaded=await check()
       assert(Math.abs(reloaded.preview-wide.preview)<1.5)
       await page.locator('#appSettings').click()

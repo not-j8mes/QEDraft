@@ -4,7 +4,7 @@ import {createDialogs} from './dialogs.js'
 import {renderOutline,updateOutlineLabel,questionText as outlineQuestionText,presentQuestion} from './outline.js'
 import {cleanSubquestionCell,cleanSubquestionLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
 import {Fragment,Slice} from '@tiptap/pm/model'
-import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,formatMarks,freshQuestion,freshSection,isPristineQuestion,migrateAssessment,markSignature,markIssue,questionMarks,totals} from './authoring.js'
+import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,formatMarks,freshQuestion,freshSection,isPristineQuestion,migrateAssessment,markSignature,markIssue,questionMarks,startsWithParts,totals} from './authoring.js'
 import {runningSettings} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
@@ -492,8 +492,18 @@ function renderQuestionEditors(positions,root) {
   for (const [question,view] of questionEditors) {
     if (members.has(question)) continue
     view.editor.destroy()
-    view.row.remove()
+    for (const node of [view.row,view.answer,view.pageStart]) node.remove()
     questionEditors.delete(question)
+  }
+  // The rows in the order they print, with the answer space and page starts that belong to them.
+  const order=[]
+  const place=question=>{
+    const view=questionEditors.get(question)
+    const last=question && startsWithParts(question)
+    order.push(view.pageStart,view.row)
+    if (!last) view.row.append(view.answer)
+    question?.children.forEach(place)
+    if (last) order.push(view.answer)
   }
   family.forEach(({question,level,label,description},index)=>{
     let view=questionEditors.get(question)
@@ -513,7 +523,12 @@ function renderQuestionEditors(positions,root) {
       space.type='button'
       heading.append(space)
       space.setAttribute('aria-describedby',context.id)
-      view={row,heading,number,marks,surface,space,context,editor:createQuestionEditor(question,surface)}
+      // The button beside it does the same for the keyboard and screen readers.
+      const answer=element('div','answer-space')
+      answer.setAttribute('aria-hidden','true')
+      answer.title='Change the answer space'
+      const pageStart=element('div','page-start','Starts on a new page')
+      view={row,heading,number,marks,surface,space,answer,pageStart,context,editor:createQuestionEditor(question,surface)}
       questionEditors.set(question,view)
     }
     const {row,heading,number,marks,surface}=view
@@ -524,14 +539,16 @@ function renderQuestionEditors(positions,root) {
     row.classList.toggle('active-part',part&&selected)
     row.style.setProperty('--part-indent',level-1)
     heading.hidden=!part
+    view.pageStart.hidden=!question?.breakBefore
+    showAnswerSpace(view.answer,question)
+    view.answer.onclick=view.space.onclick=()=>{
+      if (selectQuestion(question.id)) focusQuestionProperty('work')
+    }
     view.context.textContent=description||''
     if (part) {
       number.textContent='Part '+label
       const answer=question.work==='None'&&!hasSpaceInText(question)?'Add answer space':'Answer space · '+answerSpaceName(question)
       view.space.textContent=answer
-      view.space.onclick=()=>{
-        if (selectQuestion(question.id)) focusQuestionProperty('work')
-      }
       const editing=marks.querySelector('input')
       if (!editing || document.activeElement!==editing && !view.markControl?.wrong) {
         showPartMarks(marks,question,label)
@@ -555,8 +572,9 @@ function renderQuestionEditors(positions,root) {
     view.editor.view.dom.setAttribute('aria-label',part?'Part '+label+' rich-text editor':'Question rich-text editor')
     surface.id=selected?'editor':''
     if (selected) editor=view.editor
-    if (host.children[index]!==row) host.insertBefore(row,host.children[index]??null)
   })
+  place(family[0].question)
+  order.forEach((node,index)=>{if (host.children[index]!==node) host.insertBefore(node,host.children[index]??null)})
 }
 function markLabel(question) {
   const marks=questionMarks(question)
@@ -2593,6 +2611,20 @@ const printedHeight=({work,height})=>{
   return Math.max(least,Math.min(most,height))
 }
 const inches=pixels=>+(pixels/96).toFixed(2)
+const drawSpace=(work,height)=>work==='Coordinate plane'?drawGraphic({...graphicDefaults,height}):drawWork(work,height)
+// Shows the answer space under the prompt at the height it prints.
+function showAnswerSpace(host,question) {
+  const work=question?.work??'None'
+  host.hidden=work==='None'
+  const height=host.hidden?0:printedHeight(question)
+  if (host.dataset.work===work && host.dataset.height===String(height)) return
+  host.dataset.work=work
+  host.dataset.height=String(height)
+  host.style.width=work==='Coordinate plane'?graphicDefaults.width+'px':''
+  // A plane too wide for the box shrinks in proportion, as it does on the page.
+  host.style.height=work==='Coordinate plane'?'':height+'px'
+  host.replaceChildren(...(host.hidden?[]:[drawSpace(work,height)]))
+}
 // Draws the space the way it prints, small enough for the panel.
 function drawSpaceSample(host,{work,height}) {
   const scale=Math.min(.45,110/height)
@@ -2600,7 +2632,7 @@ function drawSpaceSample(host,{work,height}) {
   const width=work==='Coordinate plane'?graphicDefaults.width:480
   paper.style.cssText=`zoom:${scale};width:${width}px`
   host.style.width=Math.ceil(width*scale)+2+'px'
-  paper.append(work==='Coordinate plane'?drawGraphic({...graphicDefaults,height}):drawWork(work,height))
+  paper.append(drawSpace(work,height))
   host.style.height=Math.ceil(height*scale)+2+'px'
   host.replaceChildren(paper)
 }
@@ -3285,6 +3317,7 @@ const smallIcons=[
   ['zoomMinus',Minus,15],['zoomPlus',Plus,15],
 ]
 for (const [id,icon,size] of smallIcons) $(id)?.replaceChildren(interfaceIcon(icon,size))
+$('previewToggle').prepend(interfaceIcon(ChevronLeft,18))
 $('questionActions').prepend(interfaceIcon(MoreHorizontal,16))
 document.querySelector('.outline-create .menu-trigger')?.prepend(interfaceIcon(ChevronDown,14))
 $('insertMenuToggle')?.replaceChildren(document.createTextNode('Insert '),interfaceIcon(ChevronDown,14))
@@ -3385,7 +3418,7 @@ function setPreviewVisibility(enabled,remember=true) {
   $('assessmentWorkspace').dataset.preview=enabled?'shown':'hidden'
   const toggle=$('previewToggle')
   toggle.setAttribute('aria-expanded',enabled)
-  toggle.hidden=enabled
+  toggle.title=enabled?'Hide the printed page':'Show the printed page'
   $('expandQuestion').hidden=!enabled
   if (!enabled && $('assessmentWorkspace').classList.contains('editor-expanded')) {
     $('assessmentWorkspace').classList.remove('editor-expanded')
@@ -3490,11 +3523,11 @@ $('expandQuestion').onclick=()=>{
   updateEditorExpansion($('assessmentWorkspace').classList.toggle('editor-expanded'))
   if (previewRequested) fitAutomaticPreview()
 }
-function showPreview() {
-  setPreviewVisibility(true)
-  $('closePreview').focus({preventScroll:true})
+// The same tab opens and closes the page, and keeps the focus so that a second press undoes the first.
+$('previewToggle').onclick=()=>{
+  setPreviewVisibility(!previewRequested)
+  $('previewToggle').focus({preventScroll:true})
 }
-$('previewToggle').onclick=showPreview
 $('closePreview').onclick=()=>{
   if (review.active) {returnFocus(review.leave());return}
   setPreviewVisibility(false)

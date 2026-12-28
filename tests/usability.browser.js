@@ -145,7 +145,7 @@ try {
   await page.waitForFunction(()=>window.systemThemeChanged)
   assert.equal(await background(topbar),'rgba(255, 255, 255, 0.88)')
   await page.emulateMedia({colorScheme:'light'})
-  await page.locator('#closePreview').click()
+  await page.locator('#previewToggle').click()
   await page.setViewportSize({width:430,height:850})
   const switcher=page.getByRole('navigation',{name:'Editing panels'})
   await switcher.getByRole('button',{name:'Questions'}).click()

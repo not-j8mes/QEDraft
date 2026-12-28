@@ -93,7 +93,7 @@ try {
   await page.keyboard.press('ArrowRight')
   const drawerSize=await page.locator('#assessmentWorkspace').evaluate(node=>node.style.getPropertyValue('--preview-width'))
   const splitWidth=(await editor.boundingBox()).width
-  await page.locator('#closePreview').click()
+  await page.locator('#previewToggle').click()
   assert.equal(await preview.isVisible(),false)
   assert((await editor.boundingBox()).width>splitWidth+200)
   await page.evaluate(()=>{window.print=()=>{}})

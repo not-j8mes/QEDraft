@@ -127,7 +127,7 @@ try {
   assert.equal(await tabs.isVisible(),false)
   await firstSwitch.check()
   assert.equal(await text('First page header left running text').textContent(),'Cover header')
-  await page.locator('#closePreview').click()
+  await page.locator('#previewToggle').click()
   await page.setViewportSize({width:430,height:850})
   const switcher=page.getByRole('navigation',{name:'Editing panels'})
   await switcher.getByRole('button',{name:'Test details',exact:true}).click()

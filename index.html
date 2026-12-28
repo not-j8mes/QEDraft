@@ -27,7 +27,6 @@
         <div class="menu-wrap"><button class="menu-trigger" id="fileBtn">My tests</button><div class="menu-pop"><button data-action="new">New test</button><button data-action="open">Find a test…</button><button data-action="import">Open a backup…</button><hr><button data-action="openTemplate">Start from a template…</button><button data-action="saveTemplate">Save as template…</button><button data-action="sample">Open the sample test</button><hr><button data-action="rename">Rename…</button><button data-action="duplicate">Make a copy…</button><button class="menu-danger" data-action="delete">Delete test…</button><button data-action="deleted">Recently deleted…</button></div></div>
         <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Export</button><div class="menu-pop"><button data-action="export" aria-describedby="exportPrivate">Download editable file (.qedraft)</button><p id="exportPrivate" class="menu-note">Includes private teacher data</p><button data-action="exportWord" aria-describedby="exportWordNote exportWordLimits">Download as Word (.docx)</button><p id="exportWordNote" class="menu-note">Editable Word document · page breaks may change</p><p id="exportWordLimits" class="menu-note word-limits" hidden></p><hr><button data-action="answerKey">Teacher answer key…</button></div></div>
         <button class="print-button" id="printBtn">Review &amp; print</button>
-        <button id="previewToggle" type="button" aria-label="Show printed page" title="Show the printed page" aria-controls="pdfPreview" aria-expanded="false">Show printed page</button>
         <div class="menu-wrap"><button class="menu-trigger" id="appSettings" aria-label="Settings &amp; Help" title="Application preferences and help">Settings &amp; Help</button><div class="menu-pop"><button type="button" id="themeToggle" aria-label="Dark mode" aria-pressed="false">Dark mode</button><button id="preferencesButton">Application preferences</button><button id="guideButton">Help</button><button id="resetWorkspace">Reset workspace</button><button type="button" id="assessmentSettingsMenu" class="assessment-settings-menu">Test details</button></div></div>
       </div>
     </header>
@@ -173,6 +172,7 @@
         <div id="setupContent" class="setup-content"><p id="setupHint" class="setup-hint"></p></div>
       </section>
       <div class="panel-resize" data-panel="editor" role="separator" aria-orientation="vertical" aria-label="Resize printed page" aria-controls="previewDrawer" tabindex="0"></div>
+      <button id="previewToggle" type="button" title="Show the printed page" aria-controls="pdfPreview" aria-expanded="false">Preview</button>
       <div id="previewDrawer" class="preview-drawer">
       <section class="preview-panel" id="pdfPreview" aria-label="Printed page" inert>
         <div class="panel-heading preview-heading"><h2 id="previewHeading">Printed page</h2><div><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>

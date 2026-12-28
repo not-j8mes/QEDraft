@@ -9,7 +9,7 @@ try {
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'})
-  if (await page.locator('#previewToggle').isVisible()) await page.locator('#previewToggle').click()
+  if (await page.locator('#previewToggle[aria-expanded=false]').isVisible()) await page.locator('#previewToggle').click()
   const nav=page.getByRole('navigation',{name:'Test details'})
   const setup=page.locator('#setupPanel')
   const preview=page.locator('#printEditor')

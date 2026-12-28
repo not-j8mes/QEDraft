@@ -33,7 +33,7 @@ try {
     await math.waitFor({state:'detached'})
   }
   const mod=(await page.locator('#startEquation').getAttribute('aria-keyshortcuts')).startsWith('Meta')?'Meta':'Control'
-  if (await page.locator('#previewToggle').isVisible()) await page.locator('#previewToggle').click()
+  if (await page.locator('#previewToggle[aria-expanded=false]').isVisible()) await page.locator('#previewToggle').click()
   await active.fill('Simplify x+1')
   for (let i=0;i<3;i++) await active.press('Shift+ArrowLeft')
   await button('Fraction').click()

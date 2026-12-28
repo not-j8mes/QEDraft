@@ -38,6 +38,8 @@ const paragraph=(text='',attrs={})=>({type:'paragraph',attrs,...(text?{content:[
 const printable=node=>node.type==='text' ? Boolean(node.text?.trim()) :
   ['paragraph','heading','hardBreak'].includes(node.type) ? Boolean(node.content?.some(printable)) : true
 const meaningful=doc=>doc?.content?.some(printable)
+// A question with no directions of its own prints its first part beside its number, and its answer space after the last part.
+export const startsWithParts=(question,content=question.content)=>question.children.length>0&&!meaningful(content)
 export function cleanMarkDisplay(rules) {
   return Array.from({length:3},(_,index)=>{
     const rule=rules?.[index]
@@ -229,7 +231,7 @@ export function composeAssessment(data,draft) {
     const showMark=(question.markOverride||rule.enabled) && format!==5 &&
       (!question.unmarked||total>0) && marks.assigned
     const content=draft?.questionId===question.id ? draft.content : question.content
-    const grouped=question.children.length>0&&!meaningful(content)
+    const grouped=startsWithParts(question,content)
     const children=grouped?[]:copy(content.content)
     const layout=planSubquestions(question,data.subquestionDefaults)
     const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout.rows[0]?.breakBefore)

@@ -51,7 +51,7 @@ const ready=page=>page.locator('#reviewPrint:enabled').waitFor()
 const review=async page=>{await page.locator('#printBtn').click();await ready(page)}
 // The page opens at full size and is fitted in the next frame, so nothing on it can be measured before then.
 const showPage=async page=>{
-  if (!await page.locator('#previewToggle').isVisible()) return
+  if (!await page.locator('#previewToggle[aria-expanded=false]').isVisible()) return
   await page.locator('#previewToggle').click()
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
 }
@@ -164,6 +164,49 @@ const checks={
     await panel.getByRole('button',{name:'Restore previous settings'}).click()
     assert.deepEqual(await gaps(),['8px','20px'])
     assert.equal((await stored(page)).page.left,61.3)
+  },
+  async 'the writing box shows the answer space and new pages that print'() {
+    const kinds=[['Answer line',28],['Lined',96],['Blank',144],['Graph paper',144],['Coordinate plane',144]]
+    const page=await start(file('Shown',[
+      question(line('Directions'),{marks:null,work:'Lined',height:72,children:kinds.map(([work,height],index)=>question(line('Part '+index),{work,height,breakBefore:index===3}))}),
+      question({type:'paragraph'},{marks:null,work:'Lined',height:96,children:[question(line('First')),question(line('Second'))]}),
+    ]))
+    await showPage(page)
+    // What each side shows, top to bottom: words, answer space with its height and lines, and new pages.
+    const writing=()=>page.evaluate(()=>[...document.querySelectorAll('#questionEditors :is(.ProseMirror,.answer-space,.page-start)')].filter(node=>node.checkVisibility())
+      .map(node=>node.matches('.page-start')?'new page':node.matches('.answer-space')?`${Math.round(node.getBoundingClientRect().height)} high, ${node.querySelectorAll('line,path,rect').length} drawn`:node.textContent).filter(Boolean))
+    const printed=level=>page.evaluate(level=>{
+      const root=document.querySelectorAll('#printEditor .question[data-level="1"]')[level]
+      return [...root.querySelectorAll('p,.working-space,.diagram,.page-break')].map(node=>node.matches('.page-break')?'new page'
+        :node.matches('p')?[...node.childNodes].filter(child=>child.nodeType===3).map(child=>child.textContent).join('')
+        :`${Math.round(node.offsetHeight)} high, ${node.querySelectorAll('line,path,rect').length} drawn`).filter(Boolean)
+    },level)
+    const first=await writing()
+    assert.deepEqual(first.filter(item=>/high/.test(item)).length,6)
+    assert.equal(first.indexOf('new page'),first.indexOf('Part 3')-1)
+    assert.deepEqual(first,await printed(0))
+    // A change in the settings shows on both sides at once.
+    await page.locator('.part-answer-space:visible').nth(1).click()
+    await page.getByRole('button',{name:'More space'}).click()
+    const taller=await writing()
+    assert.notDeepEqual(taller,first)
+    assert.deepEqual(taller,await printed(0))
+    await page.locator('#propertyFields [name=work]').selectOption('None')
+    assert.equal((await writing()).filter(item=>/high/.test(item)).length,5)
+    assert.deepEqual(await writing(),await printed(0))
+    // Pressing the drawing goes to its settings.
+    await page.locator('.answer-space:visible').first().click()
+    assert.equal(await page.evaluate(()=>document.activeElement.name),'work')
+    assert.equal(await page.locator('#propertyFields [name=work]').inputValue(),'Lined')
+    // With no directions of its own, a question's answer space comes after its parts.
+    await page.locator('#nextQuestion').click()
+    assert.deepEqual(await writing(),['First','Second','96 high, 4 drawn'])
+    assert.deepEqual(await writing(),await printed(1))
+    await editor(page).pressSequentially('Both')
+    assert.deepEqual(await writing(),['Both','96 high, 4 drawn','First','Second'])
+    await page.waitForFunction(()=>document.querySelector('#printEditor').textContent.includes('Both'))
+    assert.deepEqual(await writing(),await printed(1))
+    assert.equal(await editor(page).evaluate(node=>node===document.activeElement),true)
   },
   async 'answer space stays a size that prints'() {
     const page=await start(file('Sizes',[question(line('Plane'),{work:'Coordinate plane',height:760}),
@@ -278,7 +321,7 @@ const checks={
     assert.equal(await page.locator('#reviewPrint').isEnabled(),true)
     // The browser's own command uses the latest words even when the page is closed.
     await page.locator('#backToWriting').click()
-    if (await page.locator('#closePreview').isVisible()) await page.locator('#closePreview').click()
+    if (await page.locator('#previewToggle').getAttribute('aria-expanded')==='true') await page.locator('#previewToggle').click()
     await page.locator('[data-question]').first().locator('.outline-select').click()
     await editor(page).press('End')
     await page.keyboard.type(' LATEST')
