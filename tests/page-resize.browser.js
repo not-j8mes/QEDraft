@@ -10,7 +10,8 @@ const objects=':is(img:not(.ProseMirror-separator), .diagram)'
 const attrs=async(page,index)=>(await stored(page))[index].content.content[1].attrs
 // Points at the picture and gives the middle of the handle that appears.
 const corner=async(page,index)=>{
-  await page.locator('#printEditor '+objects).nth(index).scrollIntoViewIfNeeded()
+  // In the middle, because half of the handle hangs below the picture and could be past the edge of the panel.
+  await page.locator('#printEditor '+objects).nth(index).evaluate(node=>node.scrollIntoView({block:'center'}))
   const box=await find(page,objects,index)
   await page.mouse.move(box.middle,box.y+box.height/2)
   await frames(page)

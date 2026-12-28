@@ -1,14 +1,16 @@
 // Widths of the sidebar, editor and printed page. Pure, so the same numbers reach CSS, dragging,
 // arrow keys and screen readers.
 export const compactWidth=950
-export const separatorWidth=6
-const editorMinimum=420
-const previewMinimum=340
+// The gap between two panels, and between a panel and the edge of the window. It is --gutter in theme.css.
+export const separatorWidth=10
+const editorMinimum=400
+const previewMinimum=330
 const outlineRange=[160,380]
-const defaultOutline=268
-const defaultShare=40
-const largestShare=65
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value))
+// The sidebar starts at a fifth of the window, so a large screen shows more of each question.
+const defaultOutline=width=>clamp(Math.round(width*.2),268,336)
+const defaultShare=30
+const largestShare=65
 const pick=(value,fallback)=>Number.isFinite(value)?value:fallback
 
 /**
@@ -18,10 +20,10 @@ const pick=(value,fallback)=>Number.isFinite(value)?value:fallback
 export function paneBounds({width,outlineOpen,previewOpen,outlineWidth,previewShare}) {
   if (width<=compactWidth) return {compact:true,outline:width,editor:width,preview:width,
     outlineRange:[width,width],previewRange:[width,width]}
-  const separators=separatorWidth*(Number(outlineOpen)+Number(previewOpen))
+  const separators=separatorWidth*(2+Number(outlineOpen)+Number(previewOpen))
   const spare=width-separators-editorMinimum
   const outlineMax=Math.max(outlineRange[0],Math.min(outlineRange[1],spare-(previewOpen?previewMinimum:0)))
-  const outline=outlineOpen?clamp(pick(outlineWidth,defaultOutline),outlineRange[0],outlineMax):0
+  const outline=outlineOpen?clamp(pick(outlineWidth,defaultOutline(width)),outlineRange[0],outlineMax):0
   const previewMax=Math.max(previewMinimum,Math.min(width*largestShare/100,spare-outline))
   const preview=previewOpen?clamp(width*pick(previewShare,defaultShare)/100,previewMinimum,previewMax):0
   return {compact:false,outline,preview,editor:width-separators-outline-preview,

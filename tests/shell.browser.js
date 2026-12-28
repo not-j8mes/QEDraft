@@ -107,10 +107,10 @@ try {
       else {
         assert(await visible(page,'#outlinePanel') && await visible(page,'#questionPanel') && await visible(page,'#pdfPreview'))
         const {workspace,outline,editor,preview,reported}=await widths(page)
-        assert(Math.abs(outline+editor+preview+12-workspace)<1,JSON.stringify({outline,editor,preview,workspace}))
+        assert(Math.abs(outline+editor+preview+40-workspace)<1,JSON.stringify({outline,editor,preview,workspace}))
         assert(Math.abs(reported[0][0]-outline)<=1 && Math.abs(reported[1][0]-preview)<=1,JSON.stringify(reported))
         assert.deepEqual(await tab(page),[],`${width} tab with the page open`)
-        if (width===951) assert.deepEqual([outline,editor,preview].map(Math.round),[179,420,340])
+        if (width===951) assert.deepEqual([outline,editor,preview].map(Math.round),[181,400,330])
       }
       assert.deepEqual(await fit(page),[],`${width} with the page open`)
       // The tab closes what it opened. A page that fills the screen has a close button instead.
@@ -127,7 +127,7 @@ try {
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
         const {outline,preview,editor,reported}=await widths(page)
         assert(Math.abs(reported[0][0]-outline)<=1 && Math.abs(reported[1][0]-preview)<=1,JSON.stringify({outline,preview,reported}))
-        assert(editor>=419.5)
+        assert(editor>=399.5)
         for (const [now,least,most] of reported) assert(now>=least && now<=most)
         return {outline,preview,reported}
       }
@@ -160,7 +160,7 @@ try {
       await page.locator('#appSettings').click()
       await page.locator('#resetWorkspace').click()
       assert.equal(await visible(page,'#pdfPreview'),false)
-      assert.equal(Math.round((await widths(page)).outline),268)
+      assert.equal(Math.round((await widths(page)).outline),273)
       await page.context().close()
     },
     async()=>{ // Switching questions never adds another listener to the shared fields

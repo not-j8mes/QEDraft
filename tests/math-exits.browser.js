@@ -353,7 +353,8 @@ const checks=[
       await page.locator('#editor .ProseMirror').click()
     }
     const shown=await page.evaluate(()=>[...document.querySelectorAll('#editorCommands :is(button,select,input)')].filter(node=>node.checkVisibility()).length)
-    assert(shown<=14,`${shown} controls at ${width}`)
+    // A wide panel also has room for the common text styles.
+    assert(shown<=(split||width<500?14:22),`${shown} controls at ${width}`)
     const rows=await page.evaluate(()=>new Set([...document.querySelectorAll('#editorCommands :is(button,select)')]
       .filter(node=>node.checkVisibility()).map(node=>Math.round(node.getBoundingClientRect().top/12))).size)
     assert(rows<=2,`${rows} rows at ${width}`)

@@ -22,8 +22,8 @@ import {GapCursor} from '@tiptap/pm/gapcursor'
 import {createMathEditor,InlineEquationEditor} from './math-editor.js'
 import {
   createElement as lucide, Undo2, Redo2, AlignLeft, AlignCenter, AlignRight, List, ListOrdered,
-  IndentIncrease, IndentDecrease, Printer, Heading, PanelTop, PanelsTopLeft, ListChecks, CheckSquare, Calculator, SlidersHorizontal, Image as ImageIcon, Table2, Triangle, MoveVertical,
-  FileText, Download, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, Plus, X, Type, LayoutGrid, FolderOpen, LocateFixed,
+  IndentIncrease, IndentDecrease, Printer, Heading, PanelTop, PanelsTopLeft, ListChecks, CheckSquare, Calculator, Image as ImageIcon, Table2, Triangle, MoveVertical,
+  FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, Settings, CircleHelp, Layers, CirclePlus, MoveHorizontal, Scan, FileCheck, ExternalLink, Plus, X, Type, LayoutGrid, FolderOpen, LocateFixed,
   Bold, Italic, Underline, Strikethrough, Superscript as SuperscriptIcon, Subscript as SubscriptIcon,
   ChevronDown, ChevronLeft, ChevronRight, Minus, MoreHorizontal, ArrowUp, ArrowDown,
 } from 'lucide'
@@ -1512,6 +1512,9 @@ function setZoom(value,manual=true) {
   $('zoomSlider').value=zoom
   $('zoomValue').textContent=zoom+'%'
   $('zoomValue').setAttribute('aria-label',zoom+'%, reset zoom')
+  const fit=expandedView?'page':previewSizing==='default'?preferences.previewFit||'width':previewSizing
+  $('fitPreview').setAttribute('aria-pressed',String(!manual && fit==='width'))
+  $('fitPage').setAttribute('aria-pressed',String(!manual && fit==='page'))
   paginator.settings()
 }
 
@@ -3280,9 +3283,9 @@ document.addEventListener('keydown',event=>{
 })
 for (const [action,icon] of Object.entries({image:ImageIcon,table:Table2})) {
   const button=document.querySelector(`.insert-icon[data-action="${action}"]`)
-  button.replaceChildren(lucide(icon,{width:16,height:16,'aria-hidden':'true'}))
+  button.prepend(interfaceIcon(icon))
 }
-$('diagramMenuToggle').prepend(interfaceIcon(Triangle,16))
+$('diagramMenuToggle').prepend(interfaceIcon(Triangle))
 const toolbarIcon=icon=>lucide(icon,{width:16,height:16,'aria-hidden':'true'})
 const editorCommands=mountEditorCommands({
   icons:Object.fromEntries(Object.entries({
@@ -3308,7 +3311,8 @@ function interfaceIcon(icon,size=17) {
   return lucide(icon,{width:size,height:size,'aria-hidden':'true'})
 }
 for (const [id,icon] of Object.entries({
-  fileBtn:FileText,exportBtn:Download,printBtn:Printer,
+  fileBtn:FileText,exportBtn:ExternalLink,printBtn:Printer,helpButton:CircleHelp,assessmentSettings:FileText,questionsHeading:Layers,openBank:Layers,
+  subquestionQuick:Plus,fitPreview:MoveHorizontal,fitPage:Scan,cleanPreview:FileCheck,
   addQuestion:Plus,locateQuestion:LocateFixed,expandQuestion:Maximize2,closeOutline:PanelLeftClose,outlineToggle:PanelLeftOpen,expandPreview:Maximize2,closePreview:X,
 })) {
   const button=$(id)
@@ -3322,7 +3326,7 @@ for (const [key,icon] of Object.entries({
   document.querySelector(`[data-assessment-editor="${key}"]`).prepend(interfaceIcon(icon))
 }
 const appSettings=$('appSettings')
-appSettings.replaceChildren(interfaceIcon(SlidersHorizontal),element('span','settings-help-label','Settings & Help'))
+appSettings.replaceChildren(interfaceIcon(Settings),element('span','settings-help-label','Settings'))
 /** @type {[string,any,number][]} */
 const smallIcons=[
   ['modalClose',X,18],
@@ -3333,8 +3337,18 @@ const smallIcons=[
 for (const [id,icon,size] of smallIcons) $(id)?.replaceChildren(interfaceIcon(icon,size))
 $('previewToggle').prepend(interfaceIcon(ChevronLeft,18))
 $('questionActions').prepend(interfaceIcon(MoreHorizontal,16))
-document.querySelector('.outline-create .menu-trigger')?.prepend(interfaceIcon(ChevronDown,14))
-$('insertMenuToggle')?.replaceChildren(document.createTextNode('Insert '),interfaceIcon(ChevronDown,14))
+const down=()=>{
+  const icon=interfaceIcon(ChevronDown,14)
+  icon.classList.add('menu-chevron')
+  return icon
+}
+const moreMenu=document.querySelector('.outline-create .menu-trigger')
+moreMenu.prepend(interfaceIcon(MoreHorizontal))
+moreMenu.append(down())
+$('insertMenuToggle').replaceChildren(interfaceIcon(CirclePlus),document.createTextNode('Insert '),down())
+$('moreMath').append(down())
+$('diagramMenuToggle').append(down())
+$('formatToggle').replaceChildren(interfaceIcon(Type),document.createTextNode('Format '),down())
 document.querySelector('.format-more .menu-trigger')?.replaceChildren(document.createTextNode('Style '),interfaceIcon(ChevronDown,14))
 function navigateQuestion(delta) {
   const positions=entries(active.assessment)
@@ -3586,7 +3600,7 @@ $('outlineItems').addEventListener('keydown',event=>{
   const next=items[index+(event.key==='ArrowDown'?1:-1)]
   if (next) {event.preventDefault();next.focus()}
 })
-$('guideButton').onclick=()=>{
+$('guideButton').onclick=$('helpButton').onclick=()=>{
   const content=element('div','guide-content')
   const write=action=>()=>{
     leaveSetup()
