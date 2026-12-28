@@ -1,11 +1,19 @@
 /* ==========================================================================
-   QEDraft Design System — Apple HIG–Inspired Application Chrome
-   Note: Printable assessment document styles are intentionally decoupled
-   from application chrome tokens so printed output remains exact.
+   Q. design tokens
+
+   Everything the application draws takes its colour, type, spacing, shape,
+   depth and timing from here. components.css builds the shared controls from
+   these, and styles.css places them on each screen.
+
+   The assessment itself never reads these tokens. Its styles are in
+   document.css, so a change here cannot change what is printed.
    ========================================================================== */
 
+/* Only the upright face is loaded. It ships with the app, so it also works offline. */
+@import "@fontsource-variable/geist/wght.css";
+
 :root {
-  /* Print & pagination variables (updated dynamically by JS) */
+  /* Page size, margins and zoom. JavaScript sets these from the test's own settings. */
   --pw: 816px;
   --ph: 1056px;
   --mt: 72px;
@@ -14,56 +22,74 @@
   --ml: 72px;
   --zoom: 1;
 
-  /* Typography */
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  /* Type */
+  --font-ui: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-math: "STIX Two Math", "Cambria Math", Georgia, serif;
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 14px;
   --text-md: 15px;
-  --text-lg: 17px;
-  --text-xl: 20px;
+  --text-lg: 18px;
+  --text-xl: 21px;
+  --text-2xl: 25px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --tracking-tight: -.022em;
 
-  /* Restrained Neutral Palette */
-  --bg-canvas: #f4f6f9;
-  --bg-sidebar: #f8f9fc;
+  /* Surfaces, from the backdrop up */
+  --backdrop: linear-gradient(163deg, #d2d5d8 0%, #dadada 34%, #e8d9d1 68%, #f5bda8 92%, #f7ab92 100%);
+  --bg-canvas: #dcdad9;
+  --bg-panel: #f8f6f5;
   --bg-surface: #ffffff;
-  --bg-topbar: rgba(255, 255, 255, .88);
-  --bg-menu: rgba(255, 255, 255, .96);
-  --bg-subtle: #efeff4;
-  --bg-hover: rgba(0, 0, 0, 0.045);
-  --bg-active: rgba(0, 0, 0, 0.08);
-  --bg-preview-canvas: #e5e5ea;
-  --bg-controls: #f8f9fc;
-  --border-hover: #b8b8be;
-  --selection-fill: rgba(0, 0, 0, .13);
+  --bg-controls: #f4f2f0;
+  --bg-subtle: #ebe8e6;
+  --bg-menu: #fffefd;
+  --bg-preview-canvas: #ebe8e6;
+  --bg-hover: rgba(48, 34, 26, .055);
+  --bg-active: rgba(48, 34, 26, .1);
+  --selection-fill: rgba(48, 34, 26, .14);
 
-  --text-primary: #1d1d1f;
-  --text-secondary: #636366;
-  --text-tertiary: #6e6e73;
+  /* Ink */
+  --text-primary: #17191c;
+  --text-secondary: #595a5e;
+  --text-tertiary: #66676b;
 
-  --border: #d2d2d7;
-  --border-subtle: #e5e5ea;
-  --divider: rgba(60, 60, 67, 0.14);
+  /* Lines */
+  --border: #d9d5d2;
+  --border-subtle: #e8e4e1;
+  --border-hover: #b5b0ac;
 
-  /* Single Accent (Apple HIG Blue — WCAG AA verified) */
-  --accent: #0066cc;
-  --accent-hover: #0052a3;
-  --accent-active: #00448a;
-  --accent-soft: #e8f2ff;
-  --accent-soft-hover: #d8e9ff;
-  --accent-ink: #0055b3;
-  --focus-ring: 0 0 0 3px rgba(0, 102, 204, 0.28);
-  --focus-color: var(--accent);
+  /* Charcoal is for the main action on a screen and for controls that are on. */
+  --accent: #1b2127;
+  --accent-hover: #2b333b;
+  --accent-active: #0f1317;
+  --accent-sheen: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, 0) 55%);
+  --on-accent: #ffffff;
 
-  /* Semantic Colors (status & destructive only) */
-  --danger: #c92a2a;
-  --danger-hover: #a61e1e;
-  --danger-soft: #fff0f0;
-  --success: #1e7e34;
-  --warning: #a05a00;
+  /* Peach says "this is the one you are working on" and nothing else. */
+  --accent-soft: #fbe6e0;
+  --accent-soft-hover: #f7d8cf;
+  --accent-faint: #fdf4f1;
+  --accent-ink: #7a3320;
+  --accent-line: #e9b5a4;
 
-  /* Spacing Scale (4px base) */
+  /* Focus is the ink itself, so it is never mistaken for an error. */
+  --focus-color: #17191c;
+  --focus-halo: 0 0 0 4px rgba(233, 158, 134, .34);
+
+  /* Tools drawn over the white sheet. They are the same in both themes, because the sheet is. */
+  --page-tool: #1b2127;
+  --page-line: #c9583a;
+  --page-fill: rgba(201, 88, 58, .08);
+
+  /* Status */
+  --danger: #b91f2b;
+  --danger-soft: #fdecec;
+  --danger-fill: #b91f2b;
+  --warning: #8a5200;
+
+  /* Spacing, in steps of 4 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -71,86 +97,98 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --pane-inset: var(--space-4);
-  --control-gap: var(--space-2);
+  /* The gap between panels, and between them and the window. workspace-layout.js uses the same number. */
+  --gutter: 10px;
+  --pane-inset: 22px;
 
-  /* Radii */
-  --radius-sm: 6px;
-  --radius-md: 9px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  /* Shape: the larger the thing, the rounder its corners. Controls that stand alone are pills. */
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
   --radius-pill: 999px;
 
-  /* Elevation */
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-card: 0 2px 8px #18263b06, 0 0 0 1px var(--border-subtle);
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08);
-  --shadow-page: 0 2px 8px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  /* Depth */
+  --shadow-xs: 0 1px 2px rgba(58, 40, 30, .07);
+  --shadow-control: 0 0 0 1px rgba(58, 40, 30, .07), 0 1px 2px rgba(58, 40, 30, .07);
+  --shadow-card: 0 0 0 1px rgba(58, 40, 30, .06), 0 2px 8px -3px rgba(58, 40, 30, .09);
+  --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, .7), 0 1px 3px rgba(58, 40, 30, .06), 0 6px 14px -8px rgba(58, 40, 30, .18);
+  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 2px rgba(20, 22, 26, .3), 0 5px 12px -6px rgba(20, 22, 26, .5);
+  --shadow-popover: 0 0 0 1px rgba(58, 40, 30, .08), 0 14px 36px -8px rgba(58, 40, 30, .26), 0 3px 8px rgba(58, 40, 30, .07);
+  --shadow-modal: 0 0 0 1px rgba(58, 40, 30, .06), 0 32px 80px -16px rgba(40, 28, 22, .42);
+  --shadow-page: 0 0 0 1px rgba(58, 40, 30, .1), 0 4px 14px -4px rgba(58, 40, 30, .18);
+  --scrim: rgba(52, 44, 40, .34);
 
-  /* Transitions */
-  --ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  --dur-fast: 140ms;
+  /* Icons */
+  --icon-stroke: 1.65;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23595a5e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.4 3 3 6-6.6'/%3E%3C/svg%3E");
+  --icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.6'/%3E%3Cpath d='m10.5 10.5 3.3 3.3'/%3E%3C/svg%3E");
+  --icon-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 4.5 3.5 3.5-3.5 3.5'/%3E%3C/svg%3E");
+
+  /* Motion */
+  --ease: cubic-bezier(.2, .7, .3, 1);
+  --dur-fast: 130ms;
   --dur-base: 200ms;
 
-  /* Control Targets */
+  /* The height of an ordinary control */
   --control-h: 34px;
 
-  font-family: var(--font-ui);
-  color: var(--text-primary);
-  background: var(--bg-canvas);
   color-scheme: light;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Fingers need larger targets than a mouse pointer. Printing keeps the sizes above. */
+/* Fingers need larger targets than a mouse pointer. */
 @media screen and (pointer: coarse) {
-  :root {
-    --control-h: 44px;
-  }
+  :root { --control-h: 44px; }
 }
 
 /* The page and app always set data-theme, following the system unless a theme was chosen. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #1c1c20;
-  --bg-sidebar: #202024;
-  --bg-surface: #27272c;
-  --bg-topbar: #27272c;
-  --bg-menu: #2d2d33;
-  --bg-subtle: #323239;
-  --bg-controls: #2a2a30;
-  --bg-hover: rgba(255, 255, 255, .07);
-  --bg-active: rgba(255, 255, 255, .13);
-  --bg-preview-canvas: #16161a;
-  --text-primary: #f2f2f5;
-  --text-secondary: #b7b7c1;
-  --text-tertiary: #a6a6af;
-  --border: #4d4d56;
-  --border-subtle: #3b3b44;
-  --border-hover: #666673;
-  --divider: rgba(255, 255, 255, .15);
-  --accent-soft: #183657;
-  --accent-soft-hover: #1e426a;
-  --accent-ink: #9bcbff;
-  --focus-ring: 0 0 0 3px rgba(110, 174, 255, .45);
-  --focus-color: var(--accent-ink);
-  --selection-fill: rgba(255, 255, 255, .19);
-  --danger: #ff9c9c;
-  --danger-hover: #b32b2b;
-  --danger-soft: #472629;
-  --success: #80d49a;
-  --warning: #ffbc70;
-  --shadow-card: 0 1px 4px #0005, 0 0 0 1px #ffffff14;
+  --backdrop: linear-gradient(163deg, #17191b 0%, #191919 40%, #261d1a 74%, #4b2f26 100%);
+  --bg-canvas: #18191a;
+  --bg-panel: #222325;
+  --bg-surface: #2b2c2f;
+  --bg-controls: #27282b;
+  --bg-subtle: #37383b;
+  --bg-menu: #313235;
+  --bg-preview-canvas: #18191a;
+  --bg-hover: rgba(255, 246, 240, .075);
+  --bg-active: rgba(255, 246, 240, .14);
+  --selection-fill: rgba(255, 246, 240, .2);
+  --text-primary: #f4f1ee;
+  --text-secondary: #bcb8b4;
+  --text-tertiary: #aaa6a2;
+  --border: #4d4d51;
+  --border-subtle: #3b3c3f;
+  --border-hover: #707075;
+  --accent: #f1ede9;
+  --accent-hover: #ffffff;
+  --accent-active: #d9d4cf;
+  --accent-sheen: none;
+  --on-accent: #17191c;
+  --accent-soft: #4b3028;
+  --accent-soft-hover: #5b3b31;
+  --accent-faint: #33292a;
+  --accent-ink: #ffcab9;
+  --accent-line: #80513f;
+  --focus-color: #f4f1ee;
+  --focus-halo: 0 0 0 4px rgba(233, 158, 134, .3);
+  --danger: #ff9f9f;
+  --danger-soft: #4a2729;
+  --warning: #ffbf78;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-control: 0 0 0 1px rgba(255, 255, 255, .09), 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 8px -3px rgba(0, 0, 0, .4);
+  --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, .055), 0 6px 14px -8px rgba(0, 0, 0, .6);
+  --shadow-accent: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-popover: 0 0 0 1px rgba(255, 255, 255, .1), 0 14px 36px -8px rgba(0, 0, 0, .7);
+  --shadow-modal: 0 0 0 1px rgba(255, 255, 255, .09), 0 32px 80px -16px rgba(0, 0, 0, .8);
+  --shadow-page: 0 0 0 1px rgba(0, 0, 0, .4), 0 4px 14px -4px rgba(0, 0, 0, .5);
+  --scrim: rgba(8, 8, 9, .6);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23bcb8b4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
 }
 
 @media print {
   :root[data-theme="dark"] { color-scheme: light; }
-}
-
-/* The on-screen sheet and printed document use a light paper palette. */
-.page-stage, #printRoot {
-  color-scheme: light;
-  color: #000;
 }

@@ -169,7 +169,7 @@ export function renderOutline({
       const {question,label,level}=item
       const row=element('div','outline-row')
       row.draggable=true
-      row.style.paddingLeft=(level-1)*12+'px'
+      row.style.paddingLeft=(level-1)*20+'px'
       row.setAttribute('aria-current',question.id===selectedId)
       row.dataset.question=question.id
       row.dataset.level=level
@@ -189,6 +189,7 @@ export function renderOutline({
       const marks=element('small','',String(formatMarks(questionMarks(question).total)))
       const issue=markIssue(question)
       marks.title=issue||marks.textContent+' marks'
+      marks.dataset.unit=marks.textContent==='1'?' mark':' marks'
       marks.classList.toggle('mark-warning',Boolean(issue))
       const expand=element('button','outline-expand')
       expand.append(interfaceIcon(collapsedQuestions.has(question.id)?ChevronRight:ChevronDown,14))

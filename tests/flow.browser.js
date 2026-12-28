@@ -208,9 +208,11 @@ const checks={
     assert.deepEqual(await stops(),['formatToggle'])
     await press(page,'Enter')
     await press(page,'ArrowRight')
-    assert.equal(await focused(page),'Bold')
+    assert.equal(await focused(page),'Strikethrough')
     // The arrows reach the font lists too. Once in one, its own keys work, Tab goes to the next, and leaving puts it back.
-    await press(page,'ArrowLeft','ArrowLeft')
+    // Between them are Format and the common text styles.
+    const styles=await page.locator('.format-quick button').count()
+    await press(page,...Array(styles+2).fill('ArrowLeft'))
     assert.equal(await focused(page),'fontSize')
     await press(page,'Shift+Tab')
     assert.equal(await focused(page),'fontFamily')
