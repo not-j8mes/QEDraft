@@ -1,395 +1,2867 @@
-# QEDraft · From first question to printed test
+# QEDraft: edit on the printed page
 
-**Audit of `4475af6` on `main`, 27 December 2026. Planning only.** This plan supersedes the completed phases. The original product notes remain available with `git show 4475af6:PLAN.md`. All paths below are relative to the repository root. Line numbers refer to that revision. Use the named functions as anchors after edits.
+**Written on 27 December 2026 for the working tree on top of `6dc093d`. This is only a plan. None of it has been applied to the project.** The plan that was here before is finished and can be read with `git show 6dc093d:PLAN.md`.
 
-**Outcome.** A teacher can start typing immediately, insert a fraction, assign marks and space, rearrange questions, verify the student pages and print. A revision should require changing the content once. Numbering, totals, page flow and a separate teacher key should follow. The final section defines how to measure speed against Word.
+**Outcome.** A teacher shapes a test on the page that will print. Going to the bottom edge of a question shows an arrow, and dragging it gives students more room to write. Marks, order, picture sizes and undo work on the page too.
 
-**Proposed answer-key decision for the pilot.** Use answers entered by the teacher. Generate an ordered key from the existing `question.answer` documents, with a separate, explicitly labelled print/PDF action. Leave `question.scheme` private and unchanged. Never solve questions, infer a correct choice, or change the student handout to show answers. This recommendation awaits teacher feedback. Keep entry and synchronization (Phase 3 steps 8–10) and isolated printing (Phase 4 steps 10–11) independently reversible. The data safeguards apply either way.
+**Phase 2 is what was asked for.** Phase 1 prepares it. Phases 3, 4 and 5 are the other improvements for editing in the preview. Read sections 2, 3 and 4 first, then one phase at a time. Most of the length is complete code.
 
-**Execution map.** Read the shared contract, then implement one phase at a time. Each phase includes its own file list, ordered edits, boundaries, checks and rollback. All five are pending.
-
-| Phase | First change | Exit condition |
+| Phase | What it adds | Needs |
 | --- | --- | --- |
-| [1. Shell](#phase-1--design-tokens-layout-shell-and-unified-ui-primitives) | Isolate print content | No chrome on paper, no clipping in the shell |
-| [2. Authoring](#phase-2--streamlined-test-editor-and-fast-math-input) | Protect nonempty records | One completion rule for keyboard, pointer, save and export |
-| [3. Organization](#phase-3--organization-automatic-numbering-marks-and-teacher-answers) | Resolve order and selection by ID | Reorder once, preserve scores and private answers |
-| [4. Output](#phase-4--print-fidelity-spacing-controls-and-separate-key-output) | Refresh all affected print settings | Clean pages match student print and the key prints separately |
-| [5. Polish](#phase-5--keyboard-flow-feedback-resilience-and-cleanup) | Consolidate shortcuts | Keyboard, recovery, accessibility and large-test gates pass |
+| 1. Groundwork | Tested rules for sizes and pages, and a fix for an empty extra page | |
+| 2. The arrow | Drag the bottom edge of a question, a menu for the kind of space, corner handles for pictures and diagrams | 1 |
+| 3. Undo | Undo and Redo above the page, and undo that stays on the page | 2 |
+| 4. Click to edit | Marks change where they print, a click puts the cursor at the word, equations open | 2 |
+| 5. The grip | Drag to reorder, one menu of actions, right-click | 4 |
+| 6. Final checks | Everything once more, and a list to go through by hand | all |
 
-## 1. UX diagnosis and principles
+**How this was tested.** All code below ran in a throwaway copy of the project, not in the project itself. The phases were then applied from this file to a clean copy, one after another, with the script in section 2. After every phase, lint, types, 122 unit tests, the build and all browser suites passed: 39 suites after Phase 1, then 41, 42, 43 and 44, in Google Chrome on a Mac. Not tried: other browsers, the Linux computer that runs the tests on GitHub, a real touch screen (touch was simulated) and a real printer.
 
-### Six things that still cost teachers time
+## 1. What the teacher gets
 
-| Priority | Where Word creates work | What happens in QEDraft today | Required outcome |
-| --- | --- | --- | --- |
-| 1 | Rebuilding content after an accidental edit | A visually blank prompt can hold answers, marks and layout. Backspace or accepting a numbered paste can discard them. An image can land in another question. | Protect the entire record and insertion target before simplifying authoring. Phases 2, 5 |
-| 2 | Fighting equation boxes and alignment | MathLive already edits in place. Done rejects a half fraction, Enter saves it, and the floating actions can cover the expression. | One completion rule for every exit, no overlap, visible draft status, fast keyboard and visual routes. Phase 2 |
-| 3 | Hunting through formatting controls | A fresh desktop editor exposes 19 command controls. At narrow split widths the bar reaches 206 px. The primary action can be below the fold. | Keep the prompt, marks, math and next question together. Shorten the keyboard route. Phases 1, 2, 5 |
-| 4 | Renumbering and retotalling after a move | The selected question can move without its insertion target. Two branches can both be called “Question 1, part i”. A typed cover total can disagree with calculated marks. | One ordered tree, unambiguous references and a visible distinction between linked and typed values. Phase 3 |
-| 5 | Maintaining a second answer document | Private fields survive normal save/load but there is no teacher key workflow. Student answer space is a different concept. | Edit once by question ID. Rebuild the teacher key in current order with gaps identified. Phases 3, 4 |
-| 6 | Rechecking every page after changing spacing | Review still admits some edits. A spacing setting can lag behind the form. Chrome actually prints an app link. DOCX has a different layout engine. | Make the clean student pages authoritative for browser printing, surface exceptions and explain Word reflow. Phases 1, 4 |
+| On the page | What happens |
+| --- | --- |
+| Go to the bottom edge of a question | An arrow (↕) appears there, with a small ⌄ beside it. The whole edge can be dragged, not only the arrow. |
+| Drag it | The page redraws while the pointer moves, and a label says how much room there is, such as "4 lines · 1 in". Alt, or Option on a Mac, gives an exact size. Escape puts it back. |
+| Drag a question that has no room yet | It gets **Room for working**. Dragging a space nearly closed takes it away. |
+| Drag past the end of the page | The label says "fills the page", then "moves to page 2", or "continues on page 2" for a question that may be split. It only goes there when the button is let go, and the view follows. |
+| ⌄, or a click on the arrow | The six kinds of answer space, **Fill the rest of the page**, and for a part **Same space for every part**. |
+| ↑ and ↓ on the arrow | The same from the keyboard. |
+| Point at a picture or a diagram | A handle on its corner changes its size. |
+| Undo and Redo above the page | Also ⌘Z or Ctrl+Z while working on the page, which now stays there. |
+| Click the marks | They can be typed right there. Tab goes on to the next question. |
+| Click a word, an equation or a picture | The cursor goes to that letter, the equation opens, the picture is selected. |
+| ⠿ beside a question | Drag to move it, click for its actions. A right-click anywhere on a question opens the same menu. |
 
-### Walkthrough and evidence
+On a touch screen nothing can hover, so the arrow and the grip stay at the selected question. A tap on the end of another question brings the arrow there.
 
-**Method.** Traced the entry point, every production module, CSS and configuration, existing test coverage and sample files. Ran the production build, the Node and Chrome suites and additional Playwright probes on a disposable copy. Inspected fresh Chrome PDFs and unzipped DOCX XML. “Observed” below means reproduced in this environment. “Source” names a code path or a risk inferred from it. No physical printer, desktop Word session, assistive technology user study or timed teacher comparison was run.
+### Choices the owner may want to change
 
-| Step | Observed | Source and implication |
-| --- | --- | --- |
-| Open, name and reuse | A blank test already focuses Question 1. A saved test has a skip link. Example and backup actions exist. Removing the only blank question can leave a disabled prompt, focus on the body and “No issues found” for zero questions. | `app.js` `newDraft`, `switchDocument`, `renderQuestionEditors` and `refreshStats`, `library.js`, `test-name.js`. Keep transient drafts, sample-on-edit, search, recent recovery, separate file/printed names and opt-in matching. Explain the difference between Add a title and full Test details. |
-| Write and format | At 1366×800 with preview closed the prompt began at y=353, toolbar height 97. Opening preview put it at 426 with a 170 px bar. At 951×768 split the heading crowded Marks, the prompt began at 491 and Add question ended at 895. At 375×740 touch the action ended at 804 with the scroll area ending at 710. “Auto” was clipped. | `index.html:78–151`, `styles.css` including overrides after line 2845. Top preview button, edge tab, Show on page, expansion, Clean view and Review lack clear distinctions. The header opens a ten-action dialog. The outline opens a different menu for the same actions. |
-| Use the keyboard and math | From a typed one-paragraph prompt at 1366×800 it took 23 Shift+Tabs to Marks, then 27 Tabs to Add question. At 1366 and 375 the centre of the first math field hit Next box or Done. Enter committed `\frac{2}{}` after Done requested the missing denominator. Review reported no issues with 3 marks assigned. | `math-editor.js` `result`, `project`, `finish` and widget handlers, `review.js` `testIssues`. Placeholders are stripped before some checks. Only three quick tiles are exposed on desktop. Source is behind Equation options. The catalogue has categories but no search. Help lists Mod+Alt+E for Equation but omits Mod+Alt+M for Marks and Mod+Alt+Q for Add question. |
-| Add objects, choices and prose | Graph and Coordinate plane both opened a coordinate plane, with 13 visible fields, focus on Close and long decimal dimensions. Delaying image decode, switching from Q1 to Q2 and resuming put Q1’s image in Q2. Replacing “ink” with “pencil” in instructions changed the print text but reopening Setup still showed “ink”. | `app.js` `graphDialog`, `pasteSmaller`, file input, `multipleChoice` and `tableOptions`. Pasted choices take precedence over typed rows and become an A–D style list. Extra table operations require a select and Apply. `find.js` changes `preface` while `setup-panels.js` prefers a cached instruction string. Editing that string rebuilds rich blocks. |
-| Arrange, mark and recover | Moving selected A1 to Part B then adding placed the new question in Main. Duplicating explicit start 7 yielded two 7s. A part worth 0.125 printed correctly but showed 0.13 in the UI. Enter on −1 closed the part control without a reason. No marks could coexist with a positive total. | `app.js:508–589`, `addQuestion`, `questionActionsFor`, `outline.js` and `authoring.js`. Dragging targets before a row or the end of a section. Part layout has another move implementation. A six-event column drag from 1/1 to 1.257/0.743 undid to 1.214/0.786. One gesture must equal one undo. |
-| Keep private work | On an imported empty prompt with `PRIVATE42` in the answer and `SCHEME42` in the scheme, both Backspace and splitting “1. First / 2. Second” lost the private fields. | `app.js:339`, numbered paste in `createQuestionEditor` and `addQuestion` apply different emptiness tests. `tests/authoring.browser.js` explicitly checks that Solution, Marking scheme and Print version controls are absent. The proposed teacher action is a deliberate, isolated extension to that baseline. |
-| Set paper and space | Changing inherited part spacing from 6 to 24 pt left the first row at 8 px until typing, then it became 32 px. One setup screen contains 17 controls. | `mountLayoutPanel` applies CSS and page settings but skips recomposition of row attributes. Whole-form updates can round untouched margins. Work samples approximate height and conflate grid and plane. Generated work and inserted `workingSpace` atoms have different owners. |
-| Check and print | In Review, turning Clean off allowed a drag from 96 to 158 px. Mark breakdown could open Setup with Review still active. Clean pages exposed only the empty “Printed pages” region in Chrome’s accessibility snapshot. Before the system window a clean desktop print takes three app activations. Compact PDF takes four. | `app.js:3041–3210`, `review-panel.js`, `pagination.js`. The click guard misses pointer and header paths. Page state is parsed from status text. Reading counts from DOM and excluding the selected question in `updateCheckStatus` gives different counts. A stale preparation can return early and its caller still print. |
-| Export and reopen | On both trigonometry backups QEDraft counted 66 but a literal `/64 marks` printed. The linked example also exported that text to Word. Chrome put “Skip to writing” on pages 1–5 of both fresh six-page PDFs. It can overlap a footer. | `styles.css:2658` hides the shell and dialogs, leaving the body-level link. `word-export.js` separately emits math, images, tables and breaks. Page-specific running overrides and diagram alignment lack equivalent mapping. A .qedraft file includes private data. Treat it as a teacher backup. |
-| Work for a full lesson | Ten selection changes raised delegated input/change listener registrations on `#propertyFields` from 4 to 24. With 100 simple questions, 20 characters at 65 ms intervals caused 20 replacements of the outline section and 40 mutation batches inside the hidden print editor. | `explainInvalid` is repeatedly attached to a stable host. `updateAssessment` recomposes and calls `setContent`, then `refreshStats` traverses the tree and rebuilds the outline. Measure typing latency separately in Phase 5. |
+- A new space starts as blank room, not as lines. That is the `'Blank'` in `spaceAt` in `page-space.js`.
+- Clicking printed marks used to go to the **Marks** field in the writing panel. Phase 4 changes that, and one existing test with it.
+- Phases 3, 4 and 5 are extras. The request is met after Phase 2.
 
-### Interaction and visual contract for every phase
+## 2. How to work with this plan
 
-```text
-My tests   Friday quiz  ·  Saved in this browser       Export     Show printed page     Review & print    Help
-Questions | Test details    │ Part B › Question 2 › a › i        Marks [ 3 ]    Show on page    ⋯
-1  Evaluate …         2     │ Equation  Fraction  Exponent  Radical  Symbols  Diagram  Insert  Format  ↶ ↷
-2  Show …             5     │ Shared directions and parts in reading order
-   a) Simplify …      3  ◀  │    i) [ Simplify ...                                  ]
-   b) Sketch …        2     │       Answer space [ Lined ▾ ]  [−] [+]   Teacher answer ▸
-                            │ Question options ▸                          Add part   Add question
-Question bank               │ 2 questions · 7 marks · 1 item to check
+### Before you start
+
+**The project has changes that are not committed, and this plan is written on top of them.** They are the owner's work. Never go back with `git checkout`, `git restore`, `git stash`, `git reset` or `git clean`, because that would delete them. Do not commit or push unless the owner asks.
+
+Check that the files are still the ones this plan was written for:
+
+```sh
+git hash-object app.js authoring.js feedback.js index.html pagination.js styles.css
 ```
 
-This is a placement guide for a wide editor. The selected part owns the marks and answer controls. The collapsed teacher entry appears in Phase 3. An optional printed page opens to the right. The real paper is white with black text in both themes.
+```text
+3deeebc7e60dfa7a482c060a75f072c4a2787256  app.js
+9e17cd66e16c37e8dcf1edc219881adc99812970  authoring.js
+1662a863dbb4eb719b4c4add0e52cf9bba9950a1  feedback.js
+c088fa08038ce98431f940ee3c4fc5c9e73c359d  index.html
+882fff6b31f19ae8a9fd52ee13c763663ec1789d  pagination.js
+bee66be11c2868a0c94e52b910690f90ca9f5124  styles.css
+```
 
-| Rule | Implementation contract |
-| --- | --- |
-| Hierarchy | Use `theme.css` as the single UI token source. System UI font, 20 px page heading, 17 px question, 15 px group, 14 px controls, 13 px supporting text, 12 px minimum metadata. Keep text labels for Equation, Marks, Answer space, Add question and Review & print. Use Lucide with accessible button names. |
-| Rhythm | Use the `--space-` tokens 1, 2, 3, 4, 5, 6 and 8 for 4/8/12/16/20/24/32 px. Apply 4 within a pair, 8 between controls, 12 between field rows, 16 pane inset, 24 between groups. Use `--radius-sm`, `--radius-md` and `--radius-lg` for controls, grouped surfaces and dialogs. Reserve shadows for floating surfaces and paper. |
-| Action priority | One filled local action per task, one stable Review & print action in the shell. Use existing accent, surface, text, danger, warning and success roles in both themes. No decorative cards around every control. Disclose rare options in place. Only interrupt for a consequential choice, destructive action or complex multi-field preview. |
-| Accessibility | Target WCAG 2.2 AA. Normal text contrast ≥4.5:1, essential graphics and focus ≥3:1. Use `--control-h` 34 px and 44 px for coarse pointers, including icon targets. Provide visible 2 px focus outline with 2 px offset, text plus icon for status, keyboard equivalents for drag, no hover-only paths. Respect forced colours, browser zoom and reduced motion. |
-| Interaction | Preserve selection by ID and ProseMirror position. Open the first useful control, Escape closes the innermost layer, Cancel restores values and focus, success goes to the result. Set `aria-expanded`, `aria-controls` and descriptions on the real controls. Use one polite status for completed operations, persistent alerts for failure. Reserve 140/200 ms tokens for nonessential transitions. Never animate document geometry. |
-| Vocabulary | Test name identifies the saved copy, printed title labels the sheet. Marks are point values. Answer space is for students to write in. Teacher answer is private. Printed page supports editing, Review & print checks a read-only student output, Download for Word is editable and may reflow. |
+If one differs, somebody has worked on it since. That is no reason to stop. The edits below are found by their text, not by line number, and the script refuses to change anything when one does not fit. Then read the code around that place and make the same change by hand.
 
-### Keep these ownership boundaries
+Run the gate below once before Phase 1. On 27 December it gave 104 unit tests and 39 browser suites, all passing. If something fails before you have changed anything, tell the owner instead of working around it.
 
-1. **Document.** This is Vite with plain ES modules and DOM factories. `app.js` (3,272 lines) wires state and events. Follow the injected factory pattern in `dialogs.js`, `library.js` and `setup-panels.js`. Put pure rules in root modules. Keep DOM effects at the boundary. No framework migration, second store or dependency changes. Use checked JS and JSDoc for new interfaces. Keep `types.d.ts`, `tsconfig.json`, `eslint.config.js` and `vite.config.js` intact.
-2. **Student content.** For structured tests `active.assessment` owns `preface`, nested sections/questions, style and marks. `active.page` owns paper and running settings. Tiptap/ProseMirror owns live selections. `updateAssessment` derives `active.doc` via `composeAssessment`. `entries` and `model.js` `numberLabel` supply order and labels. `numbering.js` handles lists inside prose. Only `questionMarks` and `totals` decide assessment totals. Never sum visible mark nodes or edit the flattened preview to write back.
-3. **Storage.** Preserve `qedraft.library.v1`, `qedraft.preferences.v1`, `qedraft.math.symbols` and v1 `.qedraft`. `storage.js` stores `emptyDoc` alongside a structured assessment locally, while `nativeFile` includes the composed doc and assessment. `readNative` validates and assigns fresh IDs. Compare structure and ordered semantic values on import. Preserve legacy doc migration, deleted items, templates, bank, storage warnings, multi-tab hold/merge/conflict copies and blocked external images. No new serialized fields.
-4. **Undo and autosave.** Use existing `createHistory` snapshots, `packTest` picture sharing, grouped text edits (800 ms), grouped setup sessions, 50-step/size limits and `saveSoon` (220 ms). One semantic edit records once. Selection, menu changes, transient previews and key generation record nothing. Preserve quota recovery, retry, backup, pagehide and beforeunload protection. No cloud-sync claims.
-5. **Output.** `extensions.js` supplies Tiptap nodes. `graphics.js` renders local SVG. Preserve lazy `math-runtime.js` loading, the compute engine, `images.js` compression (300,000-byte target) and the 12 MB backup and 50 MB picture input limits. `pagination.js` measures at document scale, renders `#sheets` and clones clean fragments into `#printRoot`. Preserve Letter, Legal, A4, both orientations, manual breaks, running regions, borders, table splits, mark placement and typography. Browser Print provides PDF. `word-export.js` is an independent docx/OMML route. Preserve the existing conversion and fallback behavior.
+### Apply a phase
 
-## 2. Execution and verification contract
+Do one phase at a time, in order, and run its checks before the next one. Every phase leaves a working app.
 
-Work in phase order. Treat each numbered step as a patch. Write the named regression case first and confirm it exposes the original problem before fixing it. Run that test after the patch, then run the focused commands and gate G after the whole phase. Keep one reviewable commit per step or squash a green phase. Start each phase from the prior green revision. Modify only the files listed for that phase. Retain previous behavioral assertions when moving selectors. Never update expected page counts to hide a regression. For rollback revert that phase’s commits newest first and rerun the common gate. Never clear browser data or downgrade a backup to undo UI work.
+The code does not have to be retyped. Save this outside the project as `/tmp/apply-plan.mjs`, and run `node /tmp/apply-plan.mjs 1` in the project folder. It creates the new files and makes the edits of that phase, or changes nothing and says which step does not fit.
 
-**Audited baseline.** Node 24.16.0, npm 11.13.0, macOS Chrome 159. All 41 Node runner results and 29 browser suites passed, as did lint, typecheck and build. Vite reported a large chunk warning. Keep the existing lazy loading boundaries. The 41 Node results include auto-discovery of `test-name.js` under this Node version. The build emitted a 681 kB main chunk, with MathLive (~810 kB), the compute engine (~5.36 MB) and Word (~278 kB) split out. These are uncompressed bundle sizes. The issues above require additional tests.
+```js
+// Applies one phase of PLAN.md exactly as written. Nothing is changed unless every edit in the phase fits.
+// From the project folder: node /tmp/apply-plan.mjs 1
+import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {dirname,join} from 'node:path'
 
-**Common gate G.** Run at baseline and after each phase from the root. Use Node 24, Chrome and the lockfile. In a fresh working copy install with `npm ci` once. Set `QEDRAFT_CHROME_PATH` only for a nonstandard Chrome location. Use macOS Chrome and Arial for reference pagination, matching `.github/workflows/test.yml`.
+const phase=process.argv[2],files=new Map()
+const stop=message=>{console.error(`${message}\nNothing was changed.`);process.exit(1)}
+const section=readFileSync('PLAN.md','utf8').split(/^## /m).find(part=>part.startsWith(`Phase ${phase}:`))
+if (!section) stop(`PLAN.md has no phase ${phase}.`)
+for (const step of section.split(/^### /m).slice(1)) {
+  const title=step.split('\n',1)[0],path=title.match(/`([^`]+)`/)?.[1]
+  const blocks=[...step.matchAll(/^(Create|Find|From|Through|Delete|Replace with):\n\n```\w*\n([\s\S]*?)^```$/gm)]
+  for (let at=0;at<blocks.length;at++) {
+    const [,kind,text]=blocks[at]
+    if (kind==='Create') {
+      if (existsSync(path)) stop(`${title}: the file is already there.`)
+      files.set(path,text)
+      continue
+    }
+    const now=files.get(path)??readFileSync(path,'utf8'),start=('\n'+now).indexOf('\n'+text)
+    if (start<0 || ('\n'+now).indexOf('\n'+text,start+1)>=0) stop(`${title}: this has to be in ${path} exactly once.\n${text}`)
+    let end=start+text.length
+    if (kind==='From') {
+      const last=blocks[++at][2],line=now.indexOf('\n'+last,end-1)
+      if (line<0) stop(`${title}: this has to follow in ${path}.\n${last}`)
+      end=line+1+last.length
+    }
+    files.set(path,now.slice(0,start)+(kind==='Delete'?'':blocks[++at][2])+now.slice(end))
+  }
+}
+const before=mkdtempSync(join(tmpdir(),`qedraft-before-phase-${phase}-`))
+for (const [path,text] of files) {
+  const old=existsSync(path)
+  if (old) {
+    mkdirSync(dirname(join(before,path)),{recursive:true})
+    copyFileSync(path,join(before,path))
+  }
+  writeFileSync(path,text)
+  console.log(old?'changed':'created',path)
+}
+console.log(`The files as they were before are in ${before}`)
+```
+
+By hand works as well. **Create** is a whole new file. **Find** and **Delete** are whole lines that are in the file exactly once. **From** and **Through** are the first and last lines of a longer block, and everything between them goes too. Copy the code exactly, including the comments.
+
+### Check a phase
+
+This is the gate. All of it has to pass.
 
 ```sh
 unset QEDRAFT_OUTPUT QEDRAFT_TEST_PDF_DIR QEDRAFT_SCREENSHOTS QEDRAFT_TEST_URL
-npm run lint && npm run typecheck && npm test && npm run build &&
-  QEDRAFT_TEST_JOBS=3 npm run test:browser && git diff --check && git status --short
+npm run lint && npm run typecheck && npm test && npm run build && npm run test:browser
 ```
 
-Require exit zero for the check chain, no failed/skipped scenarios and only the phase’s file list in status. `tests/run-all.js` builds and serves a temporary copy. Its filter matches exact basenames without `.browser.js`. Confirm every named suite appears in the pass log. Use `node --test` for pure root `.test.js` files. New browser files should follow `tests/first-session.browser.js` for binary selection, `QEDRAFT_TEST_URL`, fresh contexts, error collection and cleanup. Wait for observable state, fonts, decoded images and ready controls. Never point test output at tracked `output/pdf`. No new scripts or changes to CI are needed.
+The browser suites take two to three minutes. One suite: `npm run test:browser -- page-space`. One check in it: put `QEDRAFT_CHECK="Escape"` in front. If a check fails, find out why. Do not loosen the check.
 
-**Reference set for all five phases.** Use the existing routes, measure the baselines and preserve the data on each pass. New behavior becomes mandatory in its owning phase. The proposed new test files and commands describe future implementation work. The baseline suite and additional audit probes ran against the current application.
+### Go back
 
-- **Friday quiz** starts blank. Type “What is 6 × 7?”, 2 marks and One line. Add “Show how you worked it out”, 3 marks and lined space. Set the printed title to Friday quiz using the quick route. Expect two roots, five marks, a student name line, linked total, same cursor on return, one saved test after editing. Close, reopen, duplicate and edit only the copy.
-- **Protect private data** uses a v1 test built in memory with `format: 'qedraft'`, `version: 1`, a title, empty `page`, a valid empty paragraph `doc`, `assessment.preface = []` and one section containing one question. Give it `children: []`, a blank paragraph prompt, `answer` containing `PRIVATE42` and `scheme` containing `SCHEME42` in separate paragraph docs. Repeat with 3 marks, Lined space and an external image blocked at import. Test private values by field as well as by text. Add a normal question before checking successful output.
-- **Built-in example** in `sample.js` starts from a legacy student doc. Verify migration, two pages and 20 marks. Opening it twice without changes adds no library item. A first edit saves a copy.
-- **Real test** uses `output/pdf/MCR3U Trigonometry Part 1.qedraft` and `output/pdf/MCR3U Trigonometry Part 1 - linked labels.qedraft`, read-only. Each produced 10 roots, 23 question/part labels, 66 calculated marks, 7 equations, 6 content pictures, 1 table and 6 Letter pages here. The linked copy produced 18 generated marks. Its fresh Word file contained 7 `m:oMath`, 6 `w:drawing` and 5 explicit page breaks. Compare freshly generated artifacts under the same environment. Checked-in binaries are historical samples.
+The script prints the folder where it kept the files as they were. Copy those back and delete the files the phase created. The folder is a temporary one that a restart can empty, so copy it somewhere safe if you stop halfway. Go back one phase at a time, the last one first. When you work by hand, copy the files somewhere safe before you begin.
 
-## Phase 1 — Design tokens, layout shell and unified UI primitives
+## 3. How it works
 
-### Goal and user value
-
-Give the prompt the largest usable area. Make actions, fields, errors and keyboard focus predictable in every pane. Remove app content from student printouts immediately.
-
-### Exact files to modify or create
-
-| Action | Files |
-| --- | --- |
-| Modify shell and primitives | `theme.css`, `styles.css`, `index.html`, `app.js`, `dom.js`, `dialogs.js` |
-| Create | `workspace-layout.js`, `workspace-layout.test.js`, `tests/shell.browser.js` |
-| Update tests | `tests/redesign.browser.js`, `tests/touch-targets.browser.js`, `tests/keyboard.browser.js`, `tests/workspace-modes.browser.js`, `tests/running-panel.browser.js` |
-
-### Step-by-step implementation
-
-1. **Isolate paper first.** In the existing `@media print` block replace the partial shell/dialog hide rule with `body > :not(#printRoot):not(.pagination-measure) { display: none !important; }`. Keep the off-screen measurement host fixed, invisible and empty after layout. Keep `#skipLink` first and usable on screen. Test direct browser printing as well as Review. A temporary browser style with this rule removed all five link occurrences and preserved six pages in the linked example.
-2. **Consolidate chrome.** In `theme.css` reuse the scale above and add `--focus-color`, `--pane-inset` and `--control-gap` as aliases to accent, space-4 and space-2 in the appropriate theme scope. In `styles.css` merge duplicate declarations for top bar, buttons, inputs, toolbars, footer, menus and focus into their owning sections. Replace late overrides in place. Map primary, secondary, icon-only and destructive variants to the same base sizes. Use `.outline-row[aria-current="true"]` in forced colours. Retain existing tested theme colours and the white page boundary.
-3. **Make the shell fit.** Keep `#docName` and `#saveState` together, document actions in the top bar and Test details in the sidebar. Remove `#previewEdge`, its styles, click binding and visibility assignment. `#previewToggle` opens, `#closePreview` returns to the opener, `#locateQuestion` reveals the selected item. Keep zoom, scroll and preference restoration. Preserve Questions/Writing/Printed page single-pane navigation through 950 px, with exactly one interactive pane. In Setup label the compact sidebar action Test details. On Done return the label to Questions. In `workspace-modes` and `running-panel` update only the compact switcher queries made while Setup is active and retain assertions on the destination panel. Keep the 901 px review-check breakpoint independent.
-4. **Unify width math.** Export pure `paneBounds({width, outlineOpen, previewOpen, outlineWidth, previewShare})` from `workspace-layout.js`. Above 950 px reserve 6 px per visible separator, 420 px minimum editor, 340 px minimum open preview. Clamp requested sidebar (default 268) to 160–380 and available space after those minima. Then clamp preview (default 40% of workspace) to 340 through the smaller of 65% and remaining space. Use zero for hidden panes. At ≤950 px the active pane takes 100% of available width and both separators are hidden. Return effective widths and valid divider ranges. Use the same values for CSS variables, drag, arrows and ARIA. Keep preferred percentages and legacy `editorShare` reading intact. Apply temporary clamps on resize without saving them. Expand/restore and Reset workspace keep their current semantics.
-5. **Fix header fit.** Use a named inline-size container on `#questionPanel`. Give question title `min-width:0`, Marks enough room for Auto and 9999 plus spinner, and actions their own row below 520 px. Let the trail wrap or truncate with an accessible full name. Long fractional values remain editable by keyboard. Keep `#questionScroll` as the single vertical scroller. Preserve the top-level heading, toolbar IDs, dialog and native form semantics.
-6. **Share small primitives.** Extend `dom.js` with `actionButton({label, icon, variant, onClick})` and `bindDisclosure(trigger, panel)` returning a disposer. Use them for the preview and formatting controls first. Keep `control`, `fields` and `markField`. Make `explainInvalid(host)` idempotent with a WeakMap and disposable listeners. When clearing an error remove only its own description ID. In `dialogs.js` add an optional initial-focus selector after the existing arguments, falling back to the first visible editable field, then the safe action. Preserve async generation guards. Cancel returns to the connected opener or the current editor.
-
-### Do NOT touch
-
-No schema, document style, font, MathLive, Tiptap, save, undo, numbering, export or pagination algorithm changes. The only paper change is the sibling visibility rule. Keep app theme, width preferences and all existing commands. Do not rewrite the stylesheet in a new framework.
-
-### Acceptance criteria and verification
-
-```sh
-node --test workspace-layout.test.js
-npm run test:browser -- shell workspace workspace-modes running-panel usability redesign touch-targets keyboard accessibility edge-cases
+```text
+pointer ─► page-overlay ─► page-space, page-resize ─► draft ─► composeAssessment ─► page ─► layout
+             (one drag        (what size is meant)                 (drawn, not saved)        │
+              at a time)              ▲                                                      │
+                                      └──────── page-fit: is it still on the same page? ◄────┘
+button let go ─► saveSpace or saveContent ─► updateAssessment ─► one undo step ─► saved
 ```
 
-- Add boundary cases at 950, 951, 1024, 1366 and 1740 px. At workspace width 951 px in split mode the default effective sidebar is 179 px, preview 340, editor 420. At 1024 all three panes remain operable. Drag or arrow to both ends, resize, reload and reset. Reported widths match measured widths within 1 px.
-- Run `shell` at 320×640, 375×740, 768×768, 951×768, 1024×768 and 1366×800. Check short and long titles, both themes, touch, 200% zoom equivalent, opener focus and no horizontal body scroll, header collision or clipped Auto. Update edge-tab tests to check one available opening route per mode. Keep scroll and zoom assertions. Ten question switches must add zero new delegated listeners to the same host after first binding.
-- In print media assert no boxes for the skip link and other body children outside `#printRoot` and `.pagination-measure`. Trigger the real `beforeprint` event, check measurement is invisible and verify `#printRoot` has the reference pages. Restore screen media and Tab to the working skip link. Run **G**.
-
-**Rollback.** Revert the shell, primitives and width commits together if pane restoration fails. Keep the separately tested print visibility correction.
-
-## Phase 2 — Streamlined test editor and fast math input
-
-### Goal and user value
-
-Finish a prompt, fraction, marks and working space without a modal. Always know what was saved. Prevent silent deletion or insertion into the wrong question.
-
-### Exact files to modify or create
-
-| Action | Files |
+| File | What it is for |
 | --- | --- |
-| Modify | `app.js`, `index.html`, `styles.css`, `authoring.js`, `math-editor.js`, `math-notation.js`, `math-catalog.js`, `review.js`, `review-panel.js`, `library.js` |
-| Create | `authoring-safety.test.js`, `math-notation.test.js`, `editor-commands.js`, `tests/authoring-safety.browser.js`, `tests/math-exits.browser.js` |
-| Update tests | `tests/authoring.browser.js`, `tests/first-session.browser.js`, `tests/context-controls.browser.js`, `tests/math-editor.browser.js`, `tests/redesign.browser.js`, `tests/errors.browser.js`, `tests/usability.browser.js`, `tests/keyboard.browser.js` |
+| `answer-space.js` | Kinds of space, their limits, where a drag stops, how a size is described. No page. |
+| `page-fit.js` | The largest size that leaves a question on its page. No page elements. |
+| `page-map.js` | What on the page belongs to what in the prompt. |
+| `page-overlay.js` | The layer the tools lie on, and how a press is followed. |
+| `page-space.js`, `page-resize.js`, `page-marks.js`, `page-move.js` | One tool each. They know nothing about each other. |
+| `app.js` | Hands the tools what they need, and is the only one that changes the test. |
 
-### Step-by-step implementation
+### Rules that hold in every phase
 
-1. **Guard the original.** Export `isPristineQuestion(question)` in `authoring.js`. Compare with the defaults of `freshQuestion` after normalizing optional fields. Do not generate new IDs in this check. Accept exactly one empty, default paragraph in each of content, answer and scheme, no children, no allocations, and only normalized creation defaults. Ignore ID, null/default paragraph attrs and equivalent optional defaults such as `start:0`, empty format, false unmarked and default cell settings. Reject any unknown nondefault metadata, whitespace text, manual zero, custom layout, numbering, marks, work, category, retained acceptance or extra blocks. Use this for Backspace, root reuse in `addQuestion` and replacement on split paste. Test add, paste, cursor restoration and deletion before rearranging the controls. Keep `emptyPrompt` solely for content checks. Re-resolve target ID and recheck before a queued deletion. A protected blank stays put. Explain “This question has saved details. Use Question actions to delete it.” Split after the root when protected. Preserve Keep together and Cancel. When the last pristine row goes, retain the null editor instance for schema access, hide the disabled prompt, focus Add question and expose a zero-question issue. Disable app Print/PDF in this state.
-2. **Bind asynchronous insertions.** In `chooseFile` (picture mode), `pasteSmaller` and paste confirmations capture the originating document object, question ID, prompt/answer channel, editor instance, ProseMirror doc and selection bookmark *before* opening a picker or waiting. Validate them on completion. Insert at the captured selection only if the same owner, document content and selection still match and the editor is live. Otherwise leave both questions untouched with “Picture wasn’t inserted. Return to the question and try again.” Offer a local file retry only when that owner is active again. On retry use the teacher’s current caret in that question. For clipboard content ask the teacher to paste again. Clear transient file references on dismissal/switch. Keep compression, safe-source checks and remote consent.
-3. **Create one equation gate.** In `math-notation.js` add pure `equationIssue(raw)` returning an issue code or null. Check the unstripped input first for empty `\placeholder` bodies, preserve filled legacy wrappers via `stripMathPlaceholders`, and detect empty required groups for fractions (`frac`, `dfrac`, `tfrac`), roots and empty scripts even in saved LaTeX. Use a balanced-group scan for nested and escaped braces. Permit legal empty groups such as `{}^\circ`. Retain the 10,000-character limit. This is a completeness check, never an algebra validator. Accept valid compact forms such as `\frac12` from the sample and do not mistake filled legacy slots for blanks. Use the same function in `review.js` for imported content, including equations in the preface, with a safe setup target for issues without a question. Adapt both `updateCheckStatus` and `renderReviewSummary` to handle these document-level issues without dereferencing a missing ID. Send empty-test actions to Add question.
-4. **Route every exit through `createMathEditor.finish`.** Expose `hasDraft()`, `hasPendingChanges()` and `finish({reason,…}) → boolean`. Keep `project()` exclusively for transient preview. Show “Equation not yet saved” beside the active field for changed drafts, including during an existing autosave. Use `hasDraft()` in `busyTest`. On load show a busy label. On error use `showError` with a Try again callback, retaining `pendingOpen` and the original target guards. Evaluate the table below before changing active document, selection, history, setup or DOM. Include focus transfer, context actions, outline drag/drop, page actions, shortcuts, library, backup and Word. In `app.js` use one `finishEditing(reason)` delegate in all injected factories. Return early on false *before* any mutation. An implicit blur may show an error without trapping Tab. Never blur-commit twice. On `beforeprint` remove any temporary projection by flushing the last committed student doc before the paginator listener, then restore the live editing view after print. On pagehide finish valid work before persisting. Never claim a partial equation was saved.
+1. **Nothing on the page is a control.** Everything inside `#printEditor` is copied to paper. Tools go into `#pageTools`, beside the page.
+2. **Nothing is saved during a drag.** The size is a draft. The test changes once, when the button is let go, and that is one undo step.
+3. **A question stays on its page while it is dragged.** It moves when the button is let go.
+4. **Every other command puts a drag back first,** through `finishEditing`.
+5. **Review and Clean view have no tools.** `isEditing` in `app.js` decides that.
+6. **Tools get what they need from `app.js` as options.** They import small helpers, never `app.js`.
+7. **Everything has a way without dragging:** arrow keys and ⌄ for space, **Move up** and **Move down** in the menu for order, the fields in the writing panel for pictures.
+8. **Words on screen** are plain and short: "answer space", "part", "page", never "node", "block" or "element".
 
-| Case | Required behavior |
-| --- | --- |
-| Complete | Done, Enter, MathLive commit, leaving the final box with Tab, move-out, blur, save or navigation commit once. Preserve range mapping, inline marks, standalone placement and `qedraftEquation` undo separation. Return to the correct side of the atom. |
-| Untouched new empty field/template | Enter or leaving dismisses without insertion or undo. Explicit Done explains the empty boxes. Preserve selection when a template wraps text. A wrapped selection is meaningful input even if one slot is still empty. |
-| Changed incomplete, overlong, or existing expression cleared | Keep the widget, entered value and original document. Show the specific problem with focusable Resume and Cancel. Emptying an existing equation never deletes it implicitly. No review, normal export, destructive operation or document switch until resolved. |
-| Escape / Cancel / explicit Remove | Cancel restores original bytes and selection. Remove deletes an existing atom in one undo step. Neither touches adjacent text. |
-| Native print or unload | Browser menu printing cannot be cancelled reliably. Use only committed student content for `beforeprint`, restore a still-open draft after printing. Save committed edits on pagehide. Warn on unload for uncommitted changes even if `project()` is null. Hold that document during cross-tab merges. Quota recovery must still allow an explicitly labelled backup of the last committed content which excludes the draft. |
+## 4. Traps
 
-5. **Shorten the writing path.** In `editor-commands.js` implement `mountEditorCommands` with injected command handlers and a disposer. Preserve `#editorCommands`, individual command IDs and `#selectionTools`. Base the following breakpoints on the inline size of `#questionPanel`. At ≥760 px show Equation, three quick tiles, Symbols, Diagram, picture, table, Insert, Undo/Redo and the two font selectors. Group rarer styles in Format. At 520–759 keep the insertion controls and Undo/Redo. Collapse font controls into Format. Below 520 put picture and table in Insert, common templates first in Symbols and show Equation, Symbols, Diagram, Insert and Format. Retain an accessible Undo/Redo route at every width. Never show two copies of an action. Keep controls in at most two rows at rest. Keep `#startTitle` as a light link. Anchor a single `.writing-actions` row outside the long family scroller with Add part and Add question. Keep advanced part layout and Question options in the scroller. At heights ≤480 let actions scroll to avoid covering the caret.
-6. **Make math direct.** Reuse the existing visual catalogue and aliases from `math-catalog.js`. Add a search input to `#mathPalette` filtering quick templates, symbols and structures by label, familiar aliases (power, square root, divide) and code. Empty query restores categories, recent symbols and quick templates. Enter inserts the first result, Escape returns focus, no results offers Clear. Move `#equationSource` from `#equationMenu` to the active strip. From prose offer Insert → LaTeX, opening a new source draft at the current range. Reuse `showSource`. Update `math-editor` and `redesign` to click the direct button. Keep the Equation options tests for placement and on-screen keyboard. Keep keyboard and placement choices. Move `.equation-draft-actions` into a reserved toolbar row in normal flow, replacing formatting while active. Keep quick tiles available for nesting. Show errors in flow. The field, first line and message must be separately clickable. Avoid touching MathLive shadow layout beyond the existing guarded placeholder styling.
-7. **Unify object and question actions.** Replace `questionMenu`’s dialog with `showQuestionContext` anchored to the invoking element. Reuse `questionActionsFor`, existing numbered-list context handling, arrow navigation and Escape. Close the menu before launching Move, Save to bank or Delete confirmation. Update button-role tests to scoped menuitem assertions. Set Graph to Function graph with the existing `x^2` selected in expression, Coordinate plane to its existing kind, Geometry to Triangle. In `graphDialog` put kind, expression if applicable, primary axes and live preview first. Group appearance and dimensions in a disclosure. Display inches to two decimals, retain untouched numeric values, reveal invalid controls. Keep the existing validation and delayed preview revision check. Put table operations in a single action list using existing commands. Confirm destructive table deletion. After an operation restore the table selection or the nearest valid text position. For choices, show the resolved ordered list and ask which input to keep when rows and pasted lines are both populated.
+All of these happened while this was built. The code below already avoids them. They are listed so that nobody tidies a fix away.
 
-### Do NOT touch
+| What went wrong | Why | What prevents it |
+| --- | --- | --- |
+| The drag froze after its first step | `finishEditing` puts back any drag, including the one that is just starting | In `follow`, `stop` is set only after `finishEditing` and `begin` |
+| On a touch screen the drag ended at once | A finger is first held by the icon inside the handle. When the handle takes over, the icon reports a lost pointer | `lostpointercapture` counts only when it comes from the handle itself |
+| Escape during a drag opened the menu | The button is still down after Escape, and letting go makes a click | `abandon` waits for that click and swallows it |
+| Undo during a drag also undid an older change | The drag was put back, and then history took a step | `changeHistory` stops after putting the drag back |
+| Every press of an arrow key was its own undo step | `selectQuestion` starts a new step, even for the question that is already selected | `selectOnPage` selects only when it has to |
+| A page too many | The read-only page got an empty last line | `trailingNode:false`, step 1.10 |
+| A coordinate plane stopped at 648 of 650 | The size was rounded after the limit | `settleHeight` applies the limit last |
+| The cursor always landed at the start of the line | The two editors have different schemas, so their node types are never equal | `placeInPrompt` compares names |
+| The tools were gone after the page was closed and opened again | Its size had not changed, so nothing asked them to look again | A `MutationObserver` in `page-overlay.js` |
+| A short part beside a long one had no arrow at the bottom | Its cell ends where its words end, not where the row ends | A second edge with `short`, in `readEdges` |
+| On a phone, ⌄ was too small to tap while marks were typed | The marks field lay over the arrow of the same question | `.page-tools:has(.page-marks) .resting` in `styles.css` |
+| A test passed that should have failed | `#pageTools` has no size of its own, so it never counts as visible | Tests look at `#spaceHandle` |
 
-Keep the Tiptap schema, inline and block attributes, MathLive defaults and lazy imports, `#@` selection wrapping, existing shorthand and shadow-slot tests, graph calculations, image limits, file format, page layout and marks arithmetic. Keep selection-aware list/table Tab, numbered paste, image alternative text, multiple choice, custom formatting and table merge/split. No new equation parser dependency. Preserve the negative tests for scheme exposure.
+One more, for the drag: use `paginator.layout()`, not `schedule()`. The next line has to know which page the question is on.
 
-### Acceptance criteria and verification
+## Phase 1: Groundwork
 
-```sh
-node --test authoring-safety.test.js math-notation.test.js
-npm run test:browser -- authoring-safety math-exits math-editor context-controls authoring first-session workspace redesign pictures remote-pictures usability keyboard errors
+**Goal.** Put the sums and rules into small files with no page behind them, so they can be tested alone, and let the page draw a size that is not saved yet. Teachers see one difference: a test whose last question ends near the bottom of a page no longer gets an empty extra page.
+
+**Files.** New: `answer-space.js`, `page-fit.js`, `page-map.js` and a `.test.js` for each. Changed: `app.js`, `authoring.js`, `pagination.js`, `styles.css`.
+
+### 1.1 New file `answer-space.js`
+
+The first part moves here from `app.js` unchanged. The rest decides where a drag may stop and how a size is described. In `settleHeight` the largest size is applied last on purpose: 650 is not a whole number of steps, and a coordinate plane has to be able to reach it.
+
+Create:
+
+```js
+// The room students get to write in: which kinds there are, how large each can print, and the sizes a drag stops at.
+
+/** Label, saved name and starting height of each kind. */
+/** @type {[string,string,number][]} */
+export const answerSpaces=[
+  ['None','None',96],['One line','Answer line',28],['Lined space','Lined',96],
+  ['Room for working','Blank',144],['Graph paper','Graph paper',144],['Coordinate plane','Coordinate plane',144],
+]
+// How small and how tall each kind can print. A saved height outside this prints at the nearest one.
+export const spaceLimits=work=>work==='Coordinate plane'?[65,650]:[16,768]
+export const printedHeight=({work,height})=>{
+  const [least,most]=spaceLimits(work)
+  return Math.max(least,Math.min(most,height))
+}
+export const inches=pixels=>+(pixels/96).toFixed(2)
+// Whole lines and whole squares look right on paper. Other kinds move in eighths of an inch.
+export const spaceStep=work=>work==='Lined'?24:work==='Graph paper'?16:12
+/** The height a drag asks for, at a size worth printing. Nearly closed means no space at all.
+ * @param {string} work @param {number} height @param {boolean} [exact] Skips the steps, not the limits. */
+export function settleHeight(work,height,exact=false) {
+  const [least,most]=spaceLimits(work)
+  if (height<least/2) return 0
+  const step=exact?1:spaceStep(work)
+  return Math.min(most,Math.max(Math.ceil(least/step)*step,Math.round(height/step)*step))
+}
+/** One step up or down from the keyboard. */
+export function nextHeight(work,height,direction) {
+  const step=spaceStep(work)
+  const next=(direction>0?Math.floor(height/step)+1:Math.ceil(height/step)-1)*step
+  if (next<spaceLimits(work)[0]) return direction>0?settleHeight(work,spaceLimits(work)[0]):0
+  return settleHeight(work,next)
+}
+// The lines are 24 pixels apart and the first one is 23 down.
+const lines=height=>Math.max(0,Math.ceil((height-23)/24))
+export function describeHeight(work,height) {
+  if (work==='None' || !height) return 'No answer space'
+  const size=inches(height)+' in'
+  return work==='Lined' ? `${lines(height)} ${lines(height)===1?'line':'lines'} · ${size}` : size
+}
 ```
 
-- Run the private fixture through Backspace, split, keep, cancel, undo/redo and reopen. Both sentinels and metadata survive. A pristine blank still deletes. Repeated Add on a pristine root still reuses it. Delay image decode, switch question, then release. Neither question receives a misplaced image. Retrying inserts exactly one in the original prompt.
-- Test each exit above with a half fraction, a full fraction, an untouched template, an edited atom and invalid source. Entering `2`, Tab, `3`, Enter via Fraction yields one inline atom and a prose caret after it. One Undo removes only that atom. Exercise nested radicals, selected text, cases, `sin(pi/6)`, plaintext “sqrt”, local math undo, source round-trip and slow/failed lazy load. Show Loading during the request and Try again after failure with the same still-valid target. Assert no placeholders in saved or printed content.
-- At 1366×800, 1024×768 split and 375×740, `elementFromPoint` at the math field centre reaches the field. Keep existing geometry tolerance within 1 px and the desktop command bar stable during placement changes. Reach Fraction in one activation on a wide editor and two on a phone. Insert a fraction or add a question without opening a dialog. A fresh 1366-wide editor has ≤14 visible command controls. Add question is visible without scrolling at those three sizes with a closed software keyboard. Verify graph defaults, geometry, both choice inputs and every table operation. Run **G**.
+### 1.2 New file `answer-space.test.js`
 
-**Rollback.** Revert toolbar and object changes independently from draft validation. Preserve the tested content-loss guards. All existing documents remain readable.
+Create:
 
-## Phase 3 — Organization, automatic numbering, marks and teacher answers
+```js
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {describeHeight,nextHeight,settleHeight} from './answer-space.js'
 
-### Goal and user value
-
-Move a question once and see its entire family, score, answer and next insertion point follow it. Make the reason for every total visible. Provide a private, optional way to write and verify answers.
-
-### Exact files to modify or create
-
-| Action | Files |
-| --- | --- |
-| Modify | `app.js`, `index.html`, `styles.css`, `authoring.js`, `outline.js`, `review.js`, `review-panel.js`, `math-editor.js`, `editor-commands.js`, `history.js`, `library.js` |
-| Create rules and UI | `question-order.js`, `mark-controls.js`, `cover-total.js`, `answer-key.js`, `answer-panel.js` |
-| Create tests | `question-order.test.js`, `cover-total.test.js`, `answer-key.test.js`, `tests/organization.browser.js`, `tests/teacher-answers.browser.js` |
-| Update tests | `marks.test.js`, `history.test.js`, `tests/mark-display.browser.js`, `tests/subquestions.browser.js`, `tests/authoring.browser.js` |
-
-### Step-by-step implementation
-
-1. **Derive order and references.** In `question-order.js` build `indexQuestions(assessment)` from `entries` once per structural change. Index ID, section, parent, root, sibling index, level, label and path. Rebuild on import, history restore, replacement, section, numbering or order changes. Never retain stale array references across replacements. Adapt `review.js` `questionReferences` to preserve its object-keyed Map for Find. Keep the section in `#questionTrail` and render all ancestor labels in `#selectedQuestion`, preserving “Question 1, part a” at level two. Use full paths such as “Part B, Question 1 part b part i” in the combined heading, outline descriptions, part controls, status, review, key and action announcements. For repeated or unnamed sections include section ordinal when needed. Append the sibling position to the accessible description when even the full path collides. Preserve the simple “Question 1” form for a single unnamed section. Retain parentheses for custom labels. Keep visible prompt names and attach full context via `aria-describedby`.
-2. **Route every move through one command.** Implement `moveInAssessment(assessment, {id, sectionId, parentId, anchorId, side})`. Null parent means section roots. Null anchor means append. Resolve by ID, reject missing IDs, mismatched parent/section, cycles, invalid anchors, self moves and depth over three *before* removing. Compute before/after position against the remaining siblings. No-op means no history. Move the existing subtree intact. In `app.js` use it for Move up/down, Move to section, outline drops and part-layout moves. Show insertion line above/below the hovered row, section heading appends. Cross-parent drops show the new full path and request confirmation for level changes, including promotion. Provide the same parent/destination choices via keyboard-accessible Move. Keep layout-dialog focus within its native dialog.
-3. **Resolve selection once.** After a move, set `selectedId` and derive `selectedSection` from the destination even when the moved item was already selected. Expand its ancestors, clear a hiding filter, update once, restore focus to the equivalent control and announce the new location. On switch/reopen derive the section from the restored ID. Use a distinct transient `pendingSectionId` only after successfully adding an empty section. Show “Adding to Part B” and consume it on root/group or bank insertion. Clear on explicit selection, undo, deletion or switch. Opening, editing or cancelling a section never retargets Add. Root Add follows the selected root, Add part appends under that root, Divide adds under the selected part. Preserve existing remove-section fallback order and subtree IDs.
-4. **Respect overrides.** Continue `numberLabel`, section restarts, explicit starts, custom formats, group labels, grid spans and numbered lists. Warn for duplicate rendered labels within the same parent or continuous root sequence. Restarted sections and separate parents have separate scopes. Show “Continue numbering” only when clearing that item’s explicit start to 0 resolves the conflict. Otherwise open Numbering. Never silently change a teacher’s explicit start, including on duplication. Keep `cloneQuestion` deep copy and fresh descendant IDs for duplicate/bank insertion. During width drag in `subquestionLayoutDialog` update a local preview only. Commit final weights once on pointerup, discard on cancel/lost capture/Escape. Keep keyboard adjustment and existing normalization.
-5. **Make score inputs agree.** Add `formatMarks` to `authoring.js` using the current composed precision `Number(value.toFixed(6))` for display only. Remove duplicate two-decimal display helpers. Never write display-rounded numbers back on focus. Use `mark-controls.js` `bindMarkInput` for header and part controls. Accept blank as null/automatic, finite decimals 0–9999, no negative, nonnumeric or overflow values. Check `validity.badInput` before interpreting empty. Live valid input follows `setQuestionMarks`. Invalid input preserves the last valid value, displays an associated error and remains editable on Enter. On blur retain the error and offer Revert without trapping focus. Escape restores the pre-edit marks, flag, accepted signature and allocations as one session. Do not turn the calculated placeholder into an override merely by tabbing through.
-6. **Explain totals.** Show “2 + 3 = 5 marks” for a derived parent and “Manual 6 · parts 5” for a mismatch. Preserve Use sum, Edit parts and Keep, including `acceptedMarks = markSignature(question)` and invalidation on changed inputs. Distinguish unassigned, numeric zero, intentional No marks and Hidden in print. Offer No marks only for leaves with no positive score or allocations. Explain how to clear an existing manual score first. For an imported contradictory flag keep the actual total, warn and offer to clear the flag. Never rewrite it on open. Keep section, category and uncategorized subtotals, legacy allocations, proportional capping and per-level display independent.
-7. **Catch stale cover totals.** In `cover-total.js` scan preface paragraphs outside instructions for a standalone “/64 marks” or “Total marks: 64” with optional whitespace and decimals. Ignore `totalMarks` atoms, unrelated numbers and ambiguous prose. Compare with `totals` at display precision. Warn “Cover says 64 marks. Questions total 66.” Offer Inspect and, only for a unique safely mappable text run, Link to total. Show the changed line before Apply. Replace just the numeric span with `totalMarks` using supported size/bold attributes, retain prefix, suffix, paragraph attrs, unrelated blocks and order. Sync the existing marks item, `linked` and `totalPattern` when a matching design exists. Preserve the actual preface across later title edits. If styling or ownership is uncertain offer Inspect only. Never run a whole-title conversion on import.
-
-8. **Add the proposed teacher workflow as an independent commit.** In `answer-panel.js` mount one collapsed Teacher answer disclosure for the selected question or part, outside `#questionEditors`. Show “Private. Included in editable backups. Excluded from student print and Word.” Opening alone changes no data. Create one Tiptap instance on demand with the existing schema, shared math and text commands. Use `activeSurface = {questionId, channel, editor}` where channel is prompt or answer. Keep the existing prompt editor reference for student operations. Answer updates write only `question.answer` and call `saveSoon('answer:'+id)`, with separate steps for equations and paste. Never pass an answer projection to `composeAssessment`, even during typing. Suppress prompt-specific Backspace, split paste, question creation and structural insertion in the answer editor. Show a read-only rendering for complex imported answer blocks outside text, paragraphs, hard breaks and equations. Preserve their source exactly and never silently flatten them.
-9. **Maintain private focus and order.** Store channel and cursor in memory beside the history snapshot, outside `packTest`. Guard against restoring an answer selection into a prompt. Safely finish drafts before closing, selection change, setup, undo or switch. Destroy the private editor when leaving it. Never reopen private content after reload, switching tests or entering Review. When undo originates in an open answer, restore its caret there. Otherwise keep it collapsed and announce “Teacher answer updated”. Backups, copies, templates and bank entries retain both private fields. Add a visible “Includes private teacher data” description to backup actions, preserving tested accessible names.
-10. **Generate on demand.** In `answer-key.js` define `buildAnswerKey(assessment)` returning ordered rows with section, full reference, ID, score, answer doc and completeness. Include every leaf even if unmarked, and parent answers only when meaningful. Give an empty leaf “Answer missing”. Flag an incomplete equation separately. Preserve equation-only answers. Use `totals` for the heading, never add parent and child scores. Provide a private list via Export → Teacher answer key with completed count, unanswered filter and Edit links. For no answers offer Add first answer. Keep issues outside student review. Never infer an answer from A–D order. Rebuild after every relevant change or on opening. Never persist a second copy or associate by printed number.
-
-### Do NOT touch
-
-Keep `storage.js`, `model.js`, `numbering.js`, `subquestion-layout.js`, mark migration/calculation algorithms, question IDs on move, flattened student schema, student export and print roots intact. Do not add a scheme editor, automatic solving, answer visibility preference, key data to student search or a combined print version. Keys are private UI separation on a local device, with no new authentication.
-
-### Acceptance criteria and verification
-
-```sh
-node --test question-order.test.js marks.test.js cover-total.test.js answer-key.test.js history.test.js
-npm run test:browser -- organization teacher-answers mark-display mark-alignment subquestions assessment authoring find names two-tabs trig_fixture
+test('a drag stops at whole lines, whole squares and eighths of an inch',()=>{
+  assert.equal(settleHeight('Lined',107),96)
+  assert.equal(settleHeight('Lined',109),120)
+  assert.equal(settleHeight('Graph paper',150),144)
+  assert.equal(settleHeight('Blank',100),96)
+})
+test('an exact drag keeps the pixel but not a size that cannot print',()=>{
+  assert.equal(settleHeight('Blank',101.4,true),101)
+  assert.equal(settleHeight('Blank',9000,true),768)
+  assert.equal(settleHeight('Blank',10,true),16)
+})
+test('nearly closed is no space at all',()=>{
+  assert.equal(settleHeight('Blank',7),0)
+  assert.equal(settleHeight('Lined',-40),0)
+  assert.equal(settleHeight('Coordinate plane',30),0)
+})
+test('every size a drag gives can print',()=>{
+  for (const work of ['Lined','Blank','Graph paper','Coordinate plane'])
+    for (let height=0;height<1000;height+=7) {
+      const settled=settleHeight(work,height)
+      const [least,most]=work==='Coordinate plane'?[65,650]:[16,768]
+      assert(settled===0 || settled>=least && settled<=most,`${work} ${height} gives ${settled}`)
+    }
+  // The largest plane is not a whole number of steps, and it can still be reached.
+  assert.equal(settleHeight('Coordinate plane',900),650)
+})
+test('the arrow keys go one step at a time and close the space at the end',()=>{
+  assert.equal(nextHeight('Lined',96,1),120)
+  assert.equal(nextHeight('Lined',100,1),120)
+  assert.equal(nextHeight('Lined',100,-1),96)
+  assert.equal(nextHeight('Blank',0,1),24)
+  assert.equal(nextHeight('Blank',24,-1),0)
+  assert.equal(nextHeight('Coordinate plane',650,1),650)
+})
+test('a size is described the way a teacher would say it',()=>{
+  assert.equal(describeHeight('Lined',96),'4 lines · 1 in')
+  assert.equal(describeHeight('Lined',47),'1 line · 0.49 in')
+  assert.equal(describeHeight('Blank',144),'1.5 in')
+  assert.equal(describeHeight('None',96),'No answer space')
+  assert.equal(describeHeight('Blank',0),'No answer space')
+})
 ```
 
-- Start with Q1 parts a=2 and b=3, a nested i under two branches in a separate group and a restarting Part B. Exercise pointer, Move actions and keyboard. Move selected A1 to B after B1, then Add and insert from bank. Both land in B. Cancelling section editing leaves the target unchanged. Reject cycles and fourth-level moves with no mutation. Compare outline, heading, Review, key and paper after each operation. Undo a six-step width drag once to recover the exact original weights.
-- Test blank, zero, 0.125, −1, 9999, 10000, blur, Escape and intentional No marks in both controls. For a manual parent 6 over 2+3, Keep suppresses the warning. Change 3 to 5 to invalidate Keep. Use sum gives 7. Verify category totals, legacy imports, hidden marks and undo. Both fixtures warn on 64 versus 66 without changing text. For a safe line, link it, edit a mark, undo, reopen and verify surrounding preface and instructions remain unchanged.
-- Enter `PRIVATE42` and a fraction on a part. Duplicate, move, edit the copy, delete, undo, use the bank, save/reimport and revisit the key. Verify independent IDs and answers, unique paths, missing count and no scheme on the key. Assert both private tokens survive the v1 assessment but neither appears in `active.doc` as serialized in the backup, normal preview, student print root, outline, Find or Word XML. Keep the no-Solution/no-scheme/no-Print-version assertions and add positive coverage for the new disclosure. Run **G**.
+### 1.3 `app.js`: use the helpers from the new file
 
-**Rollback.** The private workflow can be reverted without removing private fields or changing storage. Remove Phase 4 key printing first if already installed. Movement, mark controls and cover linking are separate commits using existing v1 fields.
+Add the import below the one for `shortcuts.js`, then take the old copy out. `drawSpace`, which follows it, stays.
 
-## Phase 4 — Print fidelity, spacing controls and separate key output
+Find:
 
-### Goal and user value
-
-See what will print, fix a break at its source and open the system print window in two desktop actions for a clean test. Keep the student handout, private key, editable backup and Word document unmistakably separate.
-
-### Exact files to modify or create
-
-| Action | Files |
-| --- | --- |
-| Modify | `app.js`, `index.html`, `styles.css`, `setup-panels.js`, `running-panel.js`, `pagination.js`, `review.js`, `review-panel.js`, `answer-panel.js` |
-| Create | `print-checks.js`, `print-checks.test.js`, `answer-print.js`, `answer-print.css`, `tests/output-integrity.browser.js`, `tests/review-safety.browser.js` |
-| Update tests | `tests/first-session.browser.js`, `tests/keyboard.browser.js`, `tests/progress.browser.js`, `tests/pagination.browser.js`, `tests/teacher-answers.browser.js`, `tests/accessibility.browser.js` |
-
-### Step-by-step implementation
-
-1. **Make scope and units explicit.** In `mountLayoutPanel` group Paper and margins (paper, orientation, four margins), Spacing (question and stacked part gaps), and collapsed Advanced (remaining fields). Keep all field names, validation bounds, Typography and running controls. Show dimensions in inches at 96 px/in, spacing in pt at 0.75 pt/px, number gutters in em, and the existing grid/divider units with suffixes. Update only the changed valid field. Use input for continuous fields and change for discrete selections, ignore equivalent values, preserve untouched precision. Explain “Applies to all parts using the default layout”. Retain live grouped setup undo and Restore previous settings.
-2. **Connect controls to the page.** On style edits update `assessment.printStyle`, `applyAssessmentStyle`, recompose via `updateAssessment` once when structural attrs change, refresh paginator settings and fit only for automatic zoom. Do not double-save via `pageChanged`. In the footer distinguish Below prompt from In the text. Render a scaled sample using `drawWork` or `drawGraphic` with an exact size caption. Keep the ±24 px step and exact inches. Clamp new plane heights to 65–650 px and other generated work to 16–768 across drag, stepper and input. Show effective dimensions for out-of-range imports without rewriting until edited. Expose Keep together and Start on new page beside the selected question’s page actions. Keep manual page-break atoms distinct. A break before a part starts its row on a new page. Explain when an oversized question must continue.
-3. **Publish one layout result.** Add a final callback to `createPaginator` and a read-only `getSnapshot()` returning derived `{revision, currentPage, pageCount, pages, fits}`. From the existing frames and cleaned fragments record page start, ordered question IDs including ancestors and actual continuation locations. Capture changed `fitWideMath` ratios after the final layout pass. Emit on completed layout or page change. Use numbers directly for page picker, status, Review and overrides. Remove the `#pageStatus` MutationObserver and DOM string parsing. Keep the existing 100% measurement, gap correction, SVG ID remapping, table/rowspan/work/text splits, running region reservation, zoom independence and shared `renderBody` for student screen and print.
-4. **One set of checks.** In `print-checks.js` combine `testIssues` with snapshot and asset diagnostics. Return stable records `{kind, severity, questionId, reference, page, message, target}`, ordered by page and reading order. Deduplicate by target and occurrence. Use the same model for `#checkStatus` and `renderReviewSummary`. Show the richer asset and layout results only when verified for the current revision. On a pristine new draft suppress the badge only. Otherwise include the selected question after blur or 500 ms idle. Run synchronously on Review. Separate content issues from layout suggestions. Never show “No issues found” while checking, on failure or with zero questions.
-5. **Give precise remedies.** Flag missing prompt, missing/contradictory marks, duplicate numbers, cover mismatch, incomplete equations, hidden/broken pictures and failed diagrams, including title/instruction assets. Check all four body edges against usable margins after running space, with 2 unscaled px tolerance. Report reduced math size with page and percent, warn below 80%, suggest standalone or wider cell. Keep fitting to prevent overlap. Use fragment locations to identify real split rows and continuations. A `.pagination-wide` class alone is insufficient. Include See page and Fix. Fix leaves Review before opening the exact marks field, equation, title, layout or space control. Preserve a return anchor by document, question ID and page. On return remeasure and select the relocated page, clamped to the new count. No automatic rewriting of prompts, breaks or marks.
-
-6. **Enforce Review as read-only.** In `createReviewPanel` use `idle → preparing → ready | failed → printing → ready` with a monotonically increasing request token. Record document identity, edit revision, prior panel, clean state, zoom, scroll and opener. Force clean while reviewing and disable its toggle. Guard click, double-click on running regions, pointerdown, pending pointerup, setup navigation, undo/redo and editing shortcuts. Cancel any outstanding drag before entry. Mark breakdown and Fix must call `leave` before navigating. Back and Escape restore previous context, focus and scroll. Re-check after changes. Allow navigation, zoom, explicit Show pictures, student downloads and cancellation. Ensure only the active visual tree is exposed to assistive technology. In clean mode remove `aria-hidden` from `#sheets`, label pages and hide `#printEditor` from the accessibility tree. Undo this in edit mode. Retain equation labels, diagram descriptions, image alternatives and running text exactly once.
-7. **Prepare a stable output.** Finish valid edits, flush the committed preview, wait for MathLive/`prepareGraphic`, image decode and then `document.fonts.ready` after rendering. Bound preparation at 10 seconds with visible Retry and Back. Call `preparePrint` only for the current token. Return explicit success or failure, checking identity, revision, state and token after every await, including just before printing. Invalidate on leave, switch, newer request or changed assets. A stale request cannot print, reset a newer busy state or re-enable stale buttons. Ensure `beforeprint` uses the latest committed student frames with the drawer closed too. Never print frames from the previous test.
-8. **Remove the clean interstitial.** Show persistent inline instructions for Print and Save as PDF via Print. Once ready, call `window.print()` from either user action. Use one confirmation listing unresolved warnings only when continuing with missing content, a mismatch, severe fit or clipping. Allow Fix or Continue anyway. Block app printing on zero questions, a failed/stale preparation or unfinished live draft. Suggestions alone need no confirmation. Preserve compact Save or download. Restore focus on cancellation/afterprint. Never announce a PDF was saved based on returning from the dialog.
-9. **Keep Word honest.** In `downloadWord` snapshot the committed student ProseMirror node, matching reference map, title, page, running fields, margins, font and image permission before awaiting the lazy module. Keep `wordEquationFallbacks`, OMML conversion, existing image omission notice and `exportWordFile` unchanged. Label the route “Editable Word document · page breaks may change”. Where page-specific overrides or non-left diagram alignment exist, show an inline compatibility warning and recommend print/PDF for exact appearance. Combine source-fallback warnings per full reference. Keep the in-progress guard through confirmation and blob creation. A cancelled or stale operation releases the guard. A failure still offers Retry and backup.
-10. **Print the proposed key separately.** From the private list add Print teacher key and Save teacher key as PDF via Print. Use the same rows for both. Include the test title, calculated total, section/path, marks and answer, a visible missing indicator and a repeated “Teacher answer key” page heading. Include no schemes, student work areas or prompts. With zero answers focus Add first answer. For incomplete keys show the missing count and require Print incomplete key. Keep all rows even when the on-screen list is filtered. Use natural browser pagination with the selected paper and orientation, labelled as a flowing key. Avoid splitting ordinary rows. Allow overlong answers to continue.
-11. **Isolate the key renderer.** `pagination.js` captures DOM globals at module scope. Do not instantiate it twice. In `answer-print.js` create a temporary same-origin blank iframe outside `#printRoot` with a descriptive title. Keep it offscreen but measurable, out of keyboard and accessibility navigation, with no scripts and `sandbox="allow-same-origin allow-modals"`. Construct trusted static DOM, using `textContent` for teacher text, scoped `answer-print.css` plus MathLive font/static styles. Render answer docs via the existing read-only Tiptap extensions in a detached host with student pagination disabled. Wait for node views and assets, then import cleaned rendered nodes into the frame. Respect external-picture blocking before any source is set. Never inject imported HTML or serialize the entire assessment. Use a repeating table header for the key label. Wait for frame fonts/images, then enable the explicit child print action calling only `frame.contentWindow.print()`. Parent print always targets student frames. Remove the frame, handlers and temporary editors on afterprint, close, switch, failure or invalidation. If the child print path fails, offer retry and keep the key readable. Never substitute student print.
-
-### Do NOT touch
-
-No server, PDF library, canvas rasterization of student pages, DOCX conversion rewrite, new export format, saved page schema, default font change or automatic rescaling of all content. Keep `word-export.js`, `running.js`, `graphics.js`, `extensions.js`, `storage.js` and tracked fixtures unchanged. Never put private rows in `active.doc`, `preview`, `#sheets` or `#printRoot`, even temporarily.
-
-### Acceptance criteria and verification
-
-```sh
-node --test print-checks.test.js
-npm run test:browser -- review-safety pagination running-overrides running-panel subquestions mark-alignment mark-display remote-pictures progress first-session keyboard redesign trig_fixture teacher-answers accessibility
-out="$(mktemp -d)"
-QEDRAFT_OUTPUT="$out" npm run test:browser -- output-integrity
-printf 'Inspect %s\n' "$out"
+```js
+import {createShortcuts,scopeNames} from './shortcuts.js'
 ```
 
-- `review-safety` must exercise editing, clean, Review, Fix, Back, height drag, header double-click and releasing a drag during transition. Compare serialized assessment and page settings before/after locked gestures. Assert 6→24 pt immediately changes inherited row gap 8→32 px without typing. Preserve custom rows, margins and other untouched settings. Intercept parent and child print separately. Delay decode, leave, start another review, then release. Assert zero stale print calls and the correct ready state on the new request. Cover timeout, rejection, Retry, blocked pictures, cancellation and exactly one print per intentional click.
-- Compare clean `.sheet` against `.print-page` for text order, page start, question IDs, visible labels, marks, equations, image/diagram boxes, work, table rows and running regions. Normalize screen zoom. Use 1 px tolerance at 100%, 2 px after zoom normalization. Test Letter/Legal/A4, landscape, override on page 2, 40/100/160% zoom, explicit breaks, a long fraction beside a right mark, a tall row and merged cells. Preserve deliberate blank pages. Assert one accessible document and no controls, selection classes, caret, gaps, duplicate SVG IDs or app link on paper.
-- `output-integrity` must save `linked.pdf` and `linked.docx` from the unchanged linked fixture, `student.pdf` and `student.docx` from the private fixture, and `key.pdf` from a multipage key containing `PRIVATE42`. Use `page.pdf({preferCSSPageSize:true})`. For the child, verify the actual child print call and separately render a copy of its prepared DOM and resolved styles in a fresh test page for PDF inspection. Test parent print with the private list open and after closing it. Assert DOCX parts via `unzip -p`, including headers and footers. Use a dedicated temporary output folder, separate from `trig_fixture`.
-- Run this additional artifact check in the same shell with Python 3 and `pdfplumber` available. It is a local QA tool only. If needed use a temporary virtual environment under `$out` with `python3 -m venv "$out/qa"` and `"$out/qa/bin/python" -m pip install pdfplumber==0.11.9`, then use that interpreter below.
+Replace with:
 
-```sh
-python3 - "$out" <<'PY'
-import sys
-from pathlib import Path
-from zipfile import ZipFile
-from xml.etree import ElementTree as ET
-import pdfplumber
-
-out = Path(sys.argv[1])
-for name in ("linked", "student", "key"):
-    with pdfplumber.open(out / (name + ".pdf")) as pdf:
-        pages = [p.extract_text() or "" for p in pdf.pages]
-        assert pages
-        if name == "linked":
-            assert len(pages) == 6
-            assert all((round(p.width), round(p.height)) == (612, 792) for p in pdf.pages)
-        text = "\n".join(pages)
-        assert "Skip to writing" not in text and "SCHEME42" not in text
-        assert ("PRIVATE42" in text) == (name == "key")
-        assert all(("Teacher answer key" in p) == (name == "key") for p in pages)
-for name in ("linked", "student"):
-    with ZipFile(out / (name + ".docx")) as docx:
-        xml = [ET.fromstring(docx.read(f)) for f in docx.namelist() if f.endswith(".xml")]
-        text = "".join("".join(part.itertext()) for part in xml)
-        assert "PRIVATE42" not in text and "SCHEME42" not in text
-        if name == "linked":
-            body = ET.fromstring(docx.read("word/document.xml"))
-            assert len(body.findall(".//{*}oMath")) == 7
-            assert len(body.findall(".//{*}drawing")) == 6
-            assert sum("page" in b.attrib.values() for b in body.findall(".//{*}br")) == 5
-PY
+```js
+import {createShortcuts,scopeNames} from './shortcuts.js'
+import {answerSpaces,inches,printedHeight,spaceLimits} from './answer-space.js'
 ```
 
-Inspect actual PDFs at 100% for legibility, baseline alignment, footer clearance and missing symbols. Check real Print, cancel and system PDF destinations on macOS and Windows, including a private key then a student print. Open DOCX in desktop Word and check editable equations, warning coverage, numbering, image presence and manual breaks. Record any platform limitations. Run **G**.
+Delete:
 
-**Rollback.** Remove the child print action and renderer first. Revert Review controls, snapshot callbacks and layout panel changes as separate units. Keep student print isolation and existing v1 data.
-
-## Phase 5 — Keyboard flow, feedback, resilience and cleanup
-
-### Goal and user value
-
-Complete the whole workflow from the keyboard, recover from mistakes without wondering what saved, and keep typing responsive as a test grows.
-
-### Exact files to modify or create
-
-| Action | Files |
-| --- | --- |
-| Modify | `app.js`, `index.html`, `styles.css`, `editor-commands.js`, `math-editor.js`, `outline.js`, `library.js`, `setup-panels.js`, `find.js`, `test-name.js` |
-| Create | `shortcuts.js`, `preface.js`, `feedback.js`, `shortcuts.test.js`, `preface.test.js`, `tests/flow.browser.js`, `tests/large-test.browser.js` |
-| Update tests | `find.test.js`, `test-name.test.js`, `tests/find.browser.js`, `tests/keyboard.browser.js`, `tests/progress.browser.js`, `tests/errors.browser.js`, `tests/accessibility.browser.js`, `tests/edge-cases.browser.js`, `tests/touch-targets.browser.js` |
-
-### Step-by-step implementation
-
-1. **Centralize command metadata.** Define `{id, label, keys, scope, enabled, run}` in `shortcuts.js`, bind existing action IDs once, and derive Help, tooltips, visible key hints and `aria-keyshortcuts` from the same definitions. Mod is Command on macOS and Control elsewhere. Use the existing ProseMirror keymap for editor actions. The document handler ignores handled events, IME composition, AltGraph and native text undo. Dialogs, popovers, the virtual keyboard, MathLive and source controls handle local keys first. Respect browser zoom, printing fallback, select navigation, prose shortcuts, table cells and list boundaries. Retain clickable equivalents for browser-reserved combinations.
-
-| Context | Keys and result |
-| --- | --- |
-| Prompt | Mod+Alt+E opens Equation. Mod+Alt+M focuses/selects Marks. Mod+Alt+Q adds a root. Mod+Enter inserts the existing page break. Enter edits a selected object or continues prose/list behavior. |
-| Marks | Enter on a valid value returns to that prompt. Escape reverts. Mod+Alt+Q commits a valid mark then adds the next root. Invalid input stays recoverable. |
-| Math | Tab/Shift+Tab and arrows move between slots. Enter accepts valid math. Escape cancels. Mod+Z and redo act on the draft first. Math shortcuts expand only inside math. |
-| Outline | Up/Down focus adjacent visible rows. Enter selects. Shift+F10 opens actions. Add Alt+Shift+Up/Down for sibling moves only while an outline row has focus. Announce the resulting full path. |
-| Test | Preserve Mod+F, Mod+S, Mod+P, Mod+Z, Mod+Shift+Z, Mod+Y and existing New/Open where delivered. Find searches student prompts and instructions. Save finishes eligible drafts first. Print enters student Review. Escape dismisses one layer. |
-
-2. **Reduce Tab stops.** In `editor-commands.js` add roving tabindex to visible enabled toolbar buttons with arrows, Home and End. Enter/Space activates, Tab exits the group. Put native selects in an accessible Format group with their own normal key behavior. Use one tab stop per button group. Keep Marks adjacent to the editing path and the footer actions reachable without traversing a whole palette. Return focus by row ID and role after redraw, including expanders, menus, numbered lists, setup and deletion. Permit pointerdown focus preservation only for editor commands that need the text selection. Preserve keyboard-open versus pointer-open menu return behavior. Keep focus visible above software keyboards and at 200% zoom.
-3. **Show honest status.** In `feedback.js` derive the visible save state from existing flags and events. Error/recovery takes priority, then pending equation, saving, transient New test/Sample, then Saved in this browser after successful persist. Keep the current storage explanation and backup button. Use `history.can(active, direction)` to disable unavailable document undo/redo, refreshing after record, reset, restore and switch. In math use local availability. Keep toast Undo for deletion tied to the original test and still-attached ID. Do not duplicate on keyboard undo followed by toast activation.
-4. **Complete states and micro-interactions.** Follow the table below. Preserve existing progress messages, persistent retry actions, two-tab decisions and quota recovery. Announce completed changes once. Use a short selected-row highlight for Locate or Move, removed after 200 ms and skipped for reduced motion. No motion in paper clones.
-
-| Surface | Content and action |
-| --- | --- |
-| New or empty | One placeholder on a new prompt. Keep Try an example and Open a backup. At zero questions show Add your first question. Empty sections offer Add here. Image-only outline rows use alternative text or Picture. |
-| No results | Preserve My tests and outline clear-search actions. In bank/template pickers disable Apply on no match, offer Clear search. Empty bank explains Question actions → Save to question bank. Empty templates link to Save as template. Keep deleted-item recovery separate. |
-| Loading | Mark only the affected region busy. Show task-specific text during import, image optimization, equation/graph load, page checks and Word preparation. Give each task a token so older results cannot erase newer messages. Disable duplicate submits. |
-| Failure | Keep the original test open. Show an associated field error, Choose another file, Retry, Keep hidden, backup or recovery download as appropriate. If storage is unreadable, keep automatic saving paused. Distinguish a rejected input from a failed save. Never silently retry a blocked remote image. |
-
-
-5. **Eliminate stale setup data.** Add `preface.js` helpers `readInstructions`, `writeInstructions` and `applyHeadingTemplate`. Treat tagged `preface` blocks as authoritative, falling back to legacy fields only when absent. Synchronize `titleFields.instructions` on Setup and Find replace in the same history step and invalidate stale title design copies. Preserve untouched rich blocks, order, marks and inline objects. If an edit would flatten imported rich instructions, show the original, proposed plain text and explicit Replace or Cancel. Keep Find’s existing selection mapping and exclusions. Closing on an instruction match goes to Instructions. Make the two title-template save routes share one duplicate-name decision (Save a copy, Replace or Cancel). Before replacing a preface show the affected title and instructions. Keep backups of unknown content through the existing undo snapshot. Retain `test-name.js` opt-in title matching.
-6. **Limit unnecessary rendering.** Keep committed `active.doc` and normal history/save timing synchronous. In `app.js` pass a change kind and question ID from editor updates. For text-only edits with unchanged family, marks and filter, patch that outline label in place via `presentQuestion` and update checks, welcome and title state. Preserve unrelated row and editor DOM identity. Use full rendering for structural edits, filter results, imports, history restores and section changes. Cache derived references only for their owning assessment. Avoid redundant preview `setContent` when the committed projection is identical. Coalesce scheduled layout and draft paint to one per frame, with immediate flush on review, print, word export or switching. Keep the hidden preview current for code and tests that read it. Never debounce the document mutation itself.
-7. **Remove superseded handlers and rules.** Delete the old event listeners and CSS overrides replaced in these phases, clear pending frame callbacks, listeners and timers on disposal, and remove unused imports. Keep module boundaries narrow. Update Help with a short fraction exercise, adding a part, space vs private answer, moving questions, linked totals, finding a backup and printing. Verify guides focus the actual control without editing a test.
-
-### Do NOT touch
-
-No new storage keys, background sync, telemetry, history format change, automatic remote fetching, dependency upgrades, automatic cleanup of saved tests or broad performance rewrite. Keep native undo in text controls, Tiptap selection semantics, cross-tab copy protection, v1 migration, lazy bundles, print metrics and existing recovery messages. Do not weaken axe checks, PDF comparisons or the original file and undo tests.
-
-### Acceptance criteria and verification
-
-```sh
-node --test shortcuts.test.js preface.test.js find.test.js test-name.test.js history.test.js storage.test.js
-npm run test:browser -- flow large-test keyboard find names progress errors data-safety two-tabs accessibility edge-cases touch-targets
+```js
+const answerSpaces=[
+  ['None','None',96],['One line','Answer line',28],['Lined space','Lined',96],
+  ['Room for working','Blank',144],['Graph paper','Graph paper',144],['Coordinate plane','Coordinate plane',144],
+]
+// How small and how tall each kind can print. A saved height outside this prints at the nearest one.
+const spaceLimits=work=>work==='Coordinate plane'?[65,650]:[16,768]
+const printedHeight=({work,height})=>{
+  const [least,most]=spaceLimits(work)
+  return Math.max(least,Math.min(most,height))
+}
+const inches=pixels=>+(pixels/96).toFixed(2)
 ```
 
-- Complete Friday quiz by keyboard alone, including Review, cancel and reopen. From an ordinary typed root with popovers closed, ≤6 Shift+Tabs from prompt to Marks, ≤10 forward Tabs from Marks to Add question at 1366×800, and one documented shortcut for each. Verify valid math → prose → marks → new question without a pointer. Verify native Tab in tables, nested lists, source, dialog Escape, filter clear, toolbar arrows, IME, focus after delete/undo and no keyboard trap.
-- Replace ink with pencil in tagged instructions, open Setup, edit the title, save/reload, export and undo in a separate same-session run. Each surface reflects the right revision. Apply a heading template twice, cancel overwrite, then test Save a copy. Confirm the first template is unchanged. Test rich instructions, a blocked image and an unrecognized introductory paragraph through backup/reimport.
-- Delay and fail each async operation, simulate full/unreadable storage and simultaneous edits in two contexts. Recovery remains usable, a retry never duplicates work, no success while a draft is unresolved, and original and conflict copy reopen. Run axe on writing, live math, private answers, key list, error, clean review, setup and library in both themes and touch. Check visible focus manually with keyboard, forced colours, reduced motion, 320 px width and 375×400 / 683×400 keyboard-height simulations. Check VoiceOver or NVDA readings for nested part names, marks errors, saved state and one document in Review.
-- `large-test` creates 100 roots, 5 marks and 96 px Lined space each. Type 20 characters with a 65 ms delay into the first prompt with preview closed, then open. Count outline replacements and layout commits via test observers. Require stable unrelated rows, zero whole-outline replacements during ordinary unfiltered typing, no more than one queued layout per frame, no missed characters and 500 marks on screen, after reopening and on paper. Record beforeinput-to-next-animation-frame p50/p95 on the same machine over five runs. Target p95 under 50 ms, report timing separately from deterministic CI checks. Repeat once on the linked fixture. Run **G**.
+### 1.4 New file `page-fit.js`
 
-**Rollback.** Revert performance work first if document or focus parity changes. Feedback, shortcuts and preface fixes can be reverted separately. Restore the last green UI with the same local library and test copies.
+While the button is down a question must not jump to another page, because the page would run away from the pointer. `createFit` draws the size asked for, and when that would move the question it looks for the nearest size that does not. It looks once in each direction and remembers the answer, so a long drag stays quick.
 
-## 3. Release decision against Microsoft Word
+Create:
 
-**Proposed study, still to run.** Recruit 6–8 teachers, including first-time users. Use the same computer and printer settings, equivalent question sets A/B and their normal Word templates. Alternate app order and question set. Give task prompts without control names. Use copies and synthetic data.
+```js
+// How far a size can go on the page before its question has to leave it.
 
-1. Create a named test with student name, instructions and five root questions worth 2, 5, 4, 3 and 6 marks. The second has 2+3 parts. Include a fraction, a labelled diagram, work space and a deliberately awkward break. Enter the six leaf answers.
-2. Move original Q4 to second. Change the 3-mark part to 5. Duplicate then remove a question. Check the new order, 22 marks, answer correspondence and numbering. Repair the bad break. Produce a clean student PDF and a separate teacher key.
-3. Reopen, make version B, change one question and verify the original. Separately test accidental deletion and simulated storage failure in QEDraft. Ask the teacher to locate the saved copy and its backup.
+/** The first and last page with this question on it. @returns {[number,number]} */
+export function pagesOf({pages},id) {
+  const found=pages.filter(page=>page.questions.includes(id)).map(({page})=>page)
+  return [found[0]??1,found.at(-1)??1]
+}
+export function describeMove([first,last],[toFirst,toLast]) {
+  if (toFirst!==first) return `moves to page ${toFirst}`
+  return toLast>last ? `continues on page ${toLast}` : `moves to page ${toLast}`
+}
+/**
+ * Draws sizes one after another while a pointer is held down. A size that would send the question to another page is
+ * not drawn, because the page would jump away from the pointer. The nearest size that leaves it in place is drawn instead.
+ * @param {{id:string,original:number,grain?:number,draw:(size:number)=>void,getSnapshot:()=>any}} options
+ *   `grain` is the step a limit is rounded to, such as one line.
+ */
+export function createFit({id,original,grain=1,draw,getSnapshot}) {
+  const read=()=>pagesOf(getSnapshot(),id)
+  const home=read()
+  let low=original,high=original,lowest=false,highest=false,drawn=original,away=''
+  const show=size=>{
+    if (size===drawn) return
+    drawn=size
+    draw(size)
+  }
+  const stays=size=>{show(size);return String(read())===String(home)}
+  // Halves the distance between a size that stays and one that does not, both counted in whole steps.
+  const last=(good,bad)=>{
+    while (Math.abs(bad-good)>1) {
+      const middle=Math.round((good+bad)/2)
+      if (stays(middle*grain)) good=middle
+      else bad=middle
+    }
+    return good*grain
+  }
+  return {
+    /** @returns {{drawn:number,away:string}} What is on the page now, and where the size asked for would go instead. */
+    draw(size) {
+      if (size>high && highest) show(high)
+      else if (size<low && lowest) show(low)
+      else if (stays(size)) {low=Math.min(low,size);high=Math.max(high,size)}
+      else {
+        away=describeMove(home,read())
+        if (size>high) {high=Math.max(high,last(Math.floor(high/grain),Math.ceil(size/grain)));highest=true;show(high)}
+        else {low=Math.min(low,last(Math.ceil(low/grain),Math.floor(size/grain)));lowest=true;show(low)}
+      }
+      return {drawn,away:drawn===size?'':away}
+    },
+  }
+}
+```
 
-Time from instruction to correct result. Record clicks, time spent on math and layout repair, help requests, wrong totals, omissions, leaked answers, abandonment and ease from 1 to 5. Report each paired result and the median. Count failures separately. Use the median of paired reductions `1 − QEDraft time / Word time` for creation, revision and both outputs combined.
+### 1.5 New file `page-fit.test.js`
 
-**Proposed release thresholds.** At least 80% complete each task unaided and match or exceed Word completion. Target ≥25% median paired time reduction and ≥80% rating ease 4/5 or better. No lost content, unintended private disclosure, wrong automatic score, clipping or inaccessible essential action. Two teachers stuck at the same step trigger a design revision and fresh retest. Keep previous green commits available through the pilot. Passing automated checks alone does not establish a speed advantage.
+Create:
+
+```js
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createFit,describeMove,pagesOf} from './page-fit.js'
+
+// A page with `room` for this question. With `split`, a larger one continues on the next page. Otherwise it moves there.
+function setup({room,original=96,grain=1,split=false}) {
+  const drawn=[]
+  let size=original
+  const getSnapshot=()=>({pages:size<=room ? [{page:1,questions:['q']},{page:2,questions:['other']}]
+    : [{page:1,questions:split?['q']:[]},{page:2,questions:['q','other']}]})
+  return {drawn,fit:createFit({id:'q',original,grain,getSnapshot,draw:value=>{size=value;drawn.push(value)}})}
+}
+test('sizes that fit are drawn as asked',()=>{
+  const {fit,drawn}=setup({room:300})
+  assert.deepEqual(fit.draw(120),{drawn:120,away:''})
+  assert.deepEqual(fit.draw(60),{drawn:60,away:''})
+  assert.deepEqual(drawn,[120,60])
+})
+test('a size that would leave the page stops at the largest one that stays',()=>{
+  const {fit}=setup({room:300})
+  assert.deepEqual(fit.draw(500),{drawn:300,away:'moves to page 2'})
+  assert.deepEqual(fit.draw(300),{drawn:300,away:''})
+  assert.deepEqual(fit.draw(200),{drawn:200,away:''})
+})
+test('the limit is a whole number of lines',()=>{
+  const {fit}=setup({room:300,grain:24})
+  assert.equal(fit.draw(480).drawn,288)
+})
+test('the limit is looked for only once',()=>{
+  const {fit,drawn}=setup({room:300})
+  fit.draw(500)
+  const looked=drawn.length
+  for (const size of [510,540,600]) assert.equal(fit.draw(size).drawn,300)
+  assert.equal(drawn.length,looked)
+})
+test('a question that can split says where it continues',()=>{
+  const {fit}=setup({room:300,split:true})
+  assert.equal(fit.draw(500).away,'continues on page 2')
+})
+test('a smaller size that would bring the question to an earlier page is held back too',()=>{
+  let size=400
+  const getSnapshot=()=>({pages:size<250 ? [{page:1,questions:['q']}] : [{page:1,questions:['other']},{page:2,questions:['q']}]})
+  const fit=createFit({id:'q',original:400,getSnapshot,draw:value=>{size=value}})
+  assert.deepEqual(fit.draw(100),{drawn:250,away:'moves to page 1'})
+})
+test('pages are read from the first one to the last one with the question on it',()=>{
+  const pages=[{page:1,questions:['a']},{page:2,questions:['a','b']},{page:3,questions:['b']}]
+  assert.deepEqual(pagesOf({pages},'a'),[1,2])
+  assert.deepEqual(pagesOf({pages},'b'),[2,3])
+  assert.equal(describeMove([1,2],[1,1]),'moves to page 1')
+})
+```
+
+### 1.6 New file `page-map.js`
+
+Finds the nth picture, diagram or working space in a prompt, and the place in the prompt that belongs to a place on the page. The page and the writing panel are two editors with two schemas, so node types are compared by name. `placeInPrompt` is used from Phase 4 on.
+
+Create:
+
+```js
+// Finds what is on the printed page in the test it was made from.
+
+function nodesOf(content,type,found=[]) {
+  for (const node of content||[]) {
+    if (node.type===type) found.push(node)
+    nodesOf(node.content,type,found)
+  }
+  return found
+}
+/** The settings of the numbered picture, diagram or working space in a prompt. */
+export const blockAt=(doc,type,index)=>nodesOf(doc.content,type)[index]?.attrs||null
+/** The same prompt with that one changed. The original is left alone. */
+export function changeBlock(doc,type,index,attrs) {
+  const next=structuredClone(doc)
+  const node=nodesOf(next.content,type)[index]
+  if (node) node.attrs={...node.attrs,...attrs}
+  return next
+}
+/**
+ * Where a place on the printed page is in the prompt it was made from. The page adds marks to a prompt, and puts an
+ * equation that stands alone inside a paragraph. Everything else has the same length on both sides.
+ * @param {any} page The document of the printed page.
+ * @param {number} pos
+ * @param {string} id The question that was pressed.
+ * @param {any} prompt The document in the writing panel.
+ * @returns {number|null}
+ */
+export function placeInPrompt(page,pos,id,prompt) {
+  const at=page.resolve(pos)
+  let depth=at.depth
+  while (depth && at.node(depth).attrs.qeId!==id) depth--
+  if (!depth || at.node(depth).type.name!=='question') return null
+  const question=at.node(depth),index=at.index(depth)
+  const added=node=>node.attrs.qePart==='mark'
+  let block=0,start=0
+  for (let before=0;before<Math.min(index,question.childCount);before++) if (!added(question.child(before))) block++
+  if (index>=question.childCount || added(question.child(index)) || block>=prompt.childCount) return null
+  for (let before=0;before<block;before++) start+=prompt.child(before).nodeSize
+  const from=question.child(index),to=prompt.child(block)
+  // Each document has its own schema, so only the names can be compared.
+  if (at.depth===depth || from.type.name!==to.type.name) return start
+  let offset=pos-at.start(depth+1)
+  // Marks at the right margin are the first thing in the line. Marks at the end come after everything that was typed.
+  if (from.firstChild?.type.name==='assessmentMark') offset=Math.max(0,offset-1)
+  return start+1+Math.min(offset,to.content.size)
+}
+```
+
+### 1.7 New file `page-map.test.js`
+
+Create:
+
+```js
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Schema} from '@tiptap/pm/model'
+import {blockAt,changeBlock,placeInPrompt} from './page-map.js'
+
+const nodes={text:{group:'inline'},paragraph:{group:'block',content:'inline*',attrs:{qePart:{default:null},qeId:{default:null}}},
+  assessmentMark:{group:'inline',inline:true,atom:true,attrs:{qeId:{default:null}}}}
+// The page and the writing panel never share a schema, so the test does not either.
+const page=new Schema({nodes:{doc:{content:'question+'},question:{content:'(block|question)+',attrs:{qeId:{default:null}}},...nodes}})
+const writing=new Schema({nodes:{doc:{content:'block+'},...nodes}})
+const words=(schema,text,...before)=>schema.node('paragraph',null,[...before,schema.text(text)])
+const prompt=writing.node('doc',null,[words(writing,'Find x.'),words(writing,'Show your work.')])
+const onPage=(...content)=>page.node('doc',null,[page.node('question',{qeId:'q'},content)])
+const find=(doc,text)=>{
+  let found
+  doc.descendants((node,pos)=>{if (node.isText && node.text.includes(text)) found=pos+node.text.indexOf(text)})
+  return found
+}
+const letters=(doc,at)=>doc.textBetween(at,at+4)
+
+test('a letter on the page is the same letter in the prompt',()=>{
+  const doc=onPage(words(page,'Find x.'),words(page,'Show your work.'))
+  for (const text of ['Find','x.','Show','work']) {
+    const at=placeInPrompt(doc,find(doc,text),'q',prompt)
+    assert.equal(letters(prompt,at).slice(0,text.length),text)
+  }
+})
+test('marks in the line do not move the cursor',()=>{
+  const doc=onPage(words(page,'Find x.',page.node('assessmentMark')),words(page,'Show your work.'))
+  assert.equal(letters(prompt,placeInPrompt(doc,find(doc,'Find'),'q',prompt)),'Find')
+})
+test('a line that only holds marks is skipped',()=>{
+  const doc=onPage(words(page,'Find x.'),page.node('paragraph',{qePart:'mark'},[page.node('assessmentMark')]),words(page,'Show your work.'))
+  assert.equal(letters(prompt,placeInPrompt(doc,find(doc,'work'),'q',prompt)),'work')
+})
+test('a place outside the prompt has no match',()=>{
+  const doc=onPage(words(page,'Find x.'),words(page,'Show your work.'),words(page,'Answer space'))
+  assert.equal(placeInPrompt(doc,find(doc,'Answer'),'q',prompt),null)
+  assert.equal(placeInPrompt(doc,find(doc,'Find'),'another',prompt),null)
+})
+test('one picture of several is read and changed, and the old prompt is left alone',()=>{
+  const image=width=>({type:'image',attrs:{src:'a',width}})
+  const doc={type:'doc',content:[image(100),{type:'columns',content:[image(200)]}]}
+  assert.equal(blockAt(doc,'image',1).width,200)
+  assert.equal(blockAt(doc,'image',2),null)
+  const next=changeBlock(doc,'image',1,{width:250})
+  assert.deepEqual(blockAt(next,'image',1),{src:'a',width:250})
+  assert.equal(blockAt(doc,'image',1).width,200)
+  assert.equal(blockAt(next,'image',0).width,100)
+})
+```
+
+### 1.8 `authoring.js`: a draft can hold an answer space
+
+`composeAssessment(data,draft)` already draws an open equation from a draft. Now the draft may also hold `work` and `height`. Nothing else about the draft changes.
+
+Find:
+
+```js
+    const content=draft?.questionId===question.id ? draft.content : question.content
+```
+
+Replace with:
+
+```js
+    // A draft holds what is being changed right now, such as an open equation or an answer space being dragged.
+    const {content,work,height}=draft?.questionId===question.id ? {...question,...draft} : question
+```
+
+Find:
+
+```js
+    if (question.work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
+    else if (question.work!=='None') children.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
+```
+
+Replace with:
+
+```js
+    if (work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,height))}})
+    else if (work!=='None') children.push({type:'workingSpace',attrs:{kind:work,height,qeId:question.id}})
+```
+
+### 1.9 `pagination.js`: lay out at once
+
+`schedule()` waits for the next frame. A drag has to know straight away which page a size ends up on, so `layout`, which is already there, is handed out as well.
+
+Find:
+
+```js
+  return {settings,schedule,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
+```
+
+Replace with:
+
+```js
+  return {settings,schedule,layout,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
+```
+
+### 1.10 `app.js`: no empty last line on the printed page
+
+Tiptap's StarterKit keeps an empty paragraph after the last block, so there is always somewhere to type. The printed page is a read-only editor and nobody types in it, but the empty line still takes room. When the last question ends at the bottom margin, that line gets a page of its own. Filling the rest of a page would run into this every time.
+
+Find:
+
+```js
+    StarterKit.configure({link:false,...(editable?{undoRedo:false}:{})}),TextStyleKit,Highlight.configure({multicolor:true}),
+```
+
+Replace with:
+
+```js
+    // The empty last line that helps while writing would print, and can take a page of its own.
+    StarterKit.configure({link:false,...(editable?{undoRedo:false}:{trailingNode:false})}),TextStyleKit,Highlight.configure({multicolor:true}),
+```
+
+### 1.11 `app.js`: a menu can show the current choice
+
+`openContextMenu` is the one menu used for questions, lists and tables. An item may now have a fourth value. When it is `true` or `false` the item is a choice with a check mark. When it is left out nothing changes.
+
+Find:
+
+```js
+/** @param {[string,()=>void,boolean?][]} items @param {number} x @param {number} y @param {any} opener */
+```
+
+Replace with:
+
+```js
+/** @param {[string,()=>void,boolean?,boolean?][]} items Label, action, whether it is unavailable, and whether it is the current choice.
+ * @param {number} x @param {number} y @param {any} opener */
+```
+
+Find:
+
+```js
+  numberingMenu.replaceChildren(...items.map(([label,run,disabled])=>{
+    const button=element('button',label.startsWith('Delete')?'menu-danger':'',label)
+    button.type='button'
+    button.setAttribute('role','menuitem')
+```
+
+Replace with:
+
+```js
+  numberingMenu.replaceChildren(...items.map(([label,run,disabled,checked])=>{
+    const button=element('button',label.startsWith('Delete')?'menu-danger':'',label)
+    button.type='button'
+    button.setAttribute('role',checked===undefined?'menuitem':'menuitemradio')
+    if (checked!==undefined) button.setAttribute('aria-checked',checked)
+```
+
+### 1.12 `styles.css`: the check mark
+
+Find:
+
+```css
+.numbering-menu[hidden] { display: none; }
+```
+
+Replace with:
+
+```css
+.numbering-menu[hidden] { display: none; }
+.numbering-menu:has([aria-checked]) button { padding-inline-start: 30px; }
+.numbering-menu [aria-checked] { position: relative; }
+.numbering-menu [aria-checked="true"]::before { content: "✓"; position: absolute; inset-inline-start: 12px; }
+```
+
+### Do not touch in this phase
+
+The saved file format, `history.js`, `drawSpace` and `showAnswerSpace` in `app.js`, and anything in `pagination.js` other than the one line above. The old drag on the page stays as it is until Phase 2.
+
+### Check
+
+Run the gate from section 2. Expect 122 unit tests and 39 browser suites. By hand: give the last question of a test enough room to reach the bottom of its page, and see that the page count stays the same.
+
+## Phase 2: The arrow, and handles for pictures
+
+**Goal.** What the owner asked for. Going to the bottom edge of a question shows an arrow, and dragging it adds or removes room. The same machinery resizes pictures and diagrams from their corner, because the code it replaces did both.
+
+**Files.** New: `page-overlay.js`, `page-space.js`, `page-resize.js`, `tests/page-tools.js`, `tests/page-space.browser.js`, `tests/page-resize.browser.js`. Changed: `app.js`, `index.html`, `styles.css`, `tests/flow.browser.js`, `tests/accessibility.browser.js`, `tests/touch-targets.browser.js`.
+
+### 2.1 New file `page-overlay.js`
+
+The layer that all tools lie on, and the one way to follow a press. It is a neighbour of the page inside the same scrolling box, so its tools scroll with the page and never end up on paper.
+
+Read `follow` before changing it. The order in it matters: the app's own `finishEditing` puts back any drag, so a drag may only register itself as the current one after `finishEditing` and `begin` have both said yes.
+
+Create:
+
+```js
+import {$,element} from './dom.js'
+
+// A press that moves less than this is a click.
+const still=3
+// Holding the pointer this close to the top or bottom scrolls the page.
+const scrollZone=28
+
+/**
+ * The layer over the printed page that holds its tools. It lies beside the page and never inside it, because everything
+ * inside the page is copied to paper.
+ * @param {{isEditing:()=>boolean,finishEditing:(reason:string)=>boolean}} options
+ */
+export function createPageOverlay({isEditing,finishEditing}) {
+  const viewport=$('printEditor').closest('.workspace')
+  const root=element('div','page-tools')
+  root.id='pageTools'
+  viewport.append(root)
+  /** @type {{place:(on:boolean)=>void,changed?:()=>void,hover?:(event:PointerEvent|null)=>void}[]} */
+  const tools=[]
+  let frame=0,dragging=false,swallow=false,stop=()=>{}
+
+  // Measured from the top left of everything that scrolls, so a tool stays in its place while the page scrolls.
+  function origin() {
+    const box=viewport.getBoundingClientRect()
+    return {x:box.left+viewport.clientLeft-viewport.scrollLeft,y:box.top+viewport.clientTop-viewport.scrollTop}
+  }
+  function measure(node) {
+    const {x,y}=origin(),box=node.getBoundingClientRect()
+    return {left:box.left-x,right:box.right-x,top:box.top-y,bottom:box.bottom-y}
+  }
+  function point(event) {
+    const {x,y}=origin()
+    return {x:event.clientX-x,y:event.clientY-y}
+  }
+  function placeAll() {
+    cancelAnimationFrame(frame)
+    frame=0
+    const on=isEditing()
+    for (const tool of tools) tool.place(on)
+  }
+  /** Something moved the page. Every tool forgets what it measured and finds its place again. */
+  function refresh() {
+    for (const tool of tools) tool.changed?.()
+    if (dragging) placeAll()
+    else frame ||= requestAnimationFrame(placeAll)
+  }
+  // Letting go also makes a click, which would open whatever is under the pointer.
+  function skipClick() {
+    swallow=true
+    setTimeout(()=>{swallow=false})
+  }
+  /**
+   * Follows a press until it is let go. `begin` runs once the pointer has really moved, and can refuse. `move` gets the
+   * distance in screen pixels, with what the page scrolled. Escape, a lost pointer or any other command ends in `cancel`.
+   * @param {PointerEvent} event
+   * @param {{handle:any,begin:()=>boolean,move:(by:{dx:number,dy:number,x:number,y:number,exact:boolean})=>void,drop:()=>void,cancel:()=>void}} job
+   */
+  function follow(event,{handle,begin,move,drop,cancel}) {
+    if (event.button || dragging || !isEditing()) return
+    const from={x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop}
+    const pointer={x:from.x,y:from.y,exact:event.altKey}
+    const listeners=new AbortController(),{signal}=listeners
+    let begun=false,tick=0
+    const own=next=>next.pointerId===event.pointerId
+    const read=next=>{pointer.x=next.clientX;pointer.y=next.clientY;pointer.exact=next.altKey}
+    const end=()=>{
+      listeners.abort()
+      cancelAnimationFrame(tick)
+      viewport.classList.remove('page-dragging')
+      dragging=false
+      stop=()=>{}
+    }
+    const abandon=()=>{
+      const started=begun
+      end()
+      if (!started) return
+      // The button is still down after Escape, so the click from letting go is still to come.
+      const later=new AbortController()
+      document.addEventListener('pointerup',()=>{later.abort();skipClick()},{signal:later.signal,capture:true})
+      document.addEventListener('pointerdown',()=>later.abort(),{signal:later.signal,capture:true})
+      cancel()
+    }
+    const send=()=>move({...pointer,dx:pointer.x-from.x+viewport.scrollLeft-from.left,dy:pointer.y-from.y+viewport.scrollTop-from.top})
+    // Once a frame is enough, and laying out a long test takes most of one.
+    const step=()=>{
+      tick=0
+      const {top,bottom}=viewport.getBoundingClientRect(),before=viewport.scrollTop
+      const past=Math.max(0,pointer.y-bottom+scrollZone)+Math.min(0,pointer.y-top-scrollZone)
+      if (past) viewport.scrollTop+=Math.max(-14,Math.min(14,past/2))
+      send()
+      if (viewport.scrollTop!==before) tick=requestAnimationFrame(step)
+    }
+    document.addEventListener('pointermove',next=>{
+      if (!own(next)) return
+      read(next)
+      if (!begun) {
+        if (Math.hypot(pointer.x-from.x,pointer.y-from.y)<=still) return
+        // Closing an open equation cancels any drag, so this one only counts as started afterwards.
+        if (!isEditing() || !finishEditing('page') || !begin()) {end();return}
+        begun=dragging=true
+        stop=abandon
+        handle.setPointerCapture(event.pointerId)
+        viewport.classList.add('page-dragging')
+      }
+      tick ||= requestAnimationFrame(step)
+    },{signal})
+    document.addEventListener('pointerup',next=>{
+      if (!own(next)) return
+      if (!begun) {end();return}
+      read(next)
+      send()
+      end()
+      skipClick()
+      drop()
+    },{signal})
+    document.addEventListener('pointercancel',next=>{if (own(next)) abandon()},{signal})
+    // A finger is first held by whatever it landed on, such as the icon, and that one losing it is not the end.
+    handle.addEventListener('lostpointercapture',next=>{if (next.target===handle && own(next)) abandon()},{signal})
+    document.addEventListener('keydown',key=>{
+      if (key.key!=='Escape' || !begun) return
+      key.preventDefault()
+      key.stopPropagation()
+      abandon()
+    },{signal,capture:true})
+  }
+  viewport.addEventListener('click',event=>{
+    if (!swallow) return
+    event.preventDefault()
+    event.stopPropagation()
+  },true)
+  viewport.addEventListener('pointermove',event=>{
+    if (dragging || event.pointerType==='touch' || root.contains(event.target)) return
+    const seen=isEditing()?event:null
+    for (const tool of tools) tool.hover?.(seen)
+  })
+  viewport.addEventListener('pointerleave',()=>{if (!dragging) for (const tool of tools) tool.hover?.(null)})
+  new ResizeObserver(refresh).observe(viewport)
+  // The tools are gone while the page is closed, in Clean view and in Review. Afterwards they find their places again.
+  new MutationObserver(refresh).observe($('pdfPreview'),{attributeFilter:['class','inert']})
+  return {
+    viewport,root,measure,point,refresh,follow,place:placeAll,
+    add(tool) {tools.push(tool)},
+    /** Puts back whatever is being dragged. */
+    cancel:()=>stop(),
+    get dragging() {return dragging},
+  }
+}
+```
+
+### 2.2 New file `page-space.js`
+
+The arrow. `readEdges` measures every place where room ends or could begin, `edgeAt` picks the one under the pointer, `press` follows a drag, and `save` is the only way out. `short` is for a part beside a longer one: the arrow is also at the end of the row, and dragging from there fills the column down to the pointer.
+
+Create:
+
+```js
+import {ChevronDown,MoveVertical} from 'lucide'
+import {$,element} from './dom.js'
+import {answerSpaces,describeHeight,nextHeight,printedHeight,settleHeight,spaceLimits,spaceStep} from './answer-space.js'
+import {createFit} from './page-fit.js'
+import {blockAt,changeBlock} from './page-map.js'
+
+// How far above and below the end of a question the arrow appears, for a pointer and for a finger.
+const near=[8,10]
+const nearFinger=[14,18]
+// How far past a full page the pointer has to go before the question leaves it.
+const hold=36
+const fromText='""'
+
+/**
+ * The arrow at the end of every question on the printed page. Dragging it gives students more or less room to write.
+ * Each size is drawn on the page while the pointer moves, and the test changes once, when it is let go.
+ * @param {any} options
+ */
+export function createPageSpace({overlay,getPaginator,getZoom,getSelected,getEntry,getName,select,finishEditing,draw,saveSpace,saveContent,openMenu,notify,icon}) {
+  const {viewport,root}=overlay
+  const area=element('div','space-area')
+  const pill=element('div','space-tools')
+  const handle=element('div','space-handle')
+  const options=element('button','space-options')
+  const size=element('span','space-size')
+  handle.id='spaceHandle'
+  handle.tabIndex=0
+  handle.title='Drag to change the answer space'
+  handle.setAttribute('role','separator')
+  handle.setAttribute('aria-orientation','horizontal')
+  handle.setAttribute('aria-valuemin','0')
+  handle.append(icon(MoveVertical,16))
+  options.id='spaceOptions'
+  options.type='button'
+  options.title='Answer space options'
+  options.setAttribute('aria-haspopup','menu')
+  options.setAttribute('aria-expanded','false')
+  options.append(icon(ChevronDown,14))
+  size.setAttribute('aria-hidden','true')
+  area.hidden=pill.hidden=size.hidden=true
+  pill.append(handle,options,size)
+  root.append(area,pill)
+
+  // `edges` holds every place where answer space ends or could start. `shown` is the one the arrow is at.
+  let edges=null,hovered=null,tapped=null,shown=null,drag=null,finger=false
+  const keyOf=id=>'space:'+id
+  function readEdges() {
+    const found=[]
+    const add=(kind,question,block,index=0)=>{
+      const box=overlay.measure(block),whole=overlay.measure(question)
+      if (box.right<=box.left) return null
+      const id=question.dataset.questionId,key=kind==='inserted'?`block:${id}:${index}`:keyOf(id)
+      const edge={kind,id,index,question,key,own:key,short:0,level:Number(question.dataset.level),
+        ...box,from:kind==='inserted'?box.left:whole.left,to:kind==='inserted'?box.right:whole.right}
+      found.push(edge)
+      return edge
+    }
+    for (const question of $('printEditor').querySelectorAll('.question[data-question-id]')) {
+      const id=question.dataset.questionId
+      if (!id) continue
+      const blocks=[...question.querySelector(':scope > .question-content').children].filter(block=>!block.matches('.pagination-gap'))
+      // Working space placed in the text itself keeps its own size.
+      const inserted=[...question.querySelectorAll('.working-space')].filter(block=>block.dataset.qeid===fromText && block.closest('.question')===question)
+      inserted.forEach((block,index)=>add('inserted',question,block,index))
+      const space=blocks.find(block=>block.dataset.qeid===JSON.stringify(id))
+      const parts=blocks.findIndex(block=>block.matches('.subquestion-row'))
+      const last=(parts<0?blocks:blocks.slice(0,parts)).at(-1)
+      // Room goes under the words, before any parts. Under text that already ends in space, that space grows instead.
+      const edge=space ? add('space',question,space) : last && !inserted.includes(last) ? add('none',question,last) : null
+      // Beside a longer part, the empty paper under this one is its own too, so the arrow is also at the end of the row.
+      const row=edge && parts<0 && question.parentElement.matches('.subquestion-cell') ? question.closest('.subquestion-row') : null
+      const short=row ? overlay.measure(row).bottom-edge.bottom : 0
+      if (short>near[1]) found.push({...edge,key:edge.key+':row',bottom:edge.bottom+short,short})
+    }
+    return found
+  }
+  const all=()=>edges ??= readEdges()
+  const find=key=>all().find(edge=>edge.key===key)||null
+  function edgeAt(event) {
+    const {x,y}=overlay.point(event),[above,under]=finger?nearFinger:near
+    const over=event.target.closest?.('[data-question-id]')
+    let best=null
+    for (const edge of all()) {
+      const below=y-edge.bottom
+      if (x<edge.from-4 || x>edge.to+4 || below>under || below<-Math.min(above,(edge.bottom-edge.top)/3)) continue
+      // The first line of the next question is not the end of this one.
+      if (over && over!==edge.question && !over.contains(edge.question)) continue
+      const distance=Math.abs(below)
+      if (!best || distance<best.distance-.5 || distance<best.distance+.5 && edge.level>best.edge.level) best={edge,distance}
+    }
+    return best?.edge||null
+  }
+  /** @returns {{question:any,work:string,height:number}|null} */
+  function spaceAt({kind,id,index}) {
+    const question=getEntry(id)?.question
+    if (!question) return null
+    if (kind==='inserted') {
+      const attrs=blockAt(question.content,'workingSpace',index)
+      return attrs && {question,work:attrs.kind||'Blank',height:Number(attrs.height)||96}
+    }
+    return question.work==='None' ? {question,work:'Blank',height:0} : {question,work:question.work,height:printedHeight(question)}
+  }
+  function place(on) {
+    const resting=!hovered && !drag
+    if (tapped?.id!==getSelected()) tapped=null
+    const edge=on ? find(drag?.key) || find(hovered) || find(tapped?.key) || find(keyOf(getSelected())) : null
+    const space=edge && spaceAt(edge)
+    shown=space?edge:null
+    pill.hidden=!shown
+    area.hidden=!shown || resting && !pill.contains(document.activeElement)
+    if (!shown) return
+    const empty=edge.kind==='none'
+    const height=drag?drag.value:space.height
+    pill.classList.toggle('resting',resting)
+    pill.style.left=(edge.left+edge.right)/2+'px'
+    pill.style.top=edge.bottom+'px'
+    area.style.left=edge.left+'px'
+    area.style.width=edge.right-edge.left+'px'
+    area.style.top=(empty?edge.bottom-edge.short:edge.top)+'px'
+    area.style.height=(empty?edge.short:edge.bottom-edge.top)+'px'
+    options.hidden=edge.kind==='inserted'
+    const name=getName(edge.id)
+    handle.setAttribute('aria-label',`Answer space for ${name}`)
+    handle.setAttribute('aria-valuemax',spaceLimits(space.work)[1])
+    handle.setAttribute('aria-valuenow',Math.round(height))
+    handle.setAttribute('aria-valuetext',describeHeight(height?space.work:'None',height))
+    options.setAttribute('aria-label',`Answer space options for ${name}`)
+  }
+  const draftOf=({edge,question,work},height)=>edge.kind==='inserted'
+    ? {questionId:edge.id,content:changeBlock(question.content,'workingSpace',edge.index,{height})}
+    : height ? {questionId:edge.id,work,height} : {questionId:edge.id,work:'None'}
+  function save({edge,question,work},height,group) {
+    if (edge.kind==='inserted') saveContent(question,changeBlock(question.content,'workingSpace',edge.index,{height}),group)
+    else saveSpace([question],height?{work,height}:{work:'None',height:answerSpaces[0][2]},group)
+  }
+  const wholeStep=work=>['Lined','Graph paper'].includes(work)?spaceStep(work):1
+  function fitFor(target) {
+    return createFit({id:target.edge.id,original:target.height,grain:wholeStep(target.work),getSnapshot:()=>getPaginator().getSnapshot(),
+      draw:height=>draw(height===target.height?null:draftOf(target,height))})
+  }
+  function press(event,edge) {
+    let target=null,fit=null
+    overlay.follow(event,{
+      handle,
+      begin() {
+        const space=spaceAt(edge)
+        if (!space) return false
+        target={edge,...space}
+        fit=fitFor(target)
+        drag={key:edge.own,value:space.height}
+        size.hidden=false
+        return true
+      },
+      move({dy,exact}) {
+        const asked=target.height+(edge.short+dy)/getZoom()
+        const least=edge.kind==='inserted'?spaceLimits(target.work)[0]:0
+        const wanted=Math.max(least,settleHeight(target.work,asked,exact))
+        const {drawn,away}=fit.draw(wanted)
+        // The end of the page holds on to the pointer for a moment, so filling a page needs no aim.
+        const full=Boolean(away) && wanted>drawn && asked<=drawn+hold/getZoom()
+        drag.value=full?drawn:wanted
+        size.textContent=describeHeight(drag.value?target.work:'None',drag.value)+(full?' · fills the page':away?' · '+away:'')
+        overlay.refresh()
+      },
+      drop() {
+        const {value}=drag
+        drag=null
+        size.hidden=true
+        if (value===target.height) {draw(null);return}
+        save(target,value)
+        handle.focus({preventScroll:true})
+        keepInView(edge.own)
+      },
+      cancel() {
+        drag=hovered=null
+        size.hidden=true
+        draw(null)
+      },
+    })
+  }
+  // The question may have gone to another page.
+  function keepInView(key) {
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      edges=null
+      const edge=find(key)
+      if (!edge) return
+      const top=viewport.scrollTop,bottom=top+viewport.clientHeight
+      if (edge.bottom>bottom-24 || edge.bottom<top+24) viewport.scrollTop=Math.max(0,edge.bottom-viewport.clientHeight*.6)
+    }))
+  }
+  function changeKind(question,work) {
+    if (work===question.work) return
+    const starting=answerSpaces.find(([,key])=>key===work)[2]
+    // Another kind keeps the size already chosen. A single line, or none, has a size of its own.
+    const keeps=![question.work,work].some(kind=>['None','Answer line'].includes(kind))
+    saveSpace([question],{work,height:keeps && settleHeight(work,printedHeight(question)) || starting})
+  }
+  function fillPage(edge) {
+    const target={edge,...spaceAt(edge)}
+    const {drawn}=fitFor(target).draw(spaceLimits(target.work)[1])
+    if (drawn<=target.height || drawn<spaceLimits(target.work)[0]) {
+      draw(null)
+      notify('There is no more room on this page.')
+      return
+    }
+    save(target,drawn)
+    keepInView(edge.own)
+  }
+  options.onclick=()=>{
+    const edge=shown,entry=edge && getEntry(edge.id)
+    if (!entry) return
+    const {question,parent,items}=entry
+    const alike=parent ? items.filter(part=>!part.children.length) : []
+    openMenu([
+      ...answerSpaces.map(([label,work])=>[work==='None'?'No answer space':label,()=>changeKind(question,work),false,question.work===work]),
+      ['Fill the rest of the page',()=>fillPage(edge),question.work==='Answer line'],
+      ...(alike.length>1 && alike.includes(question) ? [['Same space for every part',
+        ()=>saveSpace([question,...alike.filter(part=>part!==question)],{work:question.work,height:question.height})]] : []),
+    ],options)
+  }
+  handle.addEventListener('pointerdown',event=>{
+    event.preventDefault()
+    if (shown) press(event,shown)
+  })
+  handle.onclick=()=>{if (!options.hidden) options.click()}
+  // A finger has no hover. A tap on the end of a question brings the arrow there, and stays on the page.
+  viewport.addEventListener('pointerdown',event=>{finger=event.pointerType==='touch'},true)
+  viewport.addEventListener('click',event=>{
+    const edge=finger && $('printEditor').contains(event.target) ? edgeAt(event) : null
+    if (!edge) return
+    event.stopPropagation()
+    select(edge.id)
+    tapped=edge
+    overlay.place()
+  },true)
+  $('printEditor').addEventListener('pointerdown',event=>{
+    if (finger || event.button) return
+    const edge=edgeAt(event)
+    if (!edge) return
+    event.preventDefault()
+    press(event,edge)
+  })
+  handle.addEventListener('keydown',event=>{
+    const direction={ArrowDown:1,ArrowUp:-1}[event.key]
+    if (!direction || !shown || overlay.dragging) return
+    event.preventDefault()
+    const edge=shown
+    if (!finishEditing('page')) return
+    const space=spaceAt(edge)
+    if (!space) return
+    const height=Math.max(edge.kind==='inserted'?spaceLimits(space.work)[0]:0,nextHeight(space.work,space.height,direction))
+    if (height===space.height) return
+    save({edge,...space},height,edge.own)
+    keepInView(edge.own)
+  })
+  pill.addEventListener('focusin',overlay.refresh)
+  pill.addEventListener('focusout',overlay.refresh)
+  overlay.add({
+    place,
+    changed() {edges=null},
+    hover(event) {
+      const next=event && edgeAt(event)?.key || null
+      viewport.classList.toggle('on-edge',Boolean(next))
+      if (next===hovered) return
+      hovered=next
+      overlay.place()
+    },
+  })
+}
+```
+
+### 2.3 New file `page-resize.js`
+
+The corner handle for pictures and for diagrams in the words. Both keep their shape. A coordinate plane that is the answer space has the arrow instead. The free corner is on the left for things that sit on the right, and a centred picture grows on both sides, so its width changes by twice the distance.
+
+Create:
+
+```js
+import {MoveDiagonal2} from 'lucide'
+import {$,element} from './dom.js'
+import {inches} from './answer-space.js'
+import {createFit} from './page-fit.js'
+import {blockAt,changeBlock} from './page-map.js'
+
+const pictures='img:not(.ProseMirror-separator)'
+// A drawn plane that is the answer space belongs to the arrow, so only diagrams from the text are resized here.
+const diagrams='.diagram[data-qeid=\'""\']'
+const limits={image:[24,1200],diagram:[100,1200]}
+
+/**
+ * A handle on the corner of the picture or diagram under the pointer. It keeps the shape, and draws each size on the page.
+ * @param {any} options
+ */
+export function createPageResize({overlay,getPaginator,getZoom,getEntry,draw,saveContent,icon}) {
+  const {root}=overlay
+  const frame=element('div','object-frame')
+  const handle=element('div','object-handle')
+  const size=element('span','space-size')
+  handle.id='objectHandle'
+  handle.title='Drag to resize'
+  handle.append(icon(MoveDiagonal2,14))
+  // The same setting has a field in the writing panel, so assistive technology is not told about this one.
+  handle.setAttribute('aria-hidden','true')
+  size.hidden=frame.hidden=handle.hidden=true
+  handle.append(size)
+  root.append(frame,handle)
+
+  let hovered=null,drag=null
+  const typeOf=node=>node.matches('img')?'image':'diagram'
+  const selectorOf=type=>type==='image'?pictures:diagrams
+  const own=(question,type)=>[...question.querySelectorAll(selectorOf(type))].filter(node=>node.closest('.question')===question)
+  // Redrawing the page can replace the element, so it is found again by its place in the question.
+  function nodeOf({id,type,index}) {
+    const question=$('printEditor').querySelector(`.question[data-question-id="${CSS.escape(id)}"]`)
+    return question ? own(question,type)[index]||null : null
+  }
+  function targetOf(node) {
+    const question=node?.closest('.question[data-question-id]')
+    if (!question) return null
+    const type=typeOf(node)
+    return {id:question.dataset.questionId,type,index:own(question,type).indexOf(node)}
+  }
+  const same=(a,b)=>a===b || Boolean(a && b) && a.id===b.id && a.type===b.type && a.index===b.index
+  function place(on) {
+    const target=on ? drag||hovered : null
+    const node=target && nodeOf(target)
+    frame.hidden=handle.hidden=!node
+    if (!node) return
+    const box=overlay.measure(node)
+    // On the right of the page the free corner is the left one.
+    const flipped=node.dataset.position==='Right' || node.dataset.graphicAlignment==='Right'
+    handle.classList.toggle('flipped',flipped)
+    handle.style.left=(flipped?box.left:box.right)+'px'
+    handle.style.top=box.bottom+'px'
+    Object.assign(frame.style,{left:box.left+'px',top:box.top+'px',width:box.right-box.left+'px',height:box.bottom-box.top+'px'})
+  }
+  handle.addEventListener('pointerdown',event=>{
+    event.preventDefault()
+    const target=hovered
+    if (!target) return
+    let question,original,shape,most,factor,fit,wanted
+    const least=limits[target.type][0]
+    const change=width=>changeBlock(question.content,target.type,target.index,target.type==='image'
+      ? {width} : {width,height:Math.max(65,Math.min(650,Math.round(width*shape)))})
+    const reset=()=>{drag=null;size.hidden=true}
+    overlay.follow(event,{
+      handle,
+      begin() {
+        const node=nodeOf(target)
+        question=getEntry(target.id)?.question
+        const attrs=question && blockAt(question.content,target.type,target.index)
+        if (!node || !attrs) return false
+        const box=overlay.measure(node),room=overlay.measure(node.parentElement)
+        // The size on the page, which a narrow column can hold below the saved one.
+        original=wanted=Math.round((box.right-box.left)/getZoom())
+        shape=target.type==='diagram' ? attrs.height/attrs.width : 1
+        most=Math.max(least,Math.min(limits[target.type][1],Math.floor((room.right-room.left)/getZoom())))
+        const position=attrs.position||'Left'
+        factor=position==='Right'?-1:position==='Center'?2:1
+        fit=createFit({id:target.id,original,getSnapshot:()=>getPaginator().getSnapshot(),
+          draw:width=>draw(width===original?null:{questionId:target.id,content:change(width)})})
+        drag=target
+        size.hidden=false
+        return true
+      },
+      move({dx}) {
+        wanted=Math.max(least,Math.min(most,Math.round(original+dx*factor/getZoom())))
+        const {away}=fit.draw(wanted)
+        size.textContent=`${inches(wanted)} in wide`+(away?' · '+away:'')
+        overlay.refresh()
+      },
+      drop() {
+        reset()
+        if (wanted===original) draw(null)
+        else saveContent(question,change(wanted))
+      },
+      cancel() {reset();draw(null)},
+    })
+  })
+  overlay.add({
+    place,
+    hover(event) {
+      const node=event?.target.closest?.(`${pictures},${diagrams}`)
+      const next=node ? targetOf(node) : null
+      if (same(next,hovered)) return
+      hovered=next
+      overlay.place()
+    },
+  })
+}
+```
+
+### 2.4 `app.js`: imports
+
+Find:
+
+```js
+import {answerSpaces,inches,printedHeight,spaceLimits} from './answer-space.js'
+```
+
+Replace with:
+
+```js
+import {answerSpaces,inches,printedHeight,spaceLimits} from './answer-space.js'
+import {createPageOverlay} from './page-overlay.js'
+import {createPageSpace} from './page-space.js'
+import {createPageResize} from './page-resize.js'
+```
+
+### 2.5 `app.js`: any other command puts a drag back
+
+Everything that leaves or changes a question already asks `finishEditing` first, so this one place covers Review, another test, a dialog and every menu. Printing has its own way in. Undo during a drag only puts the drag back, because there is nothing newer to undo.
+
+Find:
+
+```js
+const finishEditing=reason=>mathEditor.finish({reason})
+```
+
+Replace with:
+
+```js
+const finishEditing=reason=>{
+  pageOverlay.cancel()
+  return mathEditor.finish({reason})
+}
+```
+
+Find:
+
+```js
+window.addEventListener('beforeprint',()=>{
+```
+
+Replace with:
+
+```js
+window.addEventListener('beforeprint',()=>{
+  pageOverlay.cancel()
+```
+
+Find:
+
+```js
+function changeHistory(direction) {
+```
+
+Replace with:
+
+```js
+function changeHistory(direction) {
+  // During a drag there is nothing newer to undo than the drag itself.
+  if (pageOverlay.dragging) {pageOverlay.cancel();return}
+```
+
+### 2.6 `app.js`: draw a size without saving it
+
+`pageDraft` is what is being dragged. It is drawn in place of an open equation, which `finishEditing` has closed by then. `paintSelection` runs after every change to the page or the selection, so the tools find their places again there.
+
+Find:
+
+```js
+function renderPreview() {
+  const draft=previewRequested&&!printingCommitted?mathEditor.project():null
+```
+
+Replace with:
+
+```js
+// A size being dragged on the page. It is only drawn: the test itself changes once, when the pointer is let go.
+let pageDraft=null
+function drawOnPage(draft) {
+  pageDraft=draft
+  renderPreview()
+  paginator.layout()
+}
+function renderPreview() {
+  const draft=pageDraft||(previewRequested&&!printingCommitted?mathEditor.project():null)
+```
+
+Find:
+
+```js
+    node.classList.toggle('preview-selected',node.dataset.questionId===selectedId)
+  })
+}
+```
+
+Replace with:
+
+```js
+    node.classList.toggle('preview-selected',node.dataset.questionId===selectedId)
+  })
+  pageOverlay.refresh()
+}
+```
+
+### 2.7 `app.js`: take out the old drag and put in the new tools
+
+The old code could only resize room that was already there. It saved from inside the handler and wrote to the page's own elements. The first two edits remove what the rest of the app knew about it. The third replaces the old handler with the new tools.
+
+The position matters. `pageOverlay` is a `const` that functions far above it use, so it has to be made before the last lines of `app.js` open the first test.
+
+Find:
+
+```js
+    if (!finishEditing('review')) return false
+    cancelDrag()
+```
+
+Replace with:
+
+```js
+    if (!finishEditing('review')) return false
+```
+
+Find:
+
+```js
+let suppressPreviewClick=false
+// Puts back an answer space or diagram that is still being dragged.
+let cancelDrag=()=>{}
+$('printEditor').addEventListener('click',event=>{
+  if (suppressPreviewClick) return
+  if (review.active) return
+```
+
+Replace with:
+
+```js
+$('printEditor').addEventListener('click',event=>{
+  if (review.active) return
+```
+
+From:
+
+```js
+$('printEditor').addEventListener('pointerdown',event=>{
+```
+
+Through:
+
+```js
+  document.addEventListener('pointercancel',cancel,{once:true})
+})
+```
+
+Replace with:
+
+```js
+const pageOverlay=createPageOverlay({
+  isEditing:()=>previewRequested && !review.active && cleanPreview.getAttribute('aria-pressed')!=='true',finishEditing,
+})
+const entryOnPage=id=>entries(active.assessment).find(({question})=>question.id===id)
+// Selecting starts a new undo step, so a held arrow key selects only once.
+const selectOnPage=id=>{if (selectedId!==id) selectQuestion(id)}
+createPageSpace({
+  overlay:pageOverlay,getPaginator:()=>paginator,getZoom:()=>zoom/100,getSelected:()=>selectedId,
+  getEntry:entryOnPage,getName:currentName,select:selectOnPage,
+  finishEditing,draw:drawOnPage,openMenu:openMenuBelow,notify,icon:interfaceIcon,
+  // The first question is the one the teacher used. The others get the same space.
+  saveSpace(questions,space,group=null) {
+    pageDraft=null
+    selectOnPage(questions[0].id)
+    for (const question of questions) Object.assign(question,space)
+    updateAssessment(group)
+  },
+  saveContent:saveOnPage,
+})
+function saveOnPage(question,content,group=null) {
+  pageDraft=null
+  selectOnPage(question.id)
+  question.content=content
+  const writing=questionEditors.get(question)?.editor
+  if (writing) {
+    const cursor=writing.state.selection.toJSON()
+    writing.commands.setContent(content,{emitUpdate:false})
+    restoreCursor(writing,cursor)
+  }
+  updateAssessment(group)
+}
+createPageResize({
+  overlay:pageOverlay,getPaginator:()=>paginator,getZoom:()=>zoom/100,getEntry:entryOnPage,draw:drawOnPage,saveContent:saveOnPage,icon:interfaceIcon,
+})
+onLayout(pageOverlay.refresh)
+```
+
+### 2.8 `app.js`: Help explains it
+
+Like the other headings in Help, this one goes to the control it is about and changes nothing.
+
+Find:
+
+```js
+    ['Where do I keep my own answers?','Teacher answer is private. It never prints with the test. Print it from Export, Teacher answer key.',write(()=>$('answerToggle').focus())],
+```
+
+Replace with:
+
+```js
+    ['How do I give a question more room?','On the printed page, point at the bottom of a question and drag the arrow. The menu beside it has lines, graph paper and more.',()=>{
+      leaveSetup()
+      locateQuestion()
+      // The arrow has a place only once the page has been laid out.
+      paginator.layout()
+      pageOverlay.place()
+      ;($('spaceHandle').checkVisibility()?$('spaceHandle'):pageOverlay.viewport).focus({preventScroll:true})
+    }],
+    ['Where do I keep my own answers?','Teacher answer is private. It never prints with the test. Print it from Export, Teacher answer key.',write(()=>$('answerToggle').focus())],
+```
+
+### 2.9 `index.html`: the line above the page says it too
+
+Find:
+
+```html
+        <div class="preview-context" id="previewContext">Click a question or the title on the page to edit it.</div><div class="workspace" role="region" aria-label="Printed pages" tabindex="0"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Test as it will print"></article></div></div>
+```
+
+Replace with:
+
+```html
+        <div class="preview-context" id="previewContext">Click anything to edit it. Drag the bottom edge of a question for more answer space.</div><div class="workspace" role="region" aria-label="Printed pages" tabindex="0"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Test as it will print"></article></div></div>
+```
+
+### 2.10 `styles.css`: the tools
+
+The three old rules gave room and diagrams a hint of their own on hover. The arrow and the corner replace them. The new block also has the rules for the marks field and the grip of Phases 4 and 5, so it only has to be added once. Until then they match nothing.
+
+Find:
+
+```css
+#assessmentWorkspace .working-space[data-qeid]:not([data-qeid='""']):hover { box-shadow: 0 2px rgba(0, 102, 204, 0.45); cursor: ns-resize; }
+#assessmentWorkspace .document :is(.working-space, .diagram) { position: relative; }
+#assessmentWorkspace .document :is(.working-space, .diagram):hover::after { content: ""; position: absolute; right: 1px; bottom: 1px; width: 20px; height: 5px; border-radius: 3px; background: var(--accent); pointer-events: none; }
+```
+
+Replace with:
+
+```css
+
+/* Tools over the page. They are beside it, so nothing here can reach paper. */
+.page-tools { position: absolute; left: 0; top: 0; z-index: 2; }
+.clean-preview .page-tools { display: none; }
+.space-area { position: absolute; box-sizing: border-box; border: 1px dashed var(--accent); border-bottom: 2px solid var(--accent); background: rgba(0, 102, 204, .06); pointer-events: none; }
+.space-tools { position: absolute; display: flex; transform: translate(-50%, -50%); border-radius: var(--radius-pill); background: var(--accent); color: #fff; box-shadow: var(--shadow-popover); }
+.space-tools[hidden], .space-area[hidden] { display: none; }
+.space-handle, .space-options { display: grid; place-items: center; width: 32px; height: 24px; color: inherit; border-radius: var(--radius-pill); }
+.space-handle { cursor: ns-resize; touch-action: none; }
+.space-options { width: 24px; border-inline-start: 1px solid rgba(255, 255, 255, .4); border-start-start-radius: 0; border-end-start-radius: 0; }
+.space-options[hidden] { display: none; }
+.space-size { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 8px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font: 600 var(--text-xs)/1.4 var(--font-ui); white-space: nowrap; }
+.space-size[hidden] { display: none; }
+.question-grip { position: absolute; display: grid; place-items: center; width: 24px; height: 28px; padding: 0; transform: translateY(-50%); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-secondary); box-shadow: 0 0 0 1px var(--border), var(--shadow-xs); cursor: grab; touch-action: none; }
+.question-grip:hover { color: var(--text-primary); }
+.move-line { position: absolute; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.move-name { position: absolute; left: 0; bottom: 6px; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font: 600 var(--text-xs)/1.4 var(--font-ui); white-space: nowrap; }
+.move-lifted { position: absolute; background: rgba(0, 102, 204, .1); outline: 1px dashed var(--accent); pointer-events: none; }
+:is(.question-grip, .move-line, .move-lifted)[hidden] { display: none; }
+.question-grip:active { cursor: grabbing; }
+.object-frame { position: absolute; outline: 1px solid var(--accent); pointer-events: none; }
+.object-handle { position: absolute; display: grid; place-items: center; width: 24px; height: 24px; transform: translate(-50%, -50%); border-radius: var(--radius-pill); background: var(--accent); color: #fff; box-shadow: var(--shadow-popover); cursor: nwse-resize; touch-action: none; }
+.object-handle.flipped { cursor: nesw-resize; }
+.object-handle.flipped > svg { transform: scaleX(-1); }
+:is(.object-frame, .object-handle)[hidden] { display: none; }
+.page-marks { position: absolute; display: flex; flex-wrap: wrap; width: max-content; align-items: center; gap: 6px; max-width: 220px; padding: 4px 8px 4px 4px; transform: translateY(-50%); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border), var(--shadow-popover); font: 500 var(--text-sm)/1.4 var(--font-ui); }
+.page-marks input { width: 64px; min-height: 30px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); text-align: right; }
+.page-marks .mark-problem { flex-basis: 100%; }
+/* On a small page the marks field would lie over an arrow that only waits there. */
+.page-tools:has(.page-marks) .resting { display: none; }
+@media screen and (pointer: coarse) {
+  .space-handle, .space-options, .question-grip { width: 44px; height: 44px; }
+  /* The buttons stay large enough to touch. Only a slimmer shape is drawn, so it hides less of the page. */
+  .space-tools { background: none; box-shadow: none; }
+  .space-tools::before { content: ''; position: absolute; inset: 9px 0; z-index: -1; border-radius: inherit; background: var(--accent); box-shadow: var(--shadow-popover); }
+  .space-options { border: 0; }
+  .page-marks input { min-height: 44px; }
+}
+@media (hover: hover) {
+  .space-tools.resting:not(:focus-within), .question-grip.resting:not(:focus-visible) { opacity: 0; pointer-events: none; }
+}
+.on-edge :is(#printEditor, #printEditor *) { cursor: ns-resize !important; }
+.page-dragging { user-select: none; -webkit-user-select: none; }
+```
+
+### 2.11 New file `tests/page-tools.js`
+
+What the new suites share. It is not a suite itself, and the runner skips it because of its name.
+
+Create:
+
+```js
+// What the suites for the tools on the printed page share: opening a test, pressing and dragging, and reading what was saved.
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {chromium} from 'playwright-core'
+
+const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
+const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
+const origin=process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/'
+const problems=[]
+export const mod=process.platform==='darwin'?'Meta':'Control'
+export const phone={viewport:{width:390,height:800},hasTouch:true,isMobile:true}
+
+const doc=(...content)=>({type:'doc',content:content.length?content:[{type:'paragraph'}]})
+export const line=(...content)=>({type:'paragraph',content:content.map(item=>typeof item==='string'?{type:'text',text:item}:item)})
+/** A question. Plain words become a paragraph. */
+export const question=(content,{children=[],marks=2,...rest}={})=>({content:doc(...[content].flat().map(item=>typeof item==='string'?line(item):item)),
+  children,marks,answer:doc(),scheme:doc(),...rest})
+export const lined=height=>({work:'Lined',height})
+export const blank=height=>({work:'Blank',height})
+
+export const frames=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+/** The questions as they were saved. */
+export async function stored(page) {
+  await page.waitForFunction(()=>document.querySelector('#saveState').dataset.state==='saved')
+  return page.evaluate(()=>{
+    const library=JSON.parse(localStorage.getItem('qedraft.library.v1'))
+    return library.documents.find(item=>item.id===library.active).assessment.sections[0].questions
+  })
+}
+export const words=({content})=>content.content.map(block=>(block.content||[]).map(item=>item.text||'').join('')).join(' ')
+/** Opens the app with these questions and shows the printed page. */
+export async function open(questions,options={}) {
+  const page=await browser.newPage({viewport:{width:1480,height:950},...options})
+  page.setDefaultTimeout(10_000)
+  page.on('pageerror',error=>problems.push(error.message))
+  await page.goto(origin)
+  await page.locator('#editor .ProseMirror').waitFor()
+  const value={format:'qedraft',version:1,title:'On the page',page:{},doc:doc(),assessment:{preface:[],numbering:'%1.',sections:[{title:'',questions}]}}
+  await page.evaluate(()=>document.querySelector('[data-action=import]').click())
+  await page.locator('#fileInput').setInputFiles({name:'page.qedraft',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))})
+  await page.waitForFunction(()=>document.querySelector('#docName').value==='On the page')
+  await stored(page)
+  await showPage(page)
+  return page
+}
+export async function showPage(page) {
+  const tab=page.locator('[data-workspace-panel=preview]')
+  if (await tab.isVisible()) await tab.click()
+  else if (await page.locator('#previewToggle').getAttribute('aria-expanded')==='false') await page.locator('#previewToggle').click()
+  // The page opens at full size and is fitted in the next frame, so nothing on it can be measured before then.
+  await frames(page)
+  await frames(page)
+}
+/** Where something on the printed page is. */
+export async function find(page,selector,index=0) {
+  const {x,y,width,height}=await page.locator('#printEditor '+selector).nth(index).boundingBox()
+  return {x,y,width,height,right:x+width,bottom:y+height,middle:x+width/2}
+}
+/** Presses at a place and moves away from it, and leaves the button down. */
+export async function hold(page,x,y,{dx=0,dy=0}) {
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+dx,y+dy,{steps:5})
+  await frames(page)
+}
+export async function drag(page,x,y,by) {
+  await hold(page,x,y,by)
+  await page.mouse.up()
+  await frames(page)
+}
+export const focused=page=>page.evaluate(()=>document.activeElement.id||document.activeElement.className)
+export const choose=async(page,name)=>{
+  await page.locator('.numbering-menu').getByText(name,{exact:true}).click()
+  await frames(page)
+}
+/** Runs the checks four at a time. More would slow the waits on a busy computer. */
+export async function run(checks) {
+  const queue=Object.entries(checks).filter(([name])=>name.includes(process.env.QEDRAFT_CHECK||'')),count=queue.length,failures=[]
+  try {
+    await Promise.all(Array.from({length:4},async()=>{
+      for (let next=queue.shift();next;next=queue.shift()) {
+        try {await next[1]()}
+        catch (error) {failures.push(`${next[0]}: ${error.stack||error}`)}
+      }
+    }))
+    if (failures.length) throw new Error(`${failures.length} of ${count} failed\n`+failures.join('\n\n'))
+    assert.deepEqual(problems,[])
+    console.log(`${count} checks passed.`)
+  } finally {
+    await browser.close()
+  }
+}
+```
+
+### 2.12 New file `tests/page-space.browser.js`
+
+Create:
+
+```js
+// The arrow at the end of each question on the printed page gives students more or less room to write.
+import assert from 'node:assert/strict'
+import {blank,choose,drag,find,focused,frames,hold,line,lined,mod,open,phone,question,run,showPage,stored} from './page-tools.js'
+
+const sizes=async page=>(await stored(page)).map(({work,height})=>[work,height])
+const spaces=page=>page.locator('#printEditor .working-space').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.height)))
+const label=page=>page.locator('.space-tools .space-size').textContent()
+const zoom=page=>page.locator('#zoomValue').textContent().then(text=>parseInt(text)/100)
+const arrow=page=>page.evaluate(()=>{
+  const pill=document.querySelector('.space-tools'),handle=document.querySelector('#spaceHandle'),box=pill.getBoundingClientRect()
+  return {shown:!pill.hidden && getComputedStyle(pill).opacity==='1',x:box.left+box.width/2,y:box.top+box.height/2,
+    name:handle.getAttribute('aria-label'),size:handle.getAttribute('aria-valuetext')}
+})
+const page1=page=>page.locator('#sheets .sheet').first().textContent()
+
+const checks={
+  async 'the arrow waits at the end of a question'() {
+    const page=await open([question('One'),question('Two',lined(96))])
+    const words=await find(page,'.question p'),space=await find(page,'.working-space')
+    await page.mouse.move(words.middle,words.y+2)
+    assert.equal((await arrow(page)).shown,false,'not over the words')
+    for (const [box,name,size] of [[words,'Answer space for Question 1','No answer space'],[space,'Answer space for Question 2','4 lines · 1 in']]) {
+      await page.mouse.move(box.x+20,box.bottom+1)
+      const at=await arrow(page)
+      assert.deepEqual([at.shown,at.name,at.size],[true,name,size])
+      assert(Math.abs(at.x-box.middle)<2 && Math.abs(at.y-box.bottom)<2,`${name} is at its end`)
+    }
+    await page.mouse.move(space.middle,space.bottom+120)
+    assert.equal((await arrow(page)).shown,false,'not on empty paper')
+    await page.locator('#cleanPreview').click()
+    assert.equal(await page.locator('#spaceHandle').isVisible(),false)
+    await page.locator('#cleanPreview').click()
+    await page.mouse.move(space.middle,space.bottom)
+    assert.equal((await arrow(page)).shown,true)
+  },
+  async 'a drag adds room and is one step to undo'() {
+    const page=await open([question('One'),question('Two')])
+    const before=await stored(page),words=await find(page,'.question p')
+    await hold(page,words.middle,words.bottom+1,{dy:60})
+    const [height]=await spaces(page)
+    assert(height>60 && height%12===0,`the page shows ${height}`)
+    assert.deepEqual(await stored(page),before,'nothing is saved before the button is let go')
+    await page.mouse.up()
+    assert.deepEqual(await sizes(page),[['Blank',height],['None',96]])
+    assert.equal(await focused(page),'spaceHandle')
+    await page.keyboard.press(mod+'+z')
+    assert.deepEqual(await sizes(page),[['None',96],['None',96]])
+    await page.keyboard.press(mod+'+Shift+z')
+    assert.deepEqual(await sizes(page),[['Blank',height],['None',96]])
+  },
+  async 'each kind has steps of its own'() {
+    const page=await open([question('Lines',lined(96)),question('Squares',{work:'Graph paper',height:144}),question('Room',blank(96))])
+    for (const [index,step] of [[0,24],[1,16]]) {
+      const [,start]=(await sizes(page))[index],space=await find(page,'.working-space',index)
+      await drag(page,space.x+30,space.bottom-2,{dy:37})
+      const [,height]=(await sizes(page))[index]
+      assert(height>start && height%step===0,`${start} became ${height}`)
+    }
+    // Alt skips the steps.
+    const space=await find(page,'.working-space',2)
+    await page.keyboard.down('Alt')
+    await drag(page,space.x+30,space.bottom-2,{dy:37})
+    await page.keyboard.up('Alt')
+    assert.equal((await sizes(page))[2][1],Math.round(96+37/await zoom(page)))
+  },
+  async 'dragging it closed takes it away'() {
+    const page=await open([question('One',lined(96))])
+    const space=await find(page,'.working-space')
+    await hold(page,space.x+30,space.bottom-2,{dy:-space.height})
+    assert.equal(await label(page),'No answer space')
+    await page.mouse.up()
+    assert.deepEqual(await sizes(page),[['None',96]])
+    assert.deepEqual(await spaces(page),[])
+  },
+  async 'Escape, undo and other commands put it back'() {
+    const page=await open([question('One',lined(96)),question('Two')])
+    const pull=async(act,dy)=>{const space=await find(page,'.working-space');await act(page,space.x+30,space.bottom-2,{dy})}
+    await pull(drag,40)
+    const before=await stored(page)
+    for (const keys of ['Escape',mod+'+z']) {
+      await pull(hold,60)
+      assert.notDeepEqual(await spaces(page),[before[0].height])
+      await page.keyboard.press(keys)
+      await frames(page)
+      assert.deepEqual(await spaces(page),[before[0].height],keys)
+      await page.mouse.up()
+      assert.equal(await focused(page),'spaceHandle','letting go afterwards is not a click on the page')
+      assert.deepEqual(await stored(page),before,keys)
+    }
+  },
+  async 'an open equation is finished first, and half of one stops the drag'() {
+    const page=await open([question('One'),question('Two')])
+    const pull=async()=>{const words=await find(page,'.question p',1);await drag(page,words.x+40,words.bottom+1,{dy:60})}
+    await page.locator('#editor .ProseMirror').press('End')
+    await page.locator('#quickMath').getByRole('button',{name:'Fraction'}).click()
+    await page.waitForFunction(()=>document.activeElement?.matches('math-field'))
+    await page.keyboard.type('1')
+    await page.waitForFunction(()=>document.querySelector('#equationStatus').textContent==='Equation not yet saved')
+    await pull()
+    assert.equal(await page.locator('#equationProblem').textContent(),'Fill each equation box, or choose Cancel.')
+    assert.equal(await page.locator('#questionEditors math-field').count(),1)
+    assert.deepEqual(await spaces(page),[])
+    await page.keyboard.press('Tab')
+    await page.keyboard.type('2')
+    await page.waitForFunction(()=>!document.querySelector('#questionEditors math-field').value.includes('placeholder'))
+    await pull()
+    const [one,two]=await stored(page)
+    assert.match(JSON.stringify(one.content),/frac/)
+    assert.equal(two.work,'Blank')
+  },
+  async 'a question leaves its page only when it is meant to'() {
+    const page=await open([question('One',blank(500)),question('Two'),question('Three',lined(96))],{viewport:{width:1480,height:1300}})
+    const words=await find(page,'.question p',1),x=words.middle,y=words.bottom+1
+    await hold(page,x,y,{dy:60})
+    let moved=60
+    const until=async pattern=>{
+      while (!pattern.test(await label(page))) {
+        moved+=20
+        assert(moved<900,`the label never said ${pattern}`)
+        await page.mouse.move(x,y+moved)
+        await frames(page)
+      }
+    }
+    await until(/fills the page$/)
+    const full=(await spaces(page))[1]
+    assert.match(await page1(page),/Two/)
+    await until(/moves to page 2$/)
+    assert.match(await page1(page),/Two/,'it stays under the pointer until the button is let go')
+    assert.equal((await spaces(page))[1],full)
+    await page.mouse.up()
+    assert((await sizes(page))[1][1]>full)
+    await frames(page)
+    await frames(page)
+    assert.doesNotMatch(await page1(page),/Two/)
+    const handle=await page.locator('#spaceHandle').boundingBox(),view=await page.locator('#pdfPreview .workspace').boundingBox()
+    assert(handle.y>=view.y && handle.y+handle.height<=view.y+view.height,'the view follows')
+  },
+  async 'a short part has its arrow at the end of the row too'() {
+    const page=await open([question('Parts',{marks:null,subquestionLayout:{preset:'two'},children:[question('short'),question('long',lined(192))]}),question('Next')])
+    const short=await find(page,'.question[data-level="2"]'),row=await find(page,'.subquestion-row')
+    assert(row.bottom-short.bottom>60)
+    await page.mouse.move(short.x+40,row.bottom)
+    const at=await arrow(page)
+    assert.deepEqual([at.shown,at.name],[true,'Answer space for Question 1 part a'])
+    assert(Math.abs(at.y-row.bottom)<2)
+    await drag(page,short.x+40,row.bottom,{dy:30})
+    const [part]=(await stored(page))[0].children,space=await find(page,'.working-space')
+    assert.equal(part.work,'Blank')
+    assert(Math.abs(space.bottom-row.bottom-30)<12,'it fills its column down to the pointer')
+  },
+  async 'space in the words grows where it is'() {
+    const page=await open([question([line('Show it.'),{type:'workingSpace',attrs:{kind:'Blank',height:96}},line('Then explain.')])])
+    const space=await find(page,'.working-space')
+    await page.mouse.move(space.middle,space.bottom)
+    assert.equal(await page.locator('#spaceOptions').isVisible(),false,'its kind is chosen where it was written')
+    await drag(page,space.x+30,space.bottom,{dy:40})
+    const [{work,content}]=await stored(page),{height}=content.content[1].attrs
+    assert.equal(work,'None')
+    assert(height>96)
+    assert.deepEqual(await spaces(page),[height])
+    assert.equal(await page.locator('#editor .working-space').getAttribute('data-height'),String(height))
+  },
+  async 'the menu changes the kind, copies it and fills the page'() {
+    const page=await open([question('Parts',{marks:null,subquestionLayout:{preset:'two'},children:['a','b','c'].map(text=>question(text))}),question('Last')])
+    const part=await find(page,'.question[data-level="2"] p',1)
+    await drag(page,part.middle,part.bottom+1,{dy:50})
+    const {height}=(await stored(page))[0].children[1]
+    const menu=()=>page.locator('#spaceOptions').click()
+    await menu()
+    assert.equal(await page.getByRole('menuitemradio',{checked:true}).textContent(),'Room for working')
+    await choose(page,'Graph paper')
+    const grid=(await stored(page))[0].children[1]
+    assert.equal(grid.work,'Graph paper')
+    assert(grid.height%16===0 && Math.abs(grid.height-height)<=8,'it keeps the size')
+    await menu()
+    await choose(page,'Same space for every part')
+    assert.deepEqual((await stored(page))[0].children.map(({work,height})=>[work,height]),Array(3).fill(['Graph paper',grid.height]))
+    const last=await find(page,'.question p',4)
+    await page.mouse.move(last.middle,last.bottom+1)
+    await menu()
+    await choose(page,'Fill the rest of the page')
+    const filled=(await sizes(page))[1]
+    assert(filled[1]>200)
+    assert.equal(await page.locator('#sheets .sheet').count(),1,'no empty page follows')
+    await menu()
+    await choose(page,'Fill the rest of the page')
+    assert.equal(await page.locator('#appNotice').textContent(),'There is no more room on this page.')
+    assert.deepEqual((await sizes(page))[1],filled)
+  },
+  async 'the arrow keys do the same'() {
+    const page=await open([question('One')])
+    await page.locator('#spaceHandle').focus()
+    assert.equal((await arrow(page)).shown,true)
+    for (let press=0;press<3;press++) await page.keyboard.press('ArrowDown')
+    assert.deepEqual(await sizes(page),[['Blank',48]])
+    assert.deepEqual([(await arrow(page)).size,await focused(page)],['0.5 in','spaceHandle'])
+    await page.keyboard.press(mod+'+z')
+    assert.deepEqual(await sizes(page),[['None',96]],'presses close together are one step')
+  },
+  async 'nothing of it reaches paper'() {
+    const page=await open([question('One',lined(96)),question('Two',blank(96))])
+    const space=await find(page,'.working-space')
+    await page.mouse.move(space.middle,space.bottom)
+    await page.locator('#printBtn').click()
+    await page.locator('#reviewPrint:enabled').waitFor()
+    assert.equal(await page.locator('#spaceHandle').isVisible(),false)
+    assert.equal(await page.locator(':is(#sheets, #printRoot) :is(button, input, .space-tools, .space-area)').count(),0)
+    await page.locator('#backToWriting').click()
+    await frames(page)
+    assert.equal(await page.locator('#spaceHandle').isVisible(),true)
+  },
+  async 'a finger brings the arrow to a question and drags it'() {
+    const page=await open([question('One'),question('Two',lined(96))],phone)
+    assert.equal((await arrow(page)).name,'Answer space for Question 1')
+    const space=await find(page,'.working-space')
+    await page.touchscreen.tap(space.middle,space.bottom+4)
+    await frames(page)
+    const {shown,name,y}=await arrow(page)
+    assert.deepEqual([shown,name],[true,'Answer space for Question 2'])
+    const client=await page.context().newCDPSession(page)
+    const touch=(type,...points)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:points})
+    const at=(await page.locator('#spaceHandle').boundingBox()).x+22
+    await touch('touchStart',{x:at,y})
+    for (let step=1;step<=5;step++) {
+      await touch('touchMove',{x:at,y:y+step*10})
+      await frames(page)
+    }
+    await touch('touchEnd')
+    const [,[work,height]]=await sizes(page)
+    assert.equal(work,'Lined')
+    assert(height>150,`it grew to ${height}`)
+    assert.equal(await page.locator('#printEditor').isVisible(),true)
+    // A tap on the words opens the question. Back on the page, the arrow is there again.
+    const words=await find(page,'.question p')
+    await page.touchscreen.tap(words.x+20,words.y+3)
+    await page.locator('#editor .ProseMirror').waitFor()
+    assert.equal(await page.locator('#printEditor').isVisible(),false)
+    await showPage(page)
+    assert.equal((await arrow(page)).name,'Answer space for Question 1')
+    assert.equal(await page.locator('#spaceHandle').isVisible(),true)
+  },
+}
+await run(checks)
+```
+
+### 2.13 New file `tests/page-resize.browser.js`
+
+Create:
+
+```js
+// The corner of a picture or diagram on the printed page changes its size.
+import assert from 'node:assert/strict'
+import {drag,find,frames,hold,line,mod,open,question,run,stored} from './page-tools.js'
+
+const src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const picture=(position,width=160)=>({type:'image',attrs:{src,alt:'Dot',width,position}})
+const diagram=(position,width=300,height=200)=>({type:'diagram',attrs:{kind:'Triangle',width,height,xmin:-5,xmax:5,ymin:-5,ymax:5,step:1,
+  xLabel:'x',yLabel:'y',label:'',dimensions:'',expression:'x^2',sides:5,angle:45,position}})
+const objects=':is(img:not(.ProseMirror-separator), .diagram)'
+const attrs=async(page,index)=>(await stored(page))[index].content.content[1].attrs
+// Points at the picture and gives the middle of the handle that appears.
+const corner=async(page,index)=>{
+  await page.locator('#printEditor '+objects).nth(index).scrollIntoViewIfNeeded()
+  const box=await find(page,objects,index)
+  await page.mouse.move(box.middle,box.y+box.height/2)
+  await frames(page)
+  const {x,y,width,height}=await page.locator('#objectHandle').boundingBox()
+  return {box,x:x+width/2,y:y+height/2}
+}
+
+const checks={
+  async 'the corner follows the pointer'() {
+    const page=await open([question(['Left',picture('Left')]),question(['Middle',picture('Center')]),question(['Right',picture('Right')]),
+      question(['Drawn',diagram('Left')]),question(['Drawn right',diagram('Right',200,100)])],{viewport:{width:1700,height:1300}})
+    for (const [index,dx,side] of [[0,40,'right'],[1,40,'right'],[2,-40,'x'],[3,50,'right'],[4,-50,'x']]) {
+      const {box,x,y}=await corner(page,index),before=await attrs(page,index)
+      assert(Math.abs(x-box[side])<2 && Math.abs(y-box.bottom)<2,`handle ${index} is on the free corner`)
+      await drag(page,x,y,{dx})
+      const after=await find(page,objects,index),saved=await attrs(page,index)
+      assert(Math.abs(after[side]-box[side]-dx)<2,`${index}: the corner moved ${after[side]-box[side]}, not ${dx}`)
+      assert(saved.width>before.width)
+      if (before.height) assert(Math.abs(saved.height/saved.width-before.height/before.width)<.01,'it keeps its shape')
+    }
+    const {width}=await attrs(page,4)
+    await page.keyboard.press(mod+'+z')
+    assert.notEqual((await attrs(page,4)).width,width,'one step to undo')
+    assert.equal((await attrs(page,4)).width,200)
+  },
+  async 'it stops at the end of its column'() {
+    const page=await open([question('Columns',{marks:null,subquestionLayout:{preset:'two'},children:[question(['p',diagram('Left',200,130)]),question('q')]})])
+    const {x,y}=await corner(page,0)
+    await drag(page,x,y,{dx:600})
+    const box=await find(page,objects),part=await find(page,'.question[data-level="2"]')
+    assert(box.right<=part.right+1,'it stays in its column')
+    const [{children:[{content}]}]=await stored(page)
+    assert(content.content[1].attrs.width>200)
+  },
+  async 'Escape puts it back'() {
+    const page=await open([question(['Left',picture('Left')])]),before=await stored(page)
+    const {box,x,y}=await corner(page,0)
+    await hold(page,x,y,{dx:60})
+    assert((await find(page,objects)).width>box.width+50)
+    assert.match(await page.locator('#objectHandle .space-size').textContent(),/ in wide$/)
+    await page.keyboard.press('Escape')
+    await frames(page)
+    await page.mouse.up()
+    assert(Math.abs((await find(page,objects)).width-box.width)<1)
+    assert.deepEqual(await stored(page),before)
+  },
+  async 'a plane to answer on has the arrow instead'() {
+    const page=await open([question(line('Graph it.'),{work:'Coordinate plane',height:144})])
+    const plane=await find(page,'.diagram')
+    await page.mouse.move(plane.middle,plane.y+plane.height/2)
+    await frames(page)
+    assert.equal(await page.locator('#objectHandle').isVisible(),false)
+    await drag(page,plane.x+30,plane.bottom-2,{dy:700})
+    assert.equal((await stored(page))[0].height,650)
+  },
+}
+await run(checks)
+```
+
+### 2.14 `tests/flow.browser.js`: Help has one more heading
+
+Find:
+
+```js
+    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','work'],
+```
+
+Replace with:
+
+```js
+    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','work'],['How do I give a question more room?','spaceHandle'],
+```
+
+### 2.15 `tests/accessibility.browser.js`: the arrow and its menu are checked in light, dark and on a phone
+
+Find:
+
+```js
+const screens={
+```
+
+Replace with:
+
+```js
+const showPage=async page=>{
+  const tab='[data-workspace-panel=preview]'
+  await click(page,await page.locator(tab).isVisible()?tab:'#previewToggle')
+  await page.locator('#spaceHandle').waitFor()
+}
+const screens={
+```
+
+Find:
+
+```js
+  review:async page=>{await click(page,'#printBtn');await page.locator('#reviewPrint:not([disabled])').waitFor()},
+```
+
+Replace with:
+
+```js
+  'answer space on the page':async page=>{await showPage(page);await page.locator('#spaceHandle').focus();await click(page,'#spaceOptions')},
+  review:async page=>{await click(page,'#printBtn');await page.locator('#reviewPrint:not([disabled])').waitFor()},
+```
+
+### 2.16 `tests/touch-targets.browser.js`: the arrow is large enough for a finger
+
+Find:
+
+```js
+      await check('Question list')
+```
+
+Replace with:
+
+```js
+      await check('Question list')
+      await press('[data-workspace-panel=preview]')
+      await check('Printed page')
+      await press('#spaceOptions')
+      await check('Answer space menu')
+      await page.keyboard.press('Escape')
+```
+
+### Do not touch in this phase
+
+- `selectQuestion(id,true)` and what a click on the page does. That changes in Phase 4.
+- The answer space controls in the writing panel, and **Custom size**. They stay as another way to do the same.
+- `drawWork`, `drawGraphic` and everything else that draws paper.
+- `review.active` checks in `app.js`. Review stays read-only.
+
+### Check
+
+Run the gate. Expect 122 unit tests and 41 browser suites. The two new suites alone: `npm run test:browser -- page-space page-resize`.
+
+By hand, with `npm run dev`:
+
+1. Go to the bottom edge of a question with no answer space. The arrow appears. Drag it down slowly: the page redraws, the label counts, and the other questions make room.
+2. Press Escape while dragging. Everything is back, and letting go opens nothing.
+3. Drag down past the end of the page. The label says it fills the page, then that it moves to page 2. Let go, and the view follows.
+4. Open ⌄ and choose **Graph paper**, then **Fill the rest of the page**. The page count stays the same.
+
+## Phase 3: Undo and Redo on the page
+
+**Goal.** Undo works where the change was made. Until now it always went to the writing panel, and that closed a full-screen page, or the page on a phone.
+
+**Files.** New: `tests/page-undo.browser.js`. Changed: `index.html`, `feedback.js`, `app.js`, `styles.css`.
+
+### 3.1 `index.html`: two buttons above the page
+
+They use `data-step`, not `data-cmd`. Three existing suites look for the one button with `data-cmd=undo`, and the app's click handler for toolbar buttons would answer as well.
+
+Find:
+
+```html
+        <div class="panel-heading preview-heading"><h2 id="previewHeading">Printed page</h2><div><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
+```
+
+Replace with:
+
+```html
+        <div class="panel-heading preview-heading"><h2 id="previewHeading">Printed page</h2><div><button id="previewUndo" type="button" data-step="undo" aria-label="Undo">↶</button><button id="previewRedo" type="button" data-step="redo" aria-label="Redo">↷</button><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
+```
+
+### 3.2 `feedback.js`: both pairs of buttons follow what can be undone
+
+Find:
+
+```js
+      document.querySelector(`#textTools [data-cmd=${direction}]`).disabled=!canStep(direction)
+```
+
+Replace with:
+
+```js
+      for (const button of document.querySelectorAll(`#textTools [data-cmd=${direction}], #pdfPreview [data-step=${direction}]`)) button.disabled=!canStep(direction)
+```
+
+### 3.3 `app.js`: undo on the page stays on the page
+
+`selectQuestion(id,true)` puts the cursor in the writing panel, and to show it, closes a page that fills the screen. When the focus was on the page, the question is selected without that.
+
+Find:
+
+```js
+  const inAnswer=answerFocus,answersBefore=answerTexts()
+```
+
+Replace with:
+
+```js
+  // Undo on the page stays on the page. When it fills the screen there is no writing panel to go to.
+  const onPage=previewRequested && $('pdfPreview').contains(document.activeElement)
+  const inAnswer=answerFocus && !onPage,answersBefore=answerTexts()
+```
+
+Find:
+
+```js
+  selectQuestion(selectedId,true)
+  if (inAnswer && answers.editor) {
+```
+
+Replace with:
+
+```js
+  selectQuestion(selectedId,!onPage)
+  if (inAnswer && answers.editor) {
+```
+
+### 3.4 `app.js`: shortcuts, icons and clicks
+
+Find:
+
+```js
+for (const [selector,id] of Object.entries({'[data-cmd=undo]':'undo','[data-cmd=redo]':'redo','#addQuestion':'question','#printBtn':'print'}))
+```
+
+Replace with:
+
+```js
+for (const [selector,id] of Object.entries({'[data-cmd=undo]':'undo','[data-cmd=redo]':'redo','#previewUndo':'undo','#previewRedo':'redo','#addQuestion':'question','#printBtn':'print'}))
+```
+
+Find:
+
+```js
+  ['zoomMinus',Minus,15],['zoomPlus',Plus,15],
+```
+
+Replace with:
+
+```js
+  ['zoomMinus',Minus,15],['zoomPlus',Plus,15],['previewUndo',Undo2,16],['previewRedo',Redo2,16],
+```
+
+Find:
+
+```js
+$('expandPreview').onclick=()=>{
+```
+
+Replace with:
+
+```js
+for (const button of document.querySelectorAll('#pdfPreview [data-step]')) button.onclick=()=>{
+  // Some browsers leave the focus where it was, and undo stays wherever that is.
+  button.focus({preventScroll:true})
+  if (!mathEditor.runHistory(button.dataset.step)) changeHistory(button.dataset.step)
+}
+$('expandPreview').onclick=()=>{
+```
+
+### 3.5 `styles.css`: the buttons
+
+The rule that hides them in Review needs its two classes. The rule above it names ids inside `:is()`, and a plain class would lose against that.
+
+Find:
+
+```css
+.preview-heading button:is(#expandPreview, #closePreview) {
+```
+
+Replace with:
+
+```css
+.preview-heading button:is(#expandPreview, #closePreview, #previewUndo, #previewRedo) {
+```
+
+Find:
+
+```css
+.preview-heading button:is(#expandPreview, #closePreview):hover {
+```
+
+Replace with:
+
+```css
+/* Review changes nothing, so there is nothing to undo there. */
+.preview-panel.reviewing :is(#previewUndo, #previewRedo) { display: none; }
+.preview-heading button:is(#expandPreview, #closePreview, #previewUndo, #previewRedo):hover:not(:disabled) {
+```
+
+### 3.6 New file `tests/page-undo.browser.js`
+
+Create:
+
+```js
+// Undo pressed on the printed page stays on the page, even when it fills the screen.
+import assert from 'node:assert/strict'
+import {drag,find,focused,frames,mod,open,phone,question,run,stored} from './page-tools.js'
+
+const kinds=async page=>(await stored(page)).map(({work})=>work).join()
+const grow=async page=>{
+  const words=await find(page,'.question p')
+  await drag(page,words.middle,words.bottom+1,{dy:60})
+  assert.equal(await kinds(page),'Blank,None')
+}
+const questions=()=>[question('One'),question('Two')]
+
+const checks={
+  async 'the buttons follow what can be undone'() {
+    const page=await open(questions()),undo=page.locator('#previewUndo'),redo=page.locator('#previewRedo')
+    assert.deepEqual([await undo.isDisabled(),await redo.isDisabled()],[true,true])
+    await grow(page)
+    assert.deepEqual([await undo.isDisabled(),await redo.isDisabled()],[false,true])
+    await undo.click()
+    assert.equal(await kinds(page),'None,None')
+    assert.deepEqual([await undo.isDisabled(),await redo.isDisabled()],[true,false])
+    await redo.click()
+    assert.equal(await kinds(page),'Blank,None')
+    await page.locator('#printBtn').click()
+    await page.locator('#reviewPrint:enabled').waitFor()
+    assert.equal(await undo.isVisible(),false,'Review changes nothing')
+  },
+  async 'a full-screen page stays open'() {
+    const page=await open(questions())
+    await page.locator('#expandPreview').click()
+    await frames(page)
+    await frames(page)
+    await grow(page)
+    await page.keyboard.press(mod+'+z')
+    assert.equal(await kinds(page),'None,None')
+    assert.equal(await page.locator('#assessmentWorkspace.preview-expanded').count(),1)
+    await page.locator('#previewRedo').click()
+    assert.equal(await kinds(page),'Blank,None')
+    assert.equal(await page.locator('#assessmentWorkspace.preview-expanded').count(),1)
+  },
+  async 'a phone stays on the page'() {
+    const page=await open(questions(),phone)
+    await page.locator('#spaceHandle').focus()
+    await page.keyboard.press('ArrowDown')
+    assert.equal(await kinds(page),'Blank,None')
+    await page.locator('#previewUndo').click()
+    assert.equal(await kinds(page),'None,None')
+    assert.equal(await page.locator('#printEditor').isVisible(),true)
+  },
+  async 'undo while writing goes back to the writing'() {
+    const page=await open(questions())
+    await grow(page)
+    await page.locator('#editor .ProseMirror').click()
+    await page.keyboard.press(mod+'+z')
+    assert.equal(await kinds(page),'None,None')
+    assert.match(await focused(page),/ProseMirror/)
+  },
+}
+await run(checks)
+```
+
+### Do not touch in this phase
+
+`history.js`, the undo buttons in the writing toolbar, and `mathEditor.runHistory`, which undoes inside an open equation.
+
+### Check
+
+Run the gate. Expect 42 browser suites. By hand: open the page in full screen, drag an arrow and press Ctrl+Z or ⌘Z. The space goes back and the page still fills the screen. Then type in the writing panel and undo there: the cursor stays in the writing.
+
+## Phase 4: Click something to edit exactly that
+
+**Goal.** Clicking marks changes them on the page. Clicking a word puts the cursor at that letter in the writing panel, clicking an equation opens it, and clicking a picture selects it. Until now a click on the words only opened the question, with the cursor wherever it last was.
+
+**Files.** New: `page-marks.js`, `tests/page-marks.browser.js`. Changed: `app.js`, `tests/workspace.browser.js`, `tests/accessibility.browser.js`.
+
+### 4.1 New file `page-marks.js`
+
+A small field over the printed marks. It uses `bindMarkInput`, like every other marks field, so a wrong value, Escape and Revert behave the same everywhere.
+
+Create:
+
+```js
+import {$,element} from './dom.js'
+import {bindMarkInput} from './mark-controls.js'
+
+/**
+ * Changes marks where they are printed. Enter keeps them, Escape puts the old ones back, and Tab goes on to the next question.
+ * @param {any} options
+ */
+export function createPageMarks({overlay,getEntry,getName,getOrder,select,change,restore}) {
+  let open=null
+  const questionOf=id=>$('printEditor').querySelector(`.question[data-question-id="${CSS.escape(id)}"]`)
+  const markOf=node=>[...node.querySelectorAll('.mark')].find(mark=>mark.closest('.question')===node)
+  function close(toPage=false) {
+    if (!open) return
+    const {box,control}=open
+    open=null
+    control.dispose()
+    box.remove()
+    if (toPage) overlay.viewport.focus({preventScroll:true})
+  }
+  function place(on) {
+    if (!open) return
+    const node=on ? questionOf(open.id) : null
+    if (!node) {close();return}
+    const mark=markOf(node),line=overlay.measure(mark||node.querySelector(':scope > .question-label'))
+    // Marks that are not set yet go where they usually print.
+    const right=mark && !mark.classList.contains('mark-right') ? Math.max(line.right,line.left+open.box.offsetWidth) : overlay.measure(node).right
+    open.box.style.left=Math.max(4,right-open.box.offsetWidth)+'px'
+    open.box.style.top=(line.top+line.bottom)/2+'px'
+  }
+  function edit(id) {
+    if (open?.id===id) {open.input.focus();return}
+    close()
+    const entry=getEntry(id)
+    if (!entry || !questionOf(id)) return
+    select(id)
+    const box=element('div','page-marks'),input=element('input')
+    Object.assign(input,{type:'number',min:'0',max:'9999',step:'any',id:'pageMarks'})
+    input.setAttribute('aria-label',`Marks for ${getName(id)}`)
+    box.append(input,element('span','','marks'))
+    overlay.root.append(box)
+    const control=bindMarkInput(input,{
+      getQuestion:()=>getEntry(id)?.question,change,restore,place:note=>box.append(note),
+      leave:keyboard=>{if (open?.input===input) close(keyboard)},
+    })
+    open={id,box,input,control}
+    control.sync(entry.question)
+    input.addEventListener('keydown',event=>{
+      if (event.key!=='Tab' || control.wrong) return
+      const order=getOrder(),next=order[order.indexOf(id)+(event.shiftKey?-1:1)]
+      if (!next) return
+      event.preventDefault()
+      edit(next)
+    })
+    overlay.place()
+    input.focus({preventScroll:true})
+    input.select()
+    box.scrollIntoView({block:'nearest'})
+  }
+  overlay.add({place})
+  return {edit}
+}
+```
+
+### 4.2 `app.js`: imports
+
+Find:
+
+```js
+import {createPageResize} from './page-resize.js'
+```
+
+Replace with:
+
+```js
+import {createPageResize} from './page-resize.js'
+import {createPageMarks} from './page-marks.js'
+import {placeInPrompt} from './page-map.js'
+```
+
+### 4.3 `app.js`: what a click does
+
+The place under the pointer is read before the question is selected. Selecting moves the outline and can close the page, and then the place would be somewhere else.
+
+Find:
+
+```js
+  const atom=event.target.closest('.mark,.working-space,.diagram')
+  const generated=atom?.dataset.qeid ? JSON.parse(atom.dataset.qeid) : ''
+  const id=generated||event.target.closest('[data-question-id]')?.dataset.questionId
+  if (!id) return
+  selectQuestion(id,true)
+  if (!atom) return
+  if (atom.classList.contains('mark')) {
+    focusQuestionProperty('marks')
+  } else if (generated) focusQuestionProperty('height')
+  else if (atom.classList.contains('diagram') && previewAtom(atom,'diagram')) actions.graphicEdit()
+  else if (atom.classList.contains('working-space') && previewAtom(atom,'workingSpace')) actions.workingEdit()
+})
+```
+
+Replace with:
+
+```js
+  const atom=event.target.closest('.mark,.working-space,.diagram,.equation-inline,.equation-block,img:not(.ProseMirror-separator)')
+  const generated=atom?.dataset.qeid ? JSON.parse(atom.dataset.qeid) : ''
+  const id=generated||event.target.closest('[data-question-id]')?.dataset.questionId
+  if (!id) return
+  if (atom?.classList.contains('mark')) {pageMarks.edit(id);return}
+  const point=preview.view.posAtCoords({left:event.clientX,top:event.clientY})
+  const {occurrence}=paginator.ownPlace(atom||event.target,atom?.matches('img')?'img:not(.ProseMirror-separator)':'.equation-inline,.equation-block')
+  if (!selectQuestion(id,true)) return
+  if (generated) focusQuestionProperty('height')
+  else if (!atom) writeAt(id,point)
+  else if (atom.classList.contains('diagram')) {if (previewAtom(atom,'diagram')) actions.graphicEdit()}
+  else if (atom.classList.contains('working-space')) {if (previewAtom(atom,'workingSpace')) actions.workingEdit()}
+  else if (atom.matches('img')) selectNth(['image'],occurrence)
+  else if (selectNth(['equationInline','equationBlock'],occurrence)) mathEditor.open()
+})
+// The cursor goes to the letter that was pressed on the page.
+function writeAt(id,point) {
+  const at=point && placeInPrompt(preview.state.doc,point.pos,id,editor.state.doc)
+  if (at===null || at===undefined) return
+  editor.view.dispatch(editor.state.tr.setSelection(Selection.near(editor.state.doc.resolve(at))).scrollIntoView())
+}
+```
+
+### 4.4 `app.js`: put the marks field in
+
+Find:
+
+```js
+onLayout(pageOverlay.refresh)
+```
+
+Replace with:
+
+```js
+const pageMarks=createPageMarks({
+  overlay:pageOverlay,getEntry:entryOnPage,getName:currentName,select:selectOnPage,change:setQuestionMarks,restore:restoreQuestionMarks,
+  // A question with parts adds them up, so Tab goes past it.
+  getOrder:()=>entries(active.assessment).filter(({question})=>!question.children.length).map(({question})=>question.id),
+})
+onLayout(pageOverlay.refresh)
+```
+
+### 4.5 New file `tests/page-marks.browser.js`
+
+Create:
+
+```js
+// Clicking something on the printed page edits exactly that: its marks, the word, the equation or the picture.
+import assert from 'node:assert/strict'
+import {find,focused,frames,line,open,question,run,stored} from './page-tools.js'
+
+const src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const maths=latex=>({type:'equationInline',attrs:{latex}})
+const marks=async page=>{
+  const read=({marks,children})=>children.length?children.map(read):marks
+  return (await stored(page)).map(read)
+}
+const field=page=>page.evaluate(()=>[document.activeElement.id,document.activeElement.getAttribute('aria-label'),document.activeElement.value])
+const parts=()=>question('Two',{marks:null,children:[question('a'),question('b',{marks:null})]})
+
+const checks={
+  async 'marks change where they print'() {
+    const page=await open([question('One',{marks:5}),parts(),question('Three',{marks:3})])
+    await page.locator('#printEditor .mark').first().click()
+    assert.deepEqual(await field(page),['pageMarks','Marks for Question 1','5'])
+    await page.keyboard.type('8')
+    await frames(page)
+    assert.match(await page.locator('#printEditor .mark').first().textContent(),/8 marks/,'the page follows')
+    assert.equal(await page.locator('#questionMarks').inputValue(),'8','and so does the writing panel')
+    // Tab goes from question to question, past the one that adds up its parts.
+    for (const [name,value] of [['Question 2 part a','4'],['Question 2 part b','6'],['Question 3','7']]) {
+      await page.keyboard.press('Tab')
+      assert.equal((await field(page))[1],'Marks for '+name)
+      await page.keyboard.type(value)
+    }
+    await page.keyboard.press('Shift+Tab')
+    assert.deepEqual(await field(page),['pageMarks','Marks for Question 2 part b','6'])
+    await page.keyboard.press('Enter')
+    assert.equal(await page.locator('.page-marks').count(),0)
+    assert.equal(await focused(page),'workspace')
+    assert.deepEqual(await marks(page),[8,[4,6],7])
+  },
+  async 'Escape puts the marks back, and a wrong value says why'() {
+    const page=await open([question('One',{marks:5})])
+    const open1=()=>page.locator('#printEditor .mark').first().click()
+    await open1()
+    await page.keyboard.type('99')
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await marks(page),[5])
+    await open1()
+    await page.keyboard.type('-3')
+    assert.match(await page.locator('.page-marks').textContent(),/Enter a number from 0 to 9999/)
+    // Leaving a wrong value keeps it in sight, the same as in the writing panel.
+    await page.keyboard.press('Tab')
+    await page.locator('.page-marks').getByRole('button',{name:'Revert'}).click()
+    assert.deepEqual(await field(page),['pageMarks','Marks for Question 1','5'])
+    assert.deepEqual(await marks(page),[5])
+  },
+  async 'a click puts the cursor at the letter'() {
+    const content=()=>[line('Find the ',maths('x^2'),' value of this expression now'),line('Second paragraph words here'),
+      {type:'orderedList',attrs:{type:'A',start:1},content:['alpha beta','gamma delta'].map(item=>({type:'listItem',content:[line(item)]}))},line('closing sentence')]
+    const page=await open([{},{markOverride:true,markPlacement:'end'},{markOverride:true,markPlacement:'line'},{marks:null}].map(extra=>question(content(),extra)))
+    for (let index=0;index<4;index++) for (const word of ['Find','expression','paragraph','delta','closing']) {
+      // Between the second and the third letter, as they are drawn on the page.
+      const at=await page.evaluate(([index,word])=>{
+        const walker=document.createTreeWalker(document.querySelectorAll('#printEditor .question')[index],NodeFilter.SHOW_TEXT)
+        for (let node;(node=walker.nextNode());) {
+          const start=node.data.indexOf(word)
+          if (start<0) continue
+          node.parentElement.scrollIntoView({block:'center'})
+          const range=document.createRange()
+          range.setStart(node,start+2)
+          range.setEnd(node,start+3)
+          const {left,top,height}=range.getBoundingClientRect()
+          return {x:left+.5,y:top+height/2}
+        }
+      },[index,word])
+      await page.mouse.click(at.x,at.y)
+      const [before,after]=await page.evaluate(()=>{
+        const {anchorNode,anchorOffset}=getSelection()
+        return anchorNode?.nodeType===3 ? [anchorNode.data.slice(0,anchorOffset),anchorNode.data.slice(anchorOffset)] : ['','']
+      })
+      assert(before.endsWith(word.slice(0,2)) && after.startsWith(word.slice(2)),`question ${index+1}, ${word}: ${before}|${after}`)
+    }
+  },
+  async 'an equation opens and a picture is selected'() {
+    const page=await open([question([line('Solve ',maths('x^2=9'),' and ',maths('y=4')),{type:'image',attrs:{src,alt:'Dot',width:80}}])])
+    await page.locator('#printEditor .equation-inline').nth(1).click()
+    await page.waitForFunction(()=>document.querySelector('#questionEditors math-field'))
+    assert.equal(await page.locator('#questionEditors math-field').evaluate(node=>node.value),'y=4')
+    await page.keyboard.press('Escape')
+    const picture=await find(page,'img:not(.ProseMirror-separator)')
+    await page.mouse.click(picture.middle,picture.y+picture.height/2)
+    assert.equal(await page.locator('#editor .ProseMirror-selectednode').count(),1)
+  },
+}
+await run(checks)
+```
+
+### 4.6 `tests/workspace.browser.js`: marks open on the page
+
+The one existing check that changes its mind. It used to expect the **Marks** field in the writing panel.
+
+Find:
+
+```js
+  assert.equal(await page.locator('#questionMarks').evaluate(input=>document.activeElement===input),true)
+```
+
+Replace with:
+
+```js
+  assert.equal(await page.locator('#pageMarks').evaluate(input=>document.activeElement===input),true)
+```
+
+### 4.7 `tests/accessibility.browser.js`: the marks field is checked too
+
+Find:
+
+```js
+  'answer space on the page':async page=>{await showPage(page);await page.locator('#spaceHandle').focus();await click(page,'#spaceOptions')},
+```
+
+Replace with:
+
+```js
+  'answer space on the page':async page=>{await showPage(page);await page.locator('#spaceHandle').focus();await click(page,'#spaceOptions')},
+  'marks on the page':async page=>{await showPage(page);await page.locator('#printEditor .mark').first().click();await page.locator('#pageMarks').waitFor()},
+```
+
+### Do not touch in this phase
+
+- `mark-controls.js`. If the field on the page seems to need a rule of its own, it does not.
+- Clicks on the title and the instructions, which open their settings, and on an answer space, which goes to its size.
+- `selectNth`, `previewAtom` and `paginator.ownPlace`. They are used as they are.
+
+### Check
+
+Run the gate. Expect 43 browser suites. By hand: click the marks of Question 1, type a number, press Tab and go on through the test without the mouse. Click in the middle of a word and type. Click an equation, change it and choose **Done**.
+
+## Phase 5: The grip
+
+**Goal.** Questions can be moved on the page. A grip beside the number drags the question, and a click on it opens the same actions as the question list. So does a right-click anywhere on a question.
+
+**Files.** New: `page-move.js`, `tests/page-move.browser.js`. Changed: `app.js`.
+
+### 5.1 New file `page-move.js`
+
+Every place the question could go is worked out once, when the drag starts, by asking the app's own `previewMove`. Only places on the same level are offered. Turning a question into a part changes numbering and marks, and that belongs in **Move…**, where it is spelled out.
+
+Create:
+
+```js
+import {GripVertical} from 'lucide'
+import {$,element} from './dom.js'
+
+/**
+ * The grip beside each question on the printed page. Dragging it moves the question, and a click opens its actions.
+ * A line shows where it will go. Only places on the same level are offered, so a drag never turns a question into a part.
+ * @param {any} options
+ */
+export function createPageMove({overlay,getSelected,getEntry,getName,previewMove,moveQuestion,nameAfter,openMenu,actionsFor,icon}) {
+  const {root}=overlay
+  const grip=element('button','question-grip')
+  const line=element('div','move-line')
+  const label=element('span','move-name')
+  const lifted=element('div','move-lifted')
+  grip.id='questionGrip'
+  grip.type='button'
+  grip.title='Drag to move. Click for actions.'
+  grip.setAttribute('aria-haspopup','menu')
+  grip.setAttribute('aria-expanded','false')
+  grip.append(icon(GripVertical,16))
+  label.setAttribute('aria-hidden','true')
+  line.append(label)
+  grip.hidden=line.hidden=lifted.hidden=true
+  root.append(lifted,line,grip)
+
+  let hovered=null,shown=null,drag=null
+  const nodeOf=id=>id ? $('printEditor').querySelector(`.question[data-question-id="${CSS.escape(id)}"]`) : null
+  function place(on) {
+    const node=on ? nodeOf(drag?.id) || nodeOf(hovered) || nodeOf(getSelected()) : null
+    shown=node?.dataset.questionId||null
+    grip.hidden=!node
+    if (!node) return
+    grip.classList.toggle('resting',shown!==hovered && !drag)
+    grip.setAttribute('aria-label',`Move or change ${getName(shown)}`)
+    if (drag) return
+    const number=overlay.measure(node.querySelector(':scope > .question-label'))
+    grip.style.left=Math.max(0,number.left-grip.offsetWidth-2)+'px'
+    grip.style.top=(number.top+number.bottom)/2+'px'
+  }
+  /** Every place this question could go: before or after each question on its own level. */
+  function placesFor(id) {
+    const {level}=getEntry(id),places=[],own=nodeOf(id)
+    for (const node of $('printEditor').querySelectorAll(`.question[data-level="${level}"]`)) {
+      if (node===own || !node.dataset.questionId) continue
+      const box=overlay.measure(node),{question,section,parent}=getEntry(node.dataset.questionId)
+      // Parts printed side by side are ordered from left to right.
+      const beside=node.closest('.subquestion-row')?.children.length>1
+      for (const side of /** @type {const} */ (['before','after'])) {
+        const move={id,sectionId:section.id,parentId:parent?.id??null,anchorId:question.id,side}
+        if (previewMove(move).reason) continue
+        const at=side==='before' ? (beside?box.left-4:box.top-4) : (beside?box.right+4:box.bottom+4)
+        places.push({move,...(beside?{left:at,right:at,top:box.top,bottom:box.bottom}:{left:box.left,right:box.right,top:at,bottom:at})})
+      }
+    }
+    return places
+  }
+  const away=({left,right,top,bottom},x,y)=>Math.hypot(Math.max(left-x,0,x-right),Math.max(top-y,0,y-bottom))
+  grip.addEventListener('pointerdown',event=>{
+    const id=shown
+    if (!id) return
+    let places=[],target=null
+    const reset=()=>{drag=null;line.hidden=lifted.hidden=true;overlay.refresh()}
+    overlay.follow(event,{
+      handle:grip,
+      begin() {
+        places=placesFor(id)
+        if (!places.length) return false
+        drag={id}
+        const box=overlay.measure(nodeOf(id))
+        Object.assign(lifted.style,{left:box.left+'px',top:box.top+'px',width:box.right-box.left+'px',height:box.bottom-box.top+'px'})
+        lifted.hidden=false
+        return true
+      },
+      move(pointer) {
+        const {x,y}=overlay.point({clientX:pointer.x,clientY:pointer.y})
+        grip.style.left=x-grip.offsetWidth/2+'px'
+        grip.style.top=y+'px'
+        const best=places.reduce((near,item)=>away(item,x,y)<away(near,x,y)?item:near)
+        if (best===target) return
+        target=best
+        line.hidden=false
+        Object.assign(line.style,{left:best.left+'px',top:best.top+'px',width:Math.max(2,best.right-best.left)+'px',height:Math.max(2,best.bottom-best.top)+'px'})
+        label.textContent='Becomes '+nameAfter(best.move)
+      },
+      drop() {
+        reset()
+        if (target) moveQuestion(target.move)
+      },
+      cancel:reset,
+    })
+  })
+  grip.onclick=()=>{
+    const entry=shown && getEntry(shown)
+    if (entry) openMenu(actionsFor(entry),grip)
+  }
+  overlay.add({
+    place,
+    hover(event) {
+      // The grip stays at the last question, so the pointer can cross the margin to reach it.
+      const next=event ? event.target.closest?.('.question[data-question-id]')?.dataset.questionId || hovered : null
+      if (next===hovered) return
+      hovered=next
+      overlay.place()
+    },
+  })
+}
+```
+
+### 5.2 `app.js`: import
+
+Find:
+
+```js
+import {placeInPrompt} from './page-map.js'
+```
+
+Replace with:
+
+```js
+import {placeInPrompt} from './page-map.js'
+import {createPageMove} from './page-move.js'
+```
+
+### 5.3 `app.js`: the grip and the right-click menu
+
+The actions come from `questionActionsFor`, so the page and the question list cannot drift apart. The page leaves out **Show on page** and adds two of its own.
+
+Find:
+
+```js
+onLayout(pageOverlay.refresh)
+```
+
+Replace with:
+
+```js
+// The question list has the same actions. Here one of them would only show the page that is already open.
+/** @returns {[string,()=>void,boolean?][]} */
+const actionsOnPage=entry=>{
+  const {question,level}=entry
+  const [edit,...others]=questionActionsFor(entry).filter(([label])=>label!=='Show on page')
+  return [edit,['Change marks',()=>pageMarks.edit(question.id)],[level===1?'Add question below':'Add part below',()=>{selectOnPage(question.id);addQuestion(level)}],...others]
+}
+createPageMove({
+  overlay:pageOverlay,getSelected:()=>selectedId,getEntry:entryOnPage,getName:currentName,previewMove,moveQuestion,
+  nameAfter:move=>pathAfter(active.assessment,move),openMenu:openMenuBelow,actionsFor:actionsOnPage,icon:interfaceIcon,
+})
+$('printEditor').addEventListener('contextmenu',event=>{
+  const entry=entryOnPage(event.target.closest('.question[data-question-id]')?.dataset.questionId)
+  if (!entry || review.active) return
+  event.preventDefault()
+  openContextMenu(actionsOnPage(entry),event.clientX,event.clientY,pageOverlay.viewport)
+})
+onLayout(pageOverlay.refresh)
+```
+
+### 5.4 New file `tests/page-move.browser.js`
+
+Create:
+
+```js
+// The grip beside a question on the printed page moves it, and opens its actions.
+import assert from 'node:assert/strict'
+import {blank,choose,find,focused,frames,mod,open,question,run,stored,words} from './page-tools.js'
+
+const order=async page=>(await stored(page)).map(item=>words(item)+(item.children.length?`(${item.children.map(words)})`:'')).join(' ')
+const text=(level,index)=>[`.question[data-level="${level}"] > .question-label`,index]
+// Points at a question and gives the middle of its grip.
+const grip=async(page,level,index)=>{
+  const number=await find(page,...text(level,index))
+  await page.mouse.move(number.right+20,number.y+number.height/2)
+  await frames(page)
+  const {x,y,width,height}=await page.locator('#questionGrip').boundingBox()
+  return {x:x+width/2,y:y+height/2}
+}
+const lift=async(page,from,x,y)=>{
+  await page.mouse.move(from.x,from.y,{steps:3})
+  await page.mouse.down()
+  await page.mouse.move(x,y,{steps:6})
+  await frames(page)
+}
+const parts=()=>question('Two',{marks:null,subquestionLayout:{preset:'two'},children:['a','b','c','d'].map(item=>question(item,blank(60)))})
+
+const checks={
+  async 'dragging the grip moves the question'() {
+    const page=await open([question('One'),parts(),question('Three'),question('Four')]),before=await order(page)
+    const from=await grip(page,1,3),two=await find(page,...text(1,1))
+    assert.equal(await page.locator('#questionGrip').getAttribute('aria-label'),'Move or change Question 4')
+    await lift(page,from,two.x+40,two.y-2)
+    assert.equal(await page.locator('.move-name').textContent(),'Becomes Question 2')
+    assert.equal(await order(page),before,'nothing changes before the button is let go')
+    await page.mouse.up()
+    assert.equal(await order(page),'One Four Two(a,b,c,d) Three')
+    assert.equal(await page.locator('.move-line').isVisible(),false)
+    await page.keyboard.press(mod+'+z')
+    assert.equal(await order(page),before)
+  },
+  async 'parts beside each other move sideways and stay parts'() {
+    const page=await open([question('One'),parts(),question('Three')])
+    const from=await grip(page,2,3),first=await find(page,...text(2,0))
+    await lift(page,from,first.x-4,first.y+20)
+    const line=await page.locator('.move-line').boundingBox()
+    assert(line.height>line.width,'the line stands between the parts')
+    await page.mouse.up()
+    assert.equal(await order(page),'One Two(d,a,b,c) Three')
+    // Far above every part, the nearest place among the parts is still the one that is offered.
+    const again=await grip(page,2,1),one=await find(page,...text(1,0))
+    await lift(page,again,one.x+30,one.y)
+    assert.match(await page.locator('.move-name').textContent(),/^Becomes Question 2 part [ab]$/)
+    await page.mouse.up()
+    assert.match(await order(page),/^One Two\(a,d,b,c\) Three$/)
+  },
+  async 'Escape leaves the order alone'() {
+    const page=await open([question('One'),question('Two'),question('Three')]),before=await order(page)
+    const from=await grip(page,1,0)
+    await lift(page,from,from.x,from.y+200)
+    assert.equal(await page.locator('.move-line').isVisible(),true)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await frames(page)
+    assert.equal(await order(page),before)
+    assert.equal(await page.locator('.move-line').isVisible(),false)
+    assert.equal(await page.locator('.numbering-menu').isVisible(),false,'letting go afterwards is not a click')
+  },
+  async 'a click and a right click open the same actions'() {
+    const page=await open([question('One'),question('Two')])
+    const names=()=>page.locator('.numbering-menu [role=menuitem]').allTextContents()
+    const from=await grip(page,1,0)
+    await page.mouse.click(from.x,from.y)
+    const actions=await names()
+    for (const name of ['Edit question','Change marks','Add question below','Start on new page','Delete question…']) assert(actions.includes(name),name)
+    assert(!actions.includes('Show on page'))
+    await page.keyboard.press('Escape')
+    assert.equal(await focused(page),'questionGrip')
+    const two=await find(page,...text(1,1))
+    await page.mouse.click(two.right+20,two.y+two.height/2,{button:'right'})
+    assert.equal((await names()).length,actions.length)
+    await choose(page,'Start on new page')
+    assert.equal(await page.locator('#sheets .sheet').count(),2)
+    await page.keyboard.press(mod+'+z')
+    const back=await grip(page,1,0)
+    await page.mouse.click(back.x,back.y)
+    await choose(page,'Add question below')
+    assert.equal((await stored(page)).length,3)
+    assert.match(await focused(page),/ProseMirror/,'the new question is ready to write')
+  },
+  async 'a question with no marks gets them from its menu'() {
+    const page=await open([question('One',{marks:null}),question('Two')])
+    await page.locator('#printEditor .question').first().click({button:'right',position:{x:60,y:5}})
+    await choose(page,'Change marks')
+    assert.equal(await focused(page),'pageMarks')
+    await page.keyboard.type('4')
+    await page.keyboard.press('Enter')
+    assert.deepEqual((await stored(page)).map(({marks})=>marks),[4,2])
+    await page.keyboard.press(mod+'+z')
+    assert.deepEqual((await stored(page)).map(({marks})=>marks),[null,2])
+  },
+}
+await run(checks)
+```
+
+### Do not touch in this phase
+
+`questionActionsFor`, `moveQuestion`, `previewMove`, the question list's own drag, and `pathAfter`.
+
+### Check
+
+Run the gate. Expect 44 browser suites. By hand: drag Question 3 above Question 1, and see the line say what it becomes. Drag a part that has another part beside it: the line stands upright between them. Press Escape during a drag, and nothing opens. Right-click a question and choose **Start on new page**.
+
+## Phase 6: Final checks
+
+**Goal.** Make sure the whole works together. No new code.
+
+Run the gate once more. Expect 122 unit tests and 44 browser suites. Then run `git status --short`. Besides what was there before, it should list only the files named in the phases, and `git diff --check` should say nothing.
+
+Go through this by hand, with a real test that has parts, pictures and more than one page:
+
+1. **Space.** Add room to a question, to a part, and to a part beside another one. Take it away again. Undo everything.
+2. **End of the page.** Fill a page, and push a question to the next one. Print to PDF and compare the page breaks with the screen.
+3. **Space in the words.** Use **Insert** to put lines inside a question, then drag their edge on the page. There must still be one space, not two.
+4. **Half-finished work.** Leave an equation open and drag an arrow. The equation is kept or explained, and never lost. Do the same with half-typed instructions.
+5. **Keyboard only.** Tab into the page. Change a space with the arrow keys, open ⌄, open the grip's menu and move a question. The focus is always visible.
+6. **Touch.** On a phone or tablet, tap the end of a question, drag the arrow, and scroll the page with a finger that starts beside the arrow.
+7. **Dark theme, full screen and a narrow window.** The arrow, the menu and the marks field can be read and reached in each.
+8. **Clean view and Review.** No tools, and nothing can be changed. They come back afterwards.
+9. **A long test.** With 100 questions the page follows the pointer without stopping. In the throwaway copy it drew about 30 times a second.
+
+When all of that is right, tell the owner what was built, what was checked by hand and what was not.
+
+## 5. Left out on purpose
+
+- **Typing straight onto the page.** The page is made from the test. It has numbers, marks and page breaks that are not in the words. Typing there would need a second editor that writes to the same questions. Clicking a word already puts the cursor in the right place next to it.
+- **Dragging a question into another one.** That changes numbering and marks. **Move…** asks about it.
+- **Resizing pictures with a finger.** The corner appears on hover. A tap selects the picture, and its size is in the writing panel.
+- **New settings.** Nothing here is saved in a new format, so tests made before open as they are, and tests made afterwards open in the old version.

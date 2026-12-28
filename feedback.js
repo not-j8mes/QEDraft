@@ -25,7 +25,7 @@ export function createFeedback({getSaveState,canStep,dismissed}) {
       status.title=message
     }
     for (const direction of /** @type {const} */ (['undo','redo']))
-      document.querySelector(`#textTools [data-cmd=${direction}]`).disabled=!canStep(direction)
+      for (const button of document.querySelectorAll(`#textTools [data-cmd=${direction}], #pdfPreview [data-step=${direction}]`)) button.disabled=!canStep(direction)
   }
   function clearNotice() {
     clearTimeout(timer)

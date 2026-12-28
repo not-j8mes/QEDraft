@@ -657,7 +657,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
   root.addEventListener('asset-ready',schedule)
   viewport?.addEventListener('scroll',updateStatus,{passive:true})
   document.fonts.addEventListener('loadingdone',schedule)
-  return {settings,schedule,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
+  return {settings,schedule,layout,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
     cancelAnimationFrame(frameId)
     window.removeEventListener('beforeprint',preparePrint)
     root.removeEventListener('load',schedule,true)

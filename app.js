@@ -50,6 +50,13 @@ import {compactWidth,paneBounds} from './workspace-layout.js'
 import {bindRoving,mountEditorCommands} from './editor-commands.js'
 import {createFeedback,flash} from './feedback.js'
 import {createShortcuts,scopeNames} from './shortcuts.js'
+import {answerSpaces,inches,printedHeight,spaceLimits} from './answer-space.js'
+import {createPageOverlay} from './page-overlay.js'
+import {createPageSpace} from './page-space.js'
+import {createPageResize} from './page-resize.js'
+import {createPageMarks} from './page-marks.js'
+import {placeInPrompt} from './page-map.js'
+import {createPageMove} from './page-move.js'
 import {applyHeadingTemplate,copyName,describeCover,designFits,dropStaleDesign,extraBlocks,headingPreview} from './preface.js'
 import {sample} from './sample.js'
 
@@ -82,7 +89,9 @@ const history=createHistory(item=>({
   cursor:(answerFocus?answers.editor:[...questionEditors].find(([question])=>question?.id===selectedId)?.[1].editor)?.state.selection.toJSON()??null,
   ...(answerFocus?{channel:'answer'}:{}),
 }),snapshot=>{
-  const inAnswer=answerFocus,answersBefore=answerTexts()
+  // Undo on the page stays on the page. When it fills the screen there is no writing panel to go to.
+  const onPage=previewRequested && $('pdfPreview').contains(document.activeElement)
+  const inAnswer=answerFocus && !onPage,answersBefore=answerTexts()
   Object.assign(active,unpackTest(snapshot))
   selectedId=snapshot.selection
   const entry=currentEntry()||entries(active.assessment)[0]
@@ -96,7 +105,7 @@ const history=createHistory(item=>({
   const samePlace=selectedId===snapshot.selection
   if (snapshot.cursor && samePlace && snapshot.channel!=='answer') selectionByQuestion.set(selectedId,snapshot.cursor)
   else selectionByQuestion.delete(selectedId)
-  selectQuestion(selectedId,true)
+  selectQuestion(selectedId,!onPage)
   if (inAnswer && answers.editor) {
     if (samePlace && snapshot.channel==='answer') restoreCursor(answers.editor,snapshot.cursor)
     answers.editor.view.focus()
@@ -138,7 +147,10 @@ const collapsedSections=new Set()
 let advancedPropertiesOpen=false
 const runningFields=()=>({course:active.assessment.titleFields?.courseCode||'',title:active.assessment.titleFields?.assessmentTitle||active.title,date:new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(new Date())})
 // Everything that leaves the open equation asks here first, before it changes anything.
-const finishEditing=reason=>mathEditor.finish({reason})
+const finishEditing=reason=>{
+  pageOverlay.cancel()
+  return mathEditor.finish({reason})
+}
 const focusWriting=()=>currentEntry() ? editor.view.focus() : $('addQuestion').focus()
 const dialogs=createDialogs({getEditor:surfaceEditor,finishEditing:()=>finishEditing('dialog')})
 const {dialog,open:openDialog,close:closeDialog,value:dialogValue}=dialogs
@@ -266,6 +278,7 @@ function canSwitchTest() {
 // paper and comes back on screen afterwards. This runs before the pages are laid out for printing.
 let printingCommitted=false
 window.addEventListener('beforeprint',()=>{
+  pageOverlay.cancel()
   if (mathEditor.finish({reason:'blur'})) return
   printingCommitted=true
   renderPreview()
@@ -851,7 +864,8 @@ function refreshToolbar() {
 }
 function editorExtensions(editable,keys=Keybindings) {
   return [
-    StarterKit.configure({link:false,...(editable?{undoRedo:false}:{})}),TextStyleKit,Highlight.configure({multicolor:true}),
+    // The empty last line that helps while writing would print, and can take a page of its own.
+    StarterKit.configure({link:false,...(editable?{undoRedo:false}:{trailingNode:false})}),TextStyleKit,Highlight.configure({multicolor:true}),
     TextAlign.configure({types:['heading','paragraph']}),Superscript,Subscript,
     TableKit.configure({table:{resizable:editable}}),SmartImage,ParagraphFormatting,Question,AssessmentGroup,Columns,SubquestionCell,SubquestionRow,
     AssessmentMark,TotalMarks,AssessmentDisplay,EquationBlock,EquationInline,PageBreak,WorkingSpace,Diagram,TabCharacter,
@@ -873,8 +887,15 @@ function showInPreview(content) {
   } catch {}
   preview.commands.setContent(content,{emitUpdate:false})
 }
+// A size being dragged on the page. It is only drawn: the test itself changes once, when the pointer is let go.
+let pageDraft=null
+function drawOnPage(draft) {
+  pageDraft=draft
+  renderPreview()
+  paginator.layout()
+}
 function renderPreview() {
-  const draft=previewRequested&&!printingCommitted?mathEditor.project():null
+  const draft=pageDraft||(previewRequested&&!printingCommitted?mathEditor.project():null)
   showInPreview(draft?composeAssessment(active.assessment,draft):active.doc)
   paginator.schedule()
   paintSelection()
@@ -883,6 +904,7 @@ function paintSelection() {
   $('printEditor').querySelectorAll('[data-question-id]').forEach(node=>{
     node.classList.toggle('preview-selected',node.dataset.questionId===selectedId)
   })
+  pageOverlay.refresh()
 }
 /** Everything that follows a change to the test. When only the words of one question changed, nothing else in the
  * question list or on the writing panel can be different, so only its own label is drawn again.
@@ -1414,15 +1436,17 @@ function closeNumberingMenu() {
   if (menuReturnFocus?.hasAttribute('aria-haspopup')) menuReturnFocus.setAttribute('aria-expanded','false')
 }
 // One menu for questions, numbered lists and tables. Escape and Cancel in a dialog it opens go back to `opener`.
-/** @param {[string,()=>void,boolean?][]} items @param {number} x @param {number} y @param {any} opener */
+/** @param {[string,()=>void,boolean?,boolean?][]} items Label, action, whether it is unavailable, and whether it is the current choice.
+ * @param {number} x @param {number} y @param {any} opener */
 function openContextMenu(items,x,y,opener) {
   closeNumberingMenu()
   menuReturnFocus=opener
   if (opener?.hasAttribute('aria-haspopup')) opener.setAttribute('aria-expanded','true')
-  numberingMenu.replaceChildren(...items.map(([label,run,disabled])=>{
+  numberingMenu.replaceChildren(...items.map(([label,run,disabled,checked])=>{
     const button=element('button',label.startsWith('Delete')?'menu-danger':'',label)
     button.type='button'
-    button.setAttribute('role','menuitem')
+    button.setAttribute('role',checked===undefined?'menuitem':'menuitemradio')
+    if (checked!==undefined) button.setAttribute('aria-checked',checked)
     button.disabled=Boolean(disabled)
     button.onclick=()=>{
       closeNumberingMenu()
@@ -1495,7 +1519,6 @@ const review=createReviewPanel({
   getDocument:()=>active,getRevision:()=>editRevision,getPreview:()=>preview,getPaginator:()=>paginator,captureView,restoreView,
   finishEditing:()=>{
     if (!finishEditing('review')) return false
-    cancelDrag()
     answers.close()
     return true
   },openDialog,closeDialog,openIssue,navigatePreviewPage,checksChanged:()=>{if (preview) renderCheckStatus(true)},
@@ -2600,17 +2623,6 @@ function subquestionLayoutDialog(parent) {
   openDialog('Part layout',content,()=>{},'Done')
   render()
 }
-const answerSpaces=[
-  ['None','None',96],['One line','Answer line',28],['Lined space','Lined',96],
-  ['Room for working','Blank',144],['Graph paper','Graph paper',144],['Coordinate plane','Coordinate plane',144],
-]
-// How small and how tall each kind can print. A saved height outside this prints at the nearest one.
-const spaceLimits=work=>work==='Coordinate plane'?[65,650]:[16,768]
-const printedHeight=({work,height})=>{
-  const [least,most]=spaceLimits(work)
-  return Math.max(least,Math.min(most,height))
-}
-const inches=pixels=>+(pixels/96).toFixed(2)
 const drawSpace=(work,height)=>work==='Coordinate plane'?drawGraphic({...graphicDefaults,height}):drawWork(work,height)
 // Shows the answer space under the prompt at the height it prints.
 function showAnswerSpace(host,question) {
@@ -3034,6 +3046,8 @@ const tableActions={
   'Toggle header row':'toggleHeaderRow','Merge selected cells':'mergeCells','Split cell':'splitCell','Delete table':'deleteTable',
 }
 function changeHistory(direction) {
+  // During a drag there is nothing newer to undo than the drag itself.
+  if (pageOverlay.dragging) {pageOverlay.cancel();return}
   if (!review.active && finishEditing('history')) history.step(active,direction)
 }
 const actions={
@@ -3286,7 +3300,7 @@ const editorCommands=mountEditorCommands({
 bindRoving($('questionHeaderActions'))
 // Add question comes first from the keyboard, because it is the usual next step.
 bindRoving($('writingActions'),{start:$('addQuestion')})
-for (const [selector,id] of Object.entries({'[data-cmd=undo]':'undo','[data-cmd=redo]':'redo','#addQuestion':'question','#printBtn':'print'}))
+for (const [selector,id] of Object.entries({'[data-cmd=undo]':'undo','[data-cmd=redo]':'redo','#previewUndo':'undo','#previewRedo':'redo','#addQuestion':'question','#printBtn':'print'}))
   shortcuts.describe(document.querySelector(selector),id)
 shortcuts.describe($('questionMarks'),'marks',$('questionMarks').title)
 for (const hint of document.querySelectorAll('[data-keys]')) hint.textContent=shortcuts.text(hint.dataset.keys)
@@ -3314,7 +3328,7 @@ const smallIcons=[
   ['modalClose',X,18],
   ['previousQuestion',ChevronLeft,16],['nextQuestion',ChevronRight,16],
   ['previousPage',ChevronLeft,15],['nextPage',ChevronRight,15],
-  ['zoomMinus',Minus,15],['zoomPlus',Plus,15],
+  ['zoomMinus',Minus,15],['zoomPlus',Plus,15],['previewUndo',Undo2,16],['previewRedo',Redo2,16],
 ]
 for (const [id,icon,size] of smallIcons) $(id)?.replaceChildren(interfaceIcon(icon,size))
 $('previewToggle').prepend(interfaceIcon(ChevronLeft,18))
@@ -3586,6 +3600,14 @@ $('guideButton').onclick=()=>{
       write(()=>($('quickMath').querySelector('[data-math=fraction]')?.checkVisibility()?$('quickMath').querySelector('[data-math=fraction]'):$('moreMath')).focus())],
     ['How do I add a part?','Choose Add part to put a), b) and c) under the question you are writing. Its marks are added for you.',write(()=>$('subquestionQuick').focus())],
     ['How do I add answer lines?','Answer space is the room students get to write in. Choose One line or Lined space, and the sample shows what will print.',write(()=>focusQuestionProperty('work'))],
+    ['How do I give a question more room?','On the printed page, point at the bottom of a question and drag the arrow. The menu beside it has lines, graph paper and more.',()=>{
+      leaveSetup()
+      locateQuestion()
+      // The arrow has a place only once the page has been laid out.
+      paginator.layout()
+      pageOverlay.place()
+      ;($('spaceHandle').checkVisibility()?$('spaceHandle'):pageOverlay.viewport).focus({preventScroll:true})
+    }],
     ['Where do I keep my own answers?','Teacher answer is private. It never prints with the test. Print it from Export, Teacher answer key.',write(()=>$('answerToggle').focus())],
     ['How do I move a question?',`Drag it in the question list, or focus it there and press ${shortcuts.text('moveUp')} or ${shortcuts.text('moveDown')}. Question actions also has Move.`,()=>{
       leaveSetup()
@@ -3809,6 +3831,11 @@ function dismissExpandedPreview() {
   previewExpanded(false)
   if (document.fullscreenElement===fullscreenWorkspace) document.exitFullscreen().catch(()=>{})
 }
+for (const button of document.querySelectorAll('#pdfPreview [data-step]')) button.onclick=()=>{
+  // Some browsers leave the focus where it was, and undo stays wherever that is.
+  button.focus({preventScroll:true})
+  if (!mathEditor.runHistory(button.dataset.step)) changeHistory(button.dataset.step)
+}
 $('expandPreview').onclick=()=>{
   if ($('assessmentWorkspace').classList.contains('preview-expanded')) dismissExpandedPreview()
   else {
@@ -3843,81 +3870,89 @@ function previewAtom(element,type) {
   if (found) editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc,found.pos)))
   return found
 }
-let suppressPreviewClick=false
-// Puts back an answer space or diagram that is still being dragged.
-let cancelDrag=()=>{}
 $('printEditor').addEventListener('click',event=>{
-  if (suppressPreviewClick) return
   if (review.active) return
   const setup=event.target.closest('[data-assessment-part]')?.dataset.assessmentPart
   if (!finishEditing('page')) return
   if (setup==='title'||setup==='instructions') {openSetupEditor(setup==='instructions'?'instructions':'title');return}
-  const atom=event.target.closest('.mark,.working-space,.diagram')
+  const atom=event.target.closest('.mark,.working-space,.diagram,.equation-inline,.equation-block,img:not(.ProseMirror-separator)')
   const generated=atom?.dataset.qeid ? JSON.parse(atom.dataset.qeid) : ''
   const id=generated||event.target.closest('[data-question-id]')?.dataset.questionId
   if (!id) return
-  selectQuestion(id,true)
-  if (!atom) return
-  if (atom.classList.contains('mark')) {
-    focusQuestionProperty('marks')
-  } else if (generated) focusQuestionProperty('height')
-  else if (atom.classList.contains('diagram') && previewAtom(atom,'diagram')) actions.graphicEdit()
-  else if (atom.classList.contains('working-space') && previewAtom(atom,'workingSpace')) actions.workingEdit()
+  if (atom?.classList.contains('mark')) {pageMarks.edit(id);return}
+  const point=preview.view.posAtCoords({left:event.clientX,top:event.clientY})
+  const {occurrence}=paginator.ownPlace(atom||event.target,atom?.matches('img')?'img:not(.ProseMirror-separator)':'.equation-inline,.equation-block')
+  if (!selectQuestion(id,true)) return
+  if (generated) focusQuestionProperty('height')
+  else if (!atom) writeAt(id,point)
+  else if (atom.classList.contains('diagram')) {if (previewAtom(atom,'diagram')) actions.graphicEdit()}
+  else if (atom.classList.contains('working-space')) {if (previewAtom(atom,'workingSpace')) actions.workingEdit()}
+  else if (atom.matches('img')) selectNth(['image'],occurrence)
+  else if (selectNth(['equationInline','equationBlock'],occurrence)) mathEditor.open()
 })
-$('printEditor').addEventListener('pointerdown',event=>{
-  const target=event.target.closest('.working-space,.diagram')
-  if (!target || review.active) return
-  const box=target.getBoundingClientRect()
-  const generated=target.dataset.qeid ? JSON.parse(target.dataset.qeid) : ''
-  const diagram=target.classList.contains('diagram')&&!generated
-  if (box.bottom-event.clientY>10 || (diagram&&box.right-event.clientX>15)) return
-  const id=generated||target.closest('[data-question-id]')?.dataset.questionId
-  if (!id) return
-  const question=entries(active.assessment).find(item=>item.question.id===id)?.question
-  if (!question || !finishEditing('page')) return
+// The cursor goes to the letter that was pressed on the page.
+function writeAt(id,point) {
+  const at=point && placeInPrompt(preview.state.doc,point.pos,id,editor.state.doc)
+  if (at===null || at===undefined) return
+  editor.view.dispatch(editor.state.tr.setSelection(Selection.near(editor.state.doc.resolve(at))).scrollIntoView())
+}
+const pageOverlay=createPageOverlay({
+  isEditing:()=>previewRequested && !review.active && cleanPreview.getAttribute('aria-pressed')!=='true',finishEditing,
+})
+const entryOnPage=id=>entries(active.assessment).find(({question})=>question.id===id)
+// Selecting starts a new undo step, so a held arrow key selects only once.
+const selectOnPage=id=>{if (selectedId!==id) selectQuestion(id)}
+createPageSpace({
+  overlay:pageOverlay,getPaginator:()=>paginator,getZoom:()=>zoom/100,getSelected:()=>selectedId,
+  getEntry:entryOnPage,getName:currentName,select:selectOnPage,
+  finishEditing,draw:drawOnPage,openMenu:openMenuBelow,notify,icon:interfaceIcon,
+  // The first question is the one the teacher used. The others get the same space.
+  saveSpace(questions,space,group=null) {
+    pageDraft=null
+    selectOnPage(questions[0].id)
+    for (const question of questions) Object.assign(question,space)
+    updateAssessment(group)
+  },
+  saveContent:saveOnPage,
+})
+function saveOnPage(question,content,group=null) {
+  pageDraft=null
+  selectOnPage(question.id)
+  question.content=content
+  const writing=questionEditors.get(question)?.editor
+  if (writing) {
+    const cursor=writing.state.selection.toJSON()
+    writing.commands.setContent(content,{emitUpdate:false})
+    restoreCursor(writing,cursor)
+  }
+  updateAssessment(group)
+}
+createPageResize({
+  overlay:pageOverlay,getPaginator:()=>paginator,getZoom:()=>zoom/100,getEntry:entryOnPage,draw:drawOnPage,saveContent:saveOnPage,icon:interfaceIcon,
+})
+const pageMarks=createPageMarks({
+  overlay:pageOverlay,getEntry:entryOnPage,getName:currentName,select:selectOnPage,change:setQuestionMarks,restore:restoreQuestionMarks,
+  // A question with parts adds them up, so Tab goes past it.
+  getOrder:()=>entries(active.assessment).filter(({question})=>!question.children.length).map(({question})=>question.id),
+})
+// The question list has the same actions. Here one of them would only show the page that is already open.
+/** @returns {[string,()=>void,boolean?][]} */
+const actionsOnPage=entry=>{
+  const {question,level}=entry
+  const [edit,...others]=questionActionsFor(entry).filter(([label])=>label!=='Show on page')
+  return [edit,['Change marks',()=>pageMarks.edit(question.id)],[level===1?'Add question below':'Add part below',()=>{selectOnPage(question.id);addQuestion(level)}],...others]
+}
+createPageMove({
+  overlay:pageOverlay,getSelected:()=>selectedId,getEntry:entryOnPage,getName:currentName,previewMove,moveQuestion,
+  nameAfter:move=>pathAfter(active.assessment,move),openMenu:openMenuBelow,actionsFor:actionsOnPage,icon:interfaceIcon,
+})
+$('printEditor').addEventListener('contextmenu',event=>{
+  const entry=entryOnPage(event.target.closest('.question[data-question-id]')?.dataset.questionId)
+  if (!entry || review.active) return
   event.preventDefault()
-  target.setPointerCapture(event.pointerId)
-  const start=diagram?event.clientX:event.clientY
-  const property=diagram?'width':'height'
-  const previous=target.style[property]
-  const original=generated?question.height:JSON.parse(target.dataset[property])
-  let moved=false
-  const [least,most]=diagram?[100,1200]:spaceLimits(generated?question.work:'Blank')
-  const dimension=pointer=>Math.max(least,Math.min(most,
-    Math.round(original+((diagram?pointer.clientX:pointer.clientY)-start)/(zoom/100))))
-  const move=pointer=>{
-    moved ||= Math.abs((diagram?pointer.clientX:pointer.clientY)-start)>3
-    if (moved) target.style[property]=dimension(pointer)+'px'
-  }
-  const cleanup=()=>{
-    document.removeEventListener('pointermove',move)
-    document.removeEventListener('pointerup',finish)
-    document.removeEventListener('pointercancel',cancel)
-    cancelDrag=()=>{}
-  }
-  const finish=pointer=>{
-    cleanup()
-    if (!moved) return
-    suppressPreviewClick=true
-    setTimeout(()=>{suppressPreviewClick=false},0)
-    if (generated) {
-      question.height=dimension(pointer)
-      updateAssessment()
-    } else {
-      selectQuestion(id)
-      const match=previewAtom(target,diagram?'diagram':'workingSpace')
-      if (!match) {target.style[property]=previous;return}
-      const next={...match.node.attrs,[property]:dimension(pointer)}
-      if (diagram) next.height=Math.max(65,Math.min(650,Math.round(match.node.attrs.height*next.width/original)))
-      editor.view.dispatch(editor.state.tr.setNodeMarkup(match.pos,undefined,next))
-    }
-  }
-  const cancel=()=>{cleanup();target.style[property]=previous}
-  cancelDrag=cancel
-  document.addEventListener('pointermove',move)
-  document.addEventListener('pointerup',finish,{once:true})
-  document.addEventListener('pointercancel',cancel,{once:true})
+  openContextMenu(actionsOnPage(entry),event.clientX,event.clientY,pageOverlay.viewport)
 })
+onLayout(pageOverlay.refresh)
 for (const divider of document.querySelectorAll('.panel-resize')) {
   const isOutline=divider.dataset.panel==='outline'
   const workspace=$('assessmentWorkspace')

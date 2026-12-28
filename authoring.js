@@ -230,7 +230,8 @@ export function composeAssessment(data,draft) {
     const total=formatMarks(marks.total)
     const showMark=(question.markOverride||rule.enabled) && format!==5 &&
       (!question.unmarked||total>0) && marks.assigned
-    const content=draft?.questionId===question.id ? draft.content : question.content
+    // A draft holds what is being changed right now, such as an open equation or an answer space being dragged.
+    const {content,work,height}=draft?.questionId===question.id ? {...question,...draft} : question
     const grouped=startsWithParts(question,content)
     const children=grouped?[]:copy(content.content)
     const layout=planSubquestions(question,data.subquestionDefaults)
@@ -268,8 +269,8 @@ export function composeAssessment(data,draft) {
         }
       } else appendMark(children,total,format,placement)
     }
-    if (question.work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
-    else if (question.work!=='None') children.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
+    if (work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,height))}})
+    else if (work!=='None') children.push({type:'workingSpace',attrs:{kind:work,height,qeId:question.id}})
     if (!grouped) children.push(...childLayout)
     const formatPattern=question.format || (level===1?data.numbering:data.partNumbering?.[level-2]) || ''
     const block={type:'question',attrs:{level,start:question.start||restart,format:formatPattern,qeId:question.id,grouped,keep:question.keep},content:children}

@@ -50,6 +50,11 @@ try {
     if (touch) {
       await press('[data-workspace-panel=outline]')
       await check('Question list')
+      await press('[data-workspace-panel=preview]')
+      await check('Printed page')
+      await press('#spaceOptions')
+      await check('Answer space menu')
+      await page.keyboard.press('Escape')
       await press('[data-workspace-panel=editor]')
     }
     if (width===320) {

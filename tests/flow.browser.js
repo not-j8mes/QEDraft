@@ -550,7 +550,7 @@ const checks={
     const page=await start(file('Help',[],[question('Beta'),question('Gamma')]))
     const open=()=>page.evaluate(()=>document.querySelector('#guideButton').click())
     const before=(await stored(page)).updated
-    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','work'],
+    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','work'],['How do I give a question more room?','spaceHandle'],
       ['Where do I keep my own answers?','answerToggle'],['How do I move a question?','Beta'],['Why does the total change by itself?','linked']]) {
       await open()
       await page.locator('#modalBody').getByRole('button',{name:heading}).click()

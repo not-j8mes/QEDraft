@@ -175,7 +175,7 @@
       <button id="previewToggle" type="button" title="Show the printed page" aria-controls="pdfPreview" aria-expanded="false">Preview</button>
       <div id="previewDrawer" class="preview-drawer">
       <section class="preview-panel" id="pdfPreview" aria-label="Printed page" inert>
-        <div class="panel-heading preview-heading"><h2 id="previewHeading">Printed page</h2><div><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
+        <div class="panel-heading preview-heading"><h2 id="previewHeading">Printed page</h2><div><button id="previewUndo" type="button" data-step="undo" aria-label="Undo">↶</button><button id="previewRedo" type="button" data-step="redo" aria-label="Redo">↷</button><button id="printFromPreview" hidden>Print</button><button id="expandPreview" title="Full-screen preview" aria-label="Full-screen preview">⛶</button><button id="closePreview" title="Hide preview" aria-label="Hide preview">×</button></div></div>
         <div class="preview-controls" aria-label="Preview navigation"><span id="pageStatus" class="sr-only" role="status">Page 1 of 1</span>
           <div class="tool-group"><button id="previousPage" title="Previous page" aria-label="Previous page">‹</button><label class="page-picker"><span>Page</span> <select id="previewPage" aria-label="Preview page"><option>1</option></select></label><span id="pageCount">of 1</span><button id="nextPage" title="Next page" aria-label="Next page">›</button></div>
           <div class="tool-group"><button id="zoomMinus" aria-label="Zoom out">−</button><input id="zoomSlider" type="range" min="20" max="160" value="100" aria-label="Preview zoom"><button id="zoomPlus" aria-label="Zoom in">+</button><button id="zoomValue" title="Reset zoom" aria-label="100%, reset zoom">100%</button></div>
@@ -193,7 +193,7 @@
         <p id="printInstructions" class="review-note" hidden>In the print window, choose your printer, or choose Save as PDF.</p>
         <details class="preview-review"><summary id="reviewSummaryHeading">Marks and layout checks</summary><div id="reviewSummary"></div><button data-assessment-editor="totals">Mark breakdown</button></details>
         </div>
-        <div class="preview-context" id="previewContext">Click a question or the title on the page to edit it.</div><div class="workspace" role="region" aria-label="Printed pages" tabindex="0"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Test as it will print"></article></div></div>
+        <div class="preview-context" id="previewContext">Click anything to edit it. Drag the bottom edge of a question for more answer space.</div><div class="workspace" role="region" aria-label="Printed pages" tabindex="0"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Test as it will print"></article></div></div>
       </section>
       </div>
     </div>

@@ -1,5 +1,10 @@
 import {checkScreens,click} from './accessible-screens.js'
 
+const showPage=async page=>{
+  const tab='[data-workspace-panel=preview]'
+  await click(page,await page.locator(tab).isVisible()?tab:'#previewToggle')
+  await page.locator('#spaceHandle').waitFor()
+}
 const screens={
   writing:async()=>{},
   'math symbols':async page=>{await click(page,'[data-action=equation]');await page.locator('math-field').first().waitFor()},
@@ -7,6 +12,8 @@ const screens={
   graph:async page=>{await click(page,'[data-action=graph]');await page.locator('#modalBackdrop[open]').waitFor()},
   'page layout':async page=>{await click(page,'#assessmentSettings');await click(page,'[data-assessment-editor=layout]');await page.locator('#setupPanel input').first().waitFor()},
   'test title':async page=>{await click(page,'#assessmentSettings');await click(page,'[data-assessment-editor=title]');await page.locator('#setupPanel input').first().waitFor()},
+  'answer space on the page':async page=>{await showPage(page);await page.locator('#spaceHandle').focus();await click(page,'#spaceOptions')},
+  'marks on the page':async page=>{await showPage(page);await page.locator('#printEditor .mark').first().click();await page.locator('#pageMarks').waitFor()},
   review:async page=>{await click(page,'#printBtn');await page.locator('#reviewPrint:not([disabled])').waitFor()},
   'print with items to check':async page=>{
     await click(page,'#addQuestion')

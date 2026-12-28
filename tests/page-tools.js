@@ -1,0 +1,92 @@
+// What the suites for the tools on the printed page share: opening a test, pressing and dragging, and reading what was saved.
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {chromium} from 'playwright-core'
+
+const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
+const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
+const origin=process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/'
+const problems=[]
+export const mod=process.platform==='darwin'?'Meta':'Control'
+export const phone={viewport:{width:390,height:800},hasTouch:true,isMobile:true}
+
+const doc=(...content)=>({type:'doc',content:content.length?content:[{type:'paragraph'}]})
+export const line=(...content)=>({type:'paragraph',content:content.map(item=>typeof item==='string'?{type:'text',text:item}:item)})
+/** A question. Plain words become a paragraph. */
+export const question=(content,{children=[],marks=2,...rest}={})=>({content:doc(...[content].flat().map(item=>typeof item==='string'?line(item):item)),
+  children,marks,answer:doc(),scheme:doc(),...rest})
+export const lined=height=>({work:'Lined',height})
+export const blank=height=>({work:'Blank',height})
+
+export const frames=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+/** The questions as they were saved. */
+export async function stored(page) {
+  await page.waitForFunction(()=>document.querySelector('#saveState').dataset.state==='saved')
+  return page.evaluate(()=>{
+    const library=JSON.parse(localStorage.getItem('qedraft.library.v1'))
+    return library.documents.find(item=>item.id===library.active).assessment.sections[0].questions
+  })
+}
+export const words=({content})=>content.content.map(block=>(block.content||[]).map(item=>item.text||'').join('')).join(' ')
+/** Opens the app with these questions and shows the printed page. */
+export async function open(questions,options={}) {
+  const page=await browser.newPage({viewport:{width:1480,height:950},...options})
+  page.setDefaultTimeout(10_000)
+  page.on('pageerror',error=>problems.push(error.message))
+  await page.goto(origin)
+  await page.locator('#editor .ProseMirror').waitFor()
+  const value={format:'qedraft',version:1,title:'On the page',page:{},doc:doc(),assessment:{preface:[],numbering:'%1.',sections:[{title:'',questions}]}}
+  await page.evaluate(()=>document.querySelector('[data-action=import]').click())
+  await page.locator('#fileInput').setInputFiles({name:'page.qedraft',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))})
+  await page.waitForFunction(()=>document.querySelector('#docName').value==='On the page')
+  await stored(page)
+  await showPage(page)
+  return page
+}
+export async function showPage(page) {
+  const tab=page.locator('[data-workspace-panel=preview]')
+  if (await tab.isVisible()) await tab.click()
+  else if (await page.locator('#previewToggle').getAttribute('aria-expanded')==='false') await page.locator('#previewToggle').click()
+  // The page opens at full size and is fitted in the next frame, so nothing on it can be measured before then.
+  await frames(page)
+  await frames(page)
+}
+/** Where something on the printed page is. */
+export async function find(page,selector,index=0) {
+  const {x,y,width,height}=await page.locator('#printEditor '+selector).nth(index).boundingBox()
+  return {x,y,width,height,right:x+width,bottom:y+height,middle:x+width/2}
+}
+/** Presses at a place and moves away from it, and leaves the button down. */
+export async function hold(page,x,y,{dx=0,dy=0}) {
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+dx,y+dy,{steps:5})
+  await frames(page)
+}
+export async function drag(page,x,y,by) {
+  await hold(page,x,y,by)
+  await page.mouse.up()
+  await frames(page)
+}
+export const focused=page=>page.evaluate(()=>document.activeElement.id||document.activeElement.className)
+export const choose=async(page,name)=>{
+  await page.locator('.numbering-menu').getByText(name,{exact:true}).click()
+  await frames(page)
+}
+/** Runs the checks four at a time. More would slow the waits on a busy computer. */
+export async function run(checks) {
+  const queue=Object.entries(checks).filter(([name])=>name.includes(process.env.QEDRAFT_CHECK||'')),count=queue.length,failures=[]
+  try {
+    await Promise.all(Array.from({length:4},async()=>{
+      for (let next=queue.shift();next;next=queue.shift()) {
+        try {await next[1]()}
+        catch (error) {failures.push(`${next[0]}: ${error.stack||error}`)}
+      }
+    }))
+    if (failures.length) throw new Error(`${failures.length} of ${count} failed\n`+failures.join('\n\n'))
+    assert.deepEqual(problems,[])
+    console.log(`${count} checks passed.`)
+  } finally {
+    await browser.close()
+  }
+}

@@ -87,7 +87,7 @@ try {
   await page.getByRole('menuitem',{name:'Duplicate question'}).click()
   assert.equal(await outline.getByText('Explain the result.').count(),2)
   await preview.locator('.mark').first().click()
-  assert.equal(await page.locator('#questionMarks').evaluate(input=>document.activeElement===input),true)
+  assert.equal(await page.locator('#pageMarks').evaluate(input=>document.activeElement===input),true)
   await page.evaluate(()=>{window.print=()=>{}})
   await page.locator('#printBtn').click()
   await page.locator('#reviewPrint:enabled').waitFor()

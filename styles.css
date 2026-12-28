@@ -351,6 +351,9 @@ button.menu-danger:hover:not(:disabled),
 .menu-wrap.open .menu-pop { display: block; }
 .numbering-menu { display: block; position: fixed; z-index: 60; }
 .numbering-menu[hidden] { display: none; }
+.numbering-menu:has([aria-checked]) button { padding-inline-start: 30px; }
+.numbering-menu [aria-checked] { position: relative; }
+.numbering-menu [aria-checked="true"]::before { content: "✓"; position: absolute; inset-inline-start: 12px; }
 
 .menu-pop button,
 .numbering-menu button {
@@ -2218,7 +2221,7 @@ button.menu-danger:hover:not(:disabled),
   min-width: 0;
   gap: 6px;
 }
-.preview-heading button:is(#expandPreview, #closePreview) {
+.preview-heading button:is(#expandPreview, #closePreview, #previewUndo, #previewRedo) {
   display: inline-grid;
   place-items: center;
   min-width: var(--control-h);
@@ -2226,7 +2229,9 @@ button.menu-danger:hover:not(:disabled),
   padding: 0;
   color: var(--text-secondary);
 }
-.preview-heading button:is(#expandPreview, #closePreview):hover {
+/* Review changes nothing, so there is nothing to undo there. */
+.preview-panel.reviewing :is(#previewUndo, #previewRedo) { display: none; }
+.preview-heading button:is(#expandPreview, #closePreview, #previewUndo, #previewRedo):hover:not(:disabled) {
   color: var(--text-primary);
 }
 
@@ -2691,9 +2696,49 @@ button.menu-danger:hover:not(:disabled),
 .preview-selected { outline: 1px solid rgba(0, 102, 204, 0.26); outline-offset: 2px; }
 .row-located { background: var(--bg-active); }
 .preview-located { outline: 2px solid var(--accent) !important; outline-offset: 2px; }
-#assessmentWorkspace .working-space[data-qeid]:not([data-qeid='""']):hover { box-shadow: 0 2px rgba(0, 102, 204, 0.45); cursor: ns-resize; }
-#assessmentWorkspace .document :is(.working-space, .diagram) { position: relative; }
-#assessmentWorkspace .document :is(.working-space, .diagram):hover::after { content: ""; position: absolute; right: 1px; bottom: 1px; width: 20px; height: 5px; border-radius: 3px; background: var(--accent); pointer-events: none; }
+
+/* Tools over the page. They are beside it, so nothing here can reach paper. */
+.page-tools { position: absolute; left: 0; top: 0; z-index: 2; }
+.clean-preview .page-tools { display: none; }
+.space-area { position: absolute; box-sizing: border-box; border: 1px dashed var(--accent); border-bottom: 2px solid var(--accent); background: rgba(0, 102, 204, .06); pointer-events: none; }
+.space-tools { position: absolute; display: flex; transform: translate(-50%, -50%); border-radius: var(--radius-pill); background: var(--accent); color: #fff; box-shadow: var(--shadow-popover); }
+.space-tools[hidden], .space-area[hidden] { display: none; }
+.space-handle, .space-options { display: grid; place-items: center; width: 32px; height: 24px; color: inherit; border-radius: var(--radius-pill); }
+.space-handle { cursor: ns-resize; touch-action: none; }
+.space-options { width: 24px; border-inline-start: 1px solid rgba(255, 255, 255, .4); border-start-start-radius: 0; border-end-start-radius: 0; }
+.space-options[hidden] { display: none; }
+.space-size { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 8px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font: 600 var(--text-xs)/1.4 var(--font-ui); white-space: nowrap; }
+.space-size[hidden] { display: none; }
+.question-grip { position: absolute; display: grid; place-items: center; width: 24px; height: 28px; padding: 0; transform: translateY(-50%); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-secondary); box-shadow: 0 0 0 1px var(--border), var(--shadow-xs); cursor: grab; touch-action: none; }
+.question-grip:hover { color: var(--text-primary); }
+.move-line { position: absolute; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.move-name { position: absolute; left: 0; bottom: 6px; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font: 600 var(--text-xs)/1.4 var(--font-ui); white-space: nowrap; }
+.move-lifted { position: absolute; background: rgba(0, 102, 204, .1); outline: 1px dashed var(--accent); pointer-events: none; }
+:is(.question-grip, .move-line, .move-lifted)[hidden] { display: none; }
+.question-grip:active { cursor: grabbing; }
+.object-frame { position: absolute; outline: 1px solid var(--accent); pointer-events: none; }
+.object-handle { position: absolute; display: grid; place-items: center; width: 24px; height: 24px; transform: translate(-50%, -50%); border-radius: var(--radius-pill); background: var(--accent); color: #fff; box-shadow: var(--shadow-popover); cursor: nwse-resize; touch-action: none; }
+.object-handle.flipped { cursor: nesw-resize; }
+.object-handle.flipped > svg { transform: scaleX(-1); }
+:is(.object-frame, .object-handle)[hidden] { display: none; }
+.page-marks { position: absolute; display: flex; flex-wrap: wrap; width: max-content; align-items: center; gap: 6px; max-width: 220px; padding: 4px 8px 4px 4px; transform: translateY(-50%); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border), var(--shadow-popover); font: 500 var(--text-sm)/1.4 var(--font-ui); }
+.page-marks input { width: 64px; min-height: 30px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); text-align: right; }
+.page-marks .mark-problem { flex-basis: 100%; }
+/* On a small page the marks field would lie over an arrow that only waits there. */
+.page-tools:has(.page-marks) .resting { display: none; }
+@media screen and (pointer: coarse) {
+  .space-handle, .space-options, .question-grip { width: 44px; height: 44px; }
+  /* The buttons stay large enough to touch. Only a slimmer shape is drawn, so it hides less of the page. */
+  .space-tools { background: none; box-shadow: none; }
+  .space-tools::before { content: ''; position: absolute; inset: 9px 0; z-index: -1; border-radius: inherit; background: var(--accent); box-shadow: var(--shadow-popover); }
+  .space-options { border: 0; }
+  .page-marks input { min-height: 44px; }
+}
+@media (hover: hover) {
+  .space-tools.resting:not(:focus-within), .question-grip.resting:not(:focus-visible) { opacity: 0; pointer-events: none; }
+}
+.on-edge :is(#printEditor, #printEditor *) { cursor: ns-resize !important; }
+.page-dragging { user-select: none; -webkit-user-select: none; }
 
 #printRoot { display: none; }
 .sheet > .print-content { display: none; }
