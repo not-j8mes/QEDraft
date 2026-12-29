@@ -46,7 +46,12 @@ export async function open(questions,options={}) {
 export async function showPage(page) {
   const tab=page.locator('[data-workspace-panel=preview]')
   if (await tab.isVisible()) await tab.click()
-  else if (await page.locator('#previewToggle').getAttribute('aria-expanded')==='false') await page.locator('#previewToggle').click()
+  else if (await page.locator('#previewToggle').getAttribute('aria-expanded')==='false') {
+    await page.locator('#previewToggle').click()
+    // The toggle keeps the place of its label until the pointer moves, and the page slides in.
+    await page.mouse.move(5,5)
+    await page.waitForFunction(()=>!document.querySelector('[data-moving]'))
+  }
   // The page opens at full size and is fitted in the next frame, so nothing on it can be measured before then.
   await frames(page)
   await frames(page)

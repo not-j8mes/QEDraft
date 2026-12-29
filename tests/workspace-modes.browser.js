@@ -108,6 +108,8 @@ try {
   assert.equal((await outline.boundingBox()).width,widened)
   assert.equal(await page.locator('#assessmentWorkspace').evaluate(node=>node.style.getPropertyValue('--preview-width')),drawerSize)
   await page.locator('#previewToggle').click()
+  // The toggle keeps the place of its label until the pointer moves.
+  await page.mouse.move(5,5)
   await page.getByRole('button',{name:'Full-screen preview'}).click()
   assert.equal(await outline.isVisible(),false)
   assert.equal(await editor.isVisible(),false)

@@ -23,7 +23,7 @@ import {createMathEditor,InlineEquationEditor} from './math-editor.js'
 import {
   createElement as lucide, Undo2, Redo2, AlignLeft, AlignCenter, AlignRight, List, ListOrdered,
   IndentIncrease, IndentDecrease, Printer, Heading, PanelTop, PanelsTopLeft, ListChecks, CheckSquare, Calculator, Image as ImageIcon, Table2, Triangle, MoveVertical,
-  FileText, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, Settings, CircleHelp, Layers, CirclePlus, MoveHorizontal, Scan, FileCheck, ExternalLink, Plus, X, Type, LayoutGrid, FolderOpen, LocateFixed,
+  FileText, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Maximize2, Minimize2, Settings, CircleHelp, Layers, CirclePlus, MoveHorizontal, Scan, Eye, ExternalLink, Plus, X, Type, LayoutGrid, FolderOpen, LocateFixed,
   Bold, Italic, Underline, Strikethrough, Superscript as SuperscriptIcon, Subscript as SubscriptIcon,
   ChevronDown, ChevronLeft, ChevronRight, Minus, MoreHorizontal, ArrowUp, ArrowDown,
 } from 'lucide'
@@ -47,6 +47,7 @@ import {createHistory,packTest,unpackTest} from './history.js'
 import {createFind} from './find.js'
 import {createTestName,printedTitle} from './test-name.js'
 import {compactWidth,paneBounds} from './workspace-layout.js'
+import {movePreview,previewSettled} from './preview-motion.js'
 import {bindRoving,mountEditorCommands} from './editor-commands.js'
 import {createFeedback,flash} from './feedback.js'
 import {createShortcuts,scopeNames} from './shortcuts.js'
@@ -129,6 +130,10 @@ function restoreCursor(view,cursor) {
 const numberingPresets=['','%1.','%a)','(%i)']
 let editor, paginator, zoom=100, saveTimer, fileMode
 let previewSizing='default', drawerPosition=null, expandedView=null
+// The size picked with the slider or its buttons. In a panel too narrow for it the page is shown smaller, unless it
+// was picked to be wider than the panel in the first place.
+let pickedZoom={zoom:100,wider:false}
+let draggingPanel=false
 let outlineFilter=''
 let preview, selectedId
 // A section that was just added is where the next question goes, once. Otherwise new questions follow the selected one.
@@ -483,7 +488,7 @@ function refreshStats() {
   })
   renderQuestionProperties(current)
   renderNumberProblem(current)
-  $('bankEmpty').hidden=Boolean(library.questionBank?.length)
+  $('openBank').title=library.questionBank?.length?'Insert a question you saved':'No saved questions yet'
   updateCheckStatus()
   if (previewRequested) review.renderSummary()
 }
@@ -1507,15 +1512,22 @@ numberingMenu.addEventListener('keydown',event=>{
   }
 })
 function setZoom(value,manual=true) {
-  if (manual) previewSizing='manual'
-  zoom=Math.max(20,Math.min(160,Math.round(value)))
+  zoom=Math.max(20,Math.min(160,manual?Math.round(value):value))
+  if (manual) {
+    previewSizing='manual'
+    pickedZoom={zoom,wider:zoom>Math.round(zoomThatFits())}
+  }
+  // A fitted page follows its panel exactly, so only the number shown is a whole one.
+  const percent=Math.round(zoom)+'%'
   $('zoomSlider').value=zoom
-  $('zoomValue').textContent=zoom+'%'
-  $('zoomValue').setAttribute('aria-label',zoom+'%, reset zoom')
+  $('zoomValue').textContent=percent
+  $('zoomValue').setAttribute('aria-label',percent+', reset zoom')
   const fit=expandedView?'page':previewSizing==='default'?preferences.previewFit||'width':previewSizing
   $('fitPreview').setAttribute('aria-pressed',String(!manual && fit==='width'))
   $('fitPage').setAttribute('aria-pressed',String(!manual && fit==='page'))
-  paginator.settings()
+  // Laying the pages out on every step of a drag would make it stutter. It is done once, at the end.
+  if (draggingPanel) paginator.scale()
+  else paginator.settings()
 }
 
 const review=createReviewPanel({
@@ -2935,16 +2947,27 @@ function markSummary() {
   }
   return contents
 }
-function fitPreview(entirePage=false) {
+// The largest zoom that shows the whole width of the page, or all of it. Without a panel to fit there is no limit.
+function zoomThatFits(entirePage=false) {
   const paper=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pw')) || 816
   const workspace=document.querySelector('.workspace')
-  if (!workspace.clientWidth) return
+  if (!workspace.clientWidth) return Infinity
   let scale=(workspace.clientWidth-26)/paper
   if (entirePage) {
     const height=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ph'))||1056
     scale=Math.min(scale,(workspace.clientHeight-32)/height)
   }
-  setZoom(scale*100,false)
+  return scale*100
+}
+function fitPreview(entirePage=false) {
+  const fit=zoomThatFits(entirePage)
+  if (Number.isFinite(fit)) setZoom(fit,false)
+}
+function fitPickedZoom() {
+  const fit=zoomThatFits()
+  if (pickedZoom.zoom<=fit) pickedZoom.wider=false
+  const wanted=pickedZoom.wider?pickedZoom.zoom:Math.min(pickedZoom.zoom,fit)
+  if (wanted!==zoom) setZoom(wanted,false)
 }
 function multipleChoice() {
   const content=element('div','dialog-fields')
@@ -3085,7 +3108,7 @@ const actions={
   find:findDialog,
   selectall:()=>focusedChain().selectAll().run(),
   zoomout:()=>setZoom(zoom-10),zoomin:()=>setZoom(zoom+10),zoomreset:()=>setZoom(100),
-  outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;rememberWorkspace({showOutline:!closed});applyPaneWidths();if (previewRequested) fitAutomaticPreview()},
+  outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;rememberWorkspace({showOutline:!closed});applyPaneWidths();refitPreview()},
   equation:()=>mathEditor.open(),
   latex:()=>mathEditor.open(null,null,null,true),
   image:()=>chooseFile('image'),
@@ -3312,7 +3335,7 @@ function interfaceIcon(icon,size=17) {
 }
 for (const [id,icon] of Object.entries({
   fileBtn:FileText,exportBtn:ExternalLink,printBtn:Printer,helpButton:CircleHelp,assessmentSettings:FileText,questionsHeading:Layers,openBank:Layers,
-  subquestionQuick:Plus,fitPreview:MoveHorizontal,fitPage:Scan,cleanPreview:FileCheck,
+  subquestionQuick:Plus,fitPreview:MoveHorizontal,fitPage:Scan,cleanPreview:Eye,
   addQuestion:Plus,locateQuestion:LocateFixed,expandQuestion:Maximize2,closeOutline:PanelLeftClose,outlineToggle:PanelLeftOpen,expandPreview:Maximize2,closePreview:X,
 })) {
   const button=$(id)
@@ -3335,7 +3358,7 @@ const smallIcons=[
   ['zoomMinus',Minus,15],['zoomPlus',Plus,15],['previewUndo',Undo2,16],['previewRedo',Redo2,16],
 ]
 for (const [id,icon,size] of smallIcons) $(id)?.replaceChildren(interfaceIcon(icon,size))
-$('previewToggle').prepend(interfaceIcon(ChevronLeft,18))
+showPreviewToggle(false)
 $('questionActions').prepend(interfaceIcon(MoreHorizontal,16))
 const down=()=>{
   const icon=interfaceIcon(ChevronDown,14)
@@ -3343,12 +3366,12 @@ const down=()=>{
   return icon
 }
 const moreMenu=document.querySelector('.outline-create .menu-trigger')
-moreMenu.prepend(interfaceIcon(MoreHorizontal))
+moreMenu.prepend(interfaceIcon(Plus,16))
 moreMenu.append(down())
 $('insertMenuToggle').replaceChildren(interfaceIcon(CirclePlus),document.createTextNode('Insert '),down())
 $('moreMath').append(down())
 $('diagramMenuToggle').append(down())
-$('formatToggle').replaceChildren(interfaceIcon(Type),document.createTextNode('Format '),down())
+$('formatToggle').replaceChildren(interfaceIcon(Type),element('span','format-label','Format'),down())
 document.querySelector('.format-more .menu-trigger')?.replaceChildren(document.createTextNode('Style '),interfaceIcon(ChevronDown,14))
 function navigateQuestion(delta) {
   const positions=entries(active.assessment)
@@ -3365,13 +3388,18 @@ function navigateQuestion(delta) {
 $('previousQuestion').onclick=()=>navigateQuestion(-1)
 $('nextQuestion').onclick=()=>navigateQuestion(1)
 function locateQuestion() {
-  if (!previewRequested) setPreviewVisibility(true)
-  requestAnimationFrame(()=>{
+  if (!previewRequested) {
+    // The question decides what is seen, not where the page was left. A chosen zoom stays.
+    drawerPosition=null
+    slidePreview(true)
+  }
+  requestAnimationFrame(async()=>{
     const node=$('printEditor').querySelector(`[data-question-id="${CSS.escape(selectedId||'')}"]`)
     const viewport=node?.closest('.workspace')
     if (!viewport) return
     const top=node.getBoundingClientRect().top-viewport.getBoundingClientRect().top
     viewport.scrollTop+=top-30
+    await previewSettled()
     flash(node,'preview-located')
   })
 }
@@ -3409,17 +3437,20 @@ function rememberWorkspace(changes) {
 }
 function capturePreviewPosition() {
   const viewport=$('pdfPreview').querySelector('.workspace')
-  return {left:viewport.scrollLeft,top:viewport.scrollTop,width:viewport.clientWidth,page:Number($('previewPage').value)}
+  return {left:viewport.scrollLeft,top:viewport.scrollTop,width:viewport.clientWidth,zoom}
 }
 function restorePreviewPosition(position) {
   if (!position) return
-  $('pdfPreview').querySelector('.workspace').scrollTo(position)
+  const viewport=$('pdfPreview').querySelector('.workspace')
+  // The space above the first page does not change size with it.
+  const above=Math.min(position.top,parseFloat(getComputedStyle(viewport).paddingTop))
+  viewport.scrollTo({left:position.left,top:above+(position.top-above)*zoom/position.zoom})
 }
 // What the screen looked like before Review took it over.
 function captureView() {
   const workspace=$('assessmentWorkspace')
   return {shown:previewRequested,expanded:workspace.classList.contains('preview-expanded'),clean:cleanPreview.getAttribute('aria-pressed')==='true',
-    zoom,sizing:previewSizing,position:capturePreviewPosition(),opener:document.activeElement,
+    zoom,sizing:previewSizing,picked:pickedZoom,position:capturePreviewPosition(),opener:document.activeElement,
     scroll:[...workspace.querySelectorAll('.assessment-outline *,.question-panel,.question-panel *')].filter(node=>node.scrollTop).map(node=>[node,node.scrollTop])}
 }
 function restoreView(view) {
@@ -3428,11 +3459,20 @@ function restoreView(view) {
   if (!view.expanded) dismissExpandedPreview()
   else {
     previewSizing=view.sizing
+    pickedZoom=view.picked
     setZoom(view.zoom,false)
     $('printFromPreview').hidden=false
     requestAnimationFrame(()=>restorePreviewPosition(view.position))
   }
   for (const [node,top] of view.scroll) node.scrollTop=top
+}
+function showPreviewToggle(open) {
+  const toggle=$('previewToggle')
+  toggle.setAttribute('aria-expanded',open)
+  toggle.title=open?'Hide preview':'Show preview'
+  // The label stays in place, so that it can fade.
+  toggle.querySelector('svg')?.remove()
+  toggle.append(interfaceIcon(open?PanelRightClose:PanelRightOpen))
 }
 let previewOpener=null
 function setPreviewVisibility(enabled,remember=true) {
@@ -3444,9 +3484,7 @@ function setPreviewVisibility(enabled,remember=true) {
   }
   previewRequested=enabled
   $('assessmentWorkspace').dataset.preview=enabled?'shown':'hidden'
-  const toggle=$('previewToggle')
-  toggle.setAttribute('aria-expanded',enabled)
-  toggle.title=enabled?'Hide the printed page':'Show the printed page'
+  showPreviewToggle(enabled)
   $('expandQuestion').hidden=!enabled
   if (!enabled && $('assessmentWorkspace').classList.contains('editor-expanded')) {
     $('assessmentWorkspace').classList.remove('editor-expanded')
@@ -3464,10 +3502,8 @@ function setPreviewVisibility(enabled,remember=true) {
       const position=drawerPosition
       drawerPosition=null
       requestAnimationFrame(()=>{
-        if (previewSizing!=='manual'&&position.width!==$('pdfPreview').querySelector('.workspace').clientWidth) {
-          fitAutomaticPreview()
-          requestAnimationFrame(()=>navigatePreviewPage(position.page))
-        } else restorePreviewPosition(position)
+        if (position.width!==$('pdfPreview').querySelector('.workspace').clientWidth) fitAutomaticPreview()
+        restorePreviewPosition(position)
       })
     } else if (!wasOpen||!remember) requestAnimationFrame(fitAutomaticPreview)
   }
@@ -3475,7 +3511,7 @@ function setPreviewVisibility(enabled,remember=true) {
 function syncDrawerInteraction() {
   const workspace=$('assessmentWorkspace')
   const covered=previewRequested&&(compactWorkspace.matches||workspace.classList.contains('preview-expanded'))
-  for (const panel of workspace.querySelectorAll(':scope > :is(.assessment-outline,.question-panel)')) panel.inert=covered
+  for (const panel of workspace.querySelectorAll('.assessment-outline,.question-panel')) panel.inert=covered
 }
 $('skipLink').onclick=event=>{
   event.preventDefault()
@@ -3551,11 +3587,21 @@ $('expandQuestion').onclick=()=>{
   updateEditorExpansion($('assessmentWorkspace').classList.toggle('editor-expanded'))
   if (previewRequested) fitAutomaticPreview()
 }
-// The same tab opens and closes the page, and keeps the focus so that a second press undoes the first.
-$('previewToggle').onclick=()=>{
-  setPreviewVisibility(!previewRequested)
+const slidePreview=open=>movePreview($('assessmentWorkspace'),()=>setPreviewVisibility(open))
+// The same button opens and closes the page, and keeps the focus so that a second press undoes the first.
+// The label goes when the page opens, so until the pointer moves its place still belongs to the button.
+let heldAt=null
+$('previewToggle').onclick=event=>{
+  slidePreview(!previewRequested)
   $('previewToggle').focus({preventScroll:true})
+  heldAt=previewRequested && event.detail ? event : null
+  $('previewToggle').classList.toggle('held',Boolean(heldAt))
 }
+document.addEventListener('pointermove',event=>{
+  if (!heldAt || Math.hypot(event.clientX-heldAt.clientX,event.clientY-heldAt.clientY)<4) return
+  heldAt=null
+  $('previewToggle').classList.remove('held')
+})
 $('closePreview').onclick=()=>{
   if (review.active) {returnFocus(review.leave());return}
   setPreviewVisibility(false)
@@ -3688,7 +3734,15 @@ function fitAutomaticPreview() {
   if (review.keepsView) return
   if (expandedView) fitPreview(true)
   else if (previewSizing==='default') fitPreferredPreview()
-  else if (previewSizing==='width'||previewSizing==='page') fitPreview(previewSizing==='page')
+  else if (previewSizing==='manual') fitPickedZoom()
+  else fitPreview(previewSizing==='page')
+}
+// Follows a change in the width of the panel, with the same line still at the top.
+function refitPreview(position=capturePreviewPosition()) {
+  if (!previewRequested) return
+  const before=zoom
+  fitAutomaticPreview()
+  if (zoom!==before) restorePreviewPosition(position)
 }
 function themeIsDark() {
   const theme=preferences.theme
@@ -3729,7 +3783,8 @@ function applyPaneWidths(panes=currentPanes()) {
   if (!workspace.clientWidth) return panes
   const set=(name,value)=>panes.compact||!value ? workspace.style.removeProperty(name) : workspace.style.setProperty(name,value+'px')
   set('--outline-width',panes.outline)
-  set('--drawer-size',panes.preview)
+  // A closed page keeps its width, so nothing in it is laid out again while it slides away or comes back.
+  if (previewRequested||panes.compact) set('--drawer-size',panes.preview)
   const share=preferredShare(workspace.clientWidth,panes.outline>0)
   if (Number.isFinite(share)) workspace.style.setProperty('--preview-width',Math.max(20,Math.min(65,share))+'cqw')
   else workspace.style.removeProperty('--preview-width')
@@ -3820,7 +3875,7 @@ function previewExpanded(expanded) {
   const workspace=$('assessmentWorkspace')
   if (expanded===workspace.classList.contains('preview-expanded')) return
   const previousView=expandedView
-  if (expanded) expandedView={zoom,mode:previewSizing,position:capturePreviewPosition()}
+  if (expanded) expandedView={zoom,mode:previewSizing,picked:pickedZoom,position:capturePreviewPosition()}
   else expandedView=null
   workspace.classList.toggle('preview-expanded',expanded)
   syncDrawerInteraction()
@@ -3837,8 +3892,13 @@ function previewExpanded(expanded) {
     requestAnimationFrame(()=>navigatePreviewPage(page))
   } else if (previousView) {
     previewSizing=previousView.mode
+    pickedZoom=previousView.picked
     setZoom(previousView.zoom,false)
-    requestAnimationFrame(()=>restorePreviewPosition(previousView.position))
+    requestAnimationFrame(()=>{
+      // The window may have changed since.
+      fitAutomaticPreview()
+      restorePreviewPosition(previousView.position)
+    })
   }
 }
 function dismissExpandedPreview() {
@@ -3978,31 +4038,38 @@ for (const divider of document.querySelectorAll('.panel-resize')) {
     const panes=applyPaneWidths(currentPanes(isOutline?{outlineWidth:value}:{previewShare:value/total*100}))
     return isOutline?panes.outline:panes.preview/total*100
   }
-  const finish=value=>{
+  const finish=(value,position)=>{
     if (value!==undefined) rememberWorkspace({[isOutline?'outlineWidth':'previewShare']:value})
     applyPaneWidths()
-    if (previewRequested) fitAutomaticPreview()
+    refitPreview(position)
   }
   divider.onpointerdown=event=>{
     divider.setPointerCapture(event.pointerId)
-    const start=event.clientX,before=width()
+    const start=event.clientX,before=width(),position=capturePreviewPosition()
     let value
-    const move=pointer=>{value=size(before+direction*(pointer.clientX-start))}
+    draggingPanel=true
+    const move=pointer=>{
+      value=size(before+direction*(pointer.clientX-start))
+      refitPreview(position)
+    }
     divider.addEventListener('pointermove',move)
     divider.addEventListener('lostpointercapture',()=>{
       divider.removeEventListener('pointermove',move)
-      finish(value)
+      draggingPanel=false
+      finish(value,position)
+      if (previewRequested) paginator.settings()
     },{once:true})
   }
   divider.onkeydown=event=>{
     if (!['ArrowLeft','ArrowRight'].includes(event.key)) return
     event.preventDefault()
-    finish(size(width()+direction*(event.key==='ArrowLeft'?-16:16)))
+    const position=capturePreviewPosition()
+    finish(size(width()+direction*(event.key==='ArrowLeft'?-16:16)),position)
   }
 }
 window.addEventListener('resize',()=>{
   applyPaneWidths()
-  if (previewRequested) fitAutomaticPreview()
+  refitPreview()
 })
 window.addEventListener('pagehide',()=>{mathEditor.finish({reason:'blur'});persist()})
 document.addEventListener('visibilitychange',()=>{if (document.hidden) persist()})

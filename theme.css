@@ -22,23 +22,28 @@
   --ml: 72px;
   --zoom: 1;
 
-  /* Type */
+  /* Type. The interface only. The assessment's own fonts and sizes come from the test's settings.
+     xs   notes, counts and marks         lg   panel titles and the name of the test
+     sm   controls, lists and labels      xl   dialog titles
+     base fields and reading text         2xl  the title of a whole screen
+     md   titles of a group of settings
+     Strong is for titles, medium for things to press, regular for everything else. */
   --font-ui: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-math: "STIX Two Math", "Cambria Math", Georgia, serif;
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 14px;
   --text-md: 15px;
-  --text-lg: 18px;
-  --text-xl: 21px;
-  --text-2xl: 25px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-strong: 600;
-  --tracking-tight: -.022em;
+  --tracking-tight: -.018em;
 
   /* Surfaces, from the backdrop up */
-  --backdrop: linear-gradient(163deg, #d2d5d8 0%, #dadada 34%, #e8d9d1 68%, #f5bda8 92%, #f7ab92 100%);
+  --backdrop: linear-gradient(163deg, #d8dadc 0%, #dedddc 36%, #e6ddd8 68%, #ecd7cd 90%, #eecfc2 100%);
   --bg-canvas: #dcdad9;
   --bg-panel: #f8f6f5;
   --bg-surface: #ffffff;
@@ -99,24 +104,27 @@
   --space-8: 32px;
   /* The gap between panels, and between them and the window. workspace-layout.js uses the same number. */
   --gutter: 10px;
-  --pane-inset: 22px;
+  --pane-inset: 20px;
 
-  /* Shape: the larger the thing, the rounder its corners. Controls that stand alone are pills. */
-  --radius-sm: 8px;
-  --radius-md: 11px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
+  /* Shape: the larger the thing, the rounder its corners.
+     sm tools in a bar   md buttons, fields and rows   lg cards and menus   xl panels and dialogs
+     A pill is only for a screen's main action, the chosen segment, and switches. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
   --radius-pill: 999px;
 
   /* Depth */
   --shadow-xs: 0 1px 2px rgba(58, 40, 30, .07);
-  --shadow-control: 0 0 0 1px rgba(58, 40, 30, .07), 0 1px 2px rgba(58, 40, 30, .07);
-  --shadow-card: 0 0 0 1px rgba(58, 40, 30, .06), 0 2px 8px -3px rgba(58, 40, 30, .09);
-  --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, .7), 0 1px 3px rgba(58, 40, 30, .06), 0 6px 14px -8px rgba(58, 40, 30, .18);
-  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 2px rgba(20, 22, 26, .3), 0 5px 12px -6px rgba(20, 22, 26, .5);
+  --shadow-control: inset 0 0 0 1px rgba(58, 40, 30, .11);
+  --shadow-selected: 0 0 0 1px rgba(58, 40, 30, .06), 0 1px 2px rgba(58, 40, 30, .1);
+  --shadow-card: 0 0 0 1px rgba(58, 40, 30, .06);
+  --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, .6), 0 1px 2px rgba(58, 40, 30, .05), 0 6px 16px -10px rgba(58, 40, 30, .16);
+  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, .14), 0 1px 2px rgba(20, 22, 26, .24);
   --shadow-popover: 0 0 0 1px rgba(58, 40, 30, .08), 0 14px 36px -8px rgba(58, 40, 30, .26), 0 3px 8px rgba(58, 40, 30, .07);
   --shadow-modal: 0 0 0 1px rgba(58, 40, 30, .06), 0 32px 80px -16px rgba(40, 28, 22, .42);
-  --shadow-page: 0 0 0 1px rgba(58, 40, 30, .1), 0 4px 14px -4px rgba(58, 40, 30, .18);
+  --shadow-page: 0 0 0 1px rgba(58, 40, 30, .08), 0 3px 12px -4px rgba(58, 40, 30, .16);
   --scrim: rgba(52, 44, 40, .34);
 
   /* Icons */
@@ -130,22 +138,24 @@
   --ease: cubic-bezier(.2, .7, .3, 1);
   --dur-fast: 130ms;
   --dur-base: 200ms;
+  --dur-panel: 220ms;
 
-  /* The height of an ordinary control */
-  --control-h: 34px;
+  /* The height of an ordinary control, and of the lighter ones beside a title or in a list */
+  --control-h: 32px;
+  --control-sm: 28px;
 
   color-scheme: light;
 }
 
 /* Fingers need larger targets than a mouse pointer. */
 @media screen and (pointer: coarse) {
-  :root { --control-h: 44px; }
+  :root { --control-h: 44px; --control-sm: 44px; }
 }
 
 /* The page and app always set data-theme, following the system unless a theme was chosen. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --backdrop: linear-gradient(163deg, #17191b 0%, #191919 40%, #261d1a 74%, #4b2f26 100%);
+  --backdrop: linear-gradient(163deg, #17191b 0%, #191919 42%, #211c1a 76%, #35271f 100%);
   --bg-canvas: #18191a;
   --bg-panel: #222325;
   --bg-surface: #2b2c2f;
@@ -178,8 +188,9 @@
   --danger-soft: #4a2729;
   --warning: #ffbf78;
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, .3);
-  --shadow-control: 0 0 0 1px rgba(255, 255, 255, .09), 0 1px 2px rgba(0, 0, 0, .3);
-  --shadow-card: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 8px -3px rgba(0, 0, 0, .4);
+  --shadow-control: inset 0 0 0 1px rgba(255, 255, 255, .13);
+  --shadow-selected: 0 0 0 1px rgba(255, 255, 255, .08), 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, .06);
   --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, .055), 0 6px 14px -8px rgba(0, 0, 0, .6);
   --shadow-accent: 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-popover: 0 0 0 1px rgba(255, 255, 255, .1), 0 14px 36px -8px rgba(0, 0, 0, .7);

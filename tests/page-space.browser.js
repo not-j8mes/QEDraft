@@ -5,7 +5,7 @@ import {blank,choose,drag,find,focused,frames,hold,line,lined,mod,open,phone,que
 const sizes=async page=>(await stored(page)).map(({work,height})=>[work,height])
 const spaces=page=>page.locator('#printEditor .working-space').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.height)))
 const label=page=>page.locator('.space-tools .space-size').textContent()
-const zoom=page=>page.locator('#zoomValue').textContent().then(text=>parseInt(text)/100)
+const zoom=page=>page.evaluate(()=>Number(document.documentElement.style.getPropertyValue('--zoom')))
 const arrow=page=>page.evaluate(()=>{
   const pill=document.querySelector('.space-tools'),handle=document.querySelector('#spaceHandle'),box=pill.getBoundingClientRect()
   return {shown:!pill.hidden && getComputedStyle(pill).opacity==='1',x:box.left+box.width/2,y:box.top+box.height/2,

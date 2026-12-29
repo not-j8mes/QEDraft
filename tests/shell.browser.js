@@ -54,24 +54,21 @@ const fit=page=>page.evaluate(()=>{
   if (canvas.measureText('9999').width+18>room+1 || canvas.measureText('Auto').width>room) found.push('marks are clipped')
   return found
 })
-// On wide screens the tab is on the edge of the workspace or of the open page, halfway down,
-// and nothing to write in or press sits under it.
-const tab=page=>page.evaluate(()=>{
-  const tab=document.querySelector('#previewToggle').getBoundingClientRect()
-  const workspace=document.querySelector('#assessmentWorkspace').getBoundingClientRect()
-  const edge=document.querySelector('#previewDrawer').getBoundingClientRect().left
-  const found=Math.abs(tab.right-edge)<=6 && Math.abs((tab.top+tab.bottom-workspace.top-workspace.bottom)/2)<1?[]:['the tab is off the edge']
-  const scroller=document.querySelector('#questionScroll')
-  const before=scroller.scrollTop
-  for (let top=0;top<=scroller.scrollHeight-scroller.clientHeight+40;top+=40) {
-    scroller.scrollTop=top
-    for (const node of document.querySelectorAll('#questionPanel :is(button,input,select,textarea,summary,.ProseMirror)')) {
-      const box=node.getBoundingClientRect()
-      if (node.checkVisibility() && box.right>tab.left && box.left<tab.right && box.top<tab.bottom && box.bottom>tab.top) found.push((node.id||node.textContent||node.tagName)+' is under the tab')
-    }
+// On wide screens the toggle of the printed page is at the far end of a header, inside it, and covers nothing.
+// Its icon is at the same place whether the page is open or closed.
+const toggle=page=>page.evaluate(()=>{
+  const box=node=>node.getBoundingClientRect()
+  const button=document.querySelector('#previewToggle'),open=button.getAttribute('aria-expanded')==='true'
+  const edge=box(button),panel=box(document.querySelector(open?'#pdfPreview':'#questionPanel'))
+  const header=document.querySelector(open?'.preview-heading':'#questionPanel > .panel-heading')
+  const found=[]
+  if (Math.abs(panel.right-edge.right-10)>.5 || edge.left<panel.left || edge.top<box(header).top || edge.bottom>box(header).bottom) found.push('the toggle is outside its header')
+  for (const node of header.querySelectorAll('h2,button,input,p,#questionTrail')) {
+    const other=box(node)
+    if (node.checkVisibility() && other.right>edge.left+.5 && other.left<edge.right-.5 && other.top<edge.bottom-.5 && other.bottom>edge.top+.5) found.push((node.id||node.textContent)+' is under the toggle')
   }
-  scroller.scrollTop=before
-  return [...new Set(found)]
+  const icon=box(button.querySelector('svg'))
+  return {found,icon:[icon.left,icon.top,icon.width]}
 })
 const widths=page=>page.evaluate(()=>({
   workspace:document.querySelector('#assessmentWorkspace').clientWidth,
@@ -97,7 +94,8 @@ try {
       // One way to open the printed page in each mode.
       const openers=await page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible').count()
       assert.equal(openers,1,`${width} openers`)
-      if (!compact) assert.deepEqual(await tab(page),[],`${width} tab`)
+      const closed=!compact && await toggle(page)
+      if (closed) assert.deepEqual(closed.found,[],`${width} toggle`)
       const opener=page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible')
       await opener.focus()
       await page.keyboard.press('Enter')
@@ -109,11 +107,13 @@ try {
         const {workspace,outline,editor,preview,reported}=await widths(page)
         assert(Math.abs(outline+editor+preview+40-workspace)<1,JSON.stringify({outline,editor,preview,workspace}))
         assert(Math.abs(reported[0][0]-outline)<=1 && Math.abs(reported[1][0]-preview)<=1,JSON.stringify(reported))
-        assert.deepEqual(await tab(page),[],`${width} tab with the page open`)
+        const opened=await toggle(page)
+        assert.deepEqual(opened.found,[],`${width} toggle with the page open`)
+        assert.deepEqual(opened.icon,closed.icon,`${width} the toggle moved`)
         if (width===951) assert.deepEqual([outline,editor,preview].map(Math.round),[181,400,330])
       }
       assert.deepEqual(await fit(page),[],`${width} with the page open`)
-      // The tab closes what it opened. A page that fills the screen has a close button instead.
+      // The toggle closes what it opened. A page that fills the screen has a close button instead.
       if (compact) await page.locator('#closePreview').focus()
       await page.keyboard.press('Enter')
       assert.equal(await visible(page,'#pdfPreview'),false,`${width} closes`)

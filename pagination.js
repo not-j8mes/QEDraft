@@ -174,6 +174,12 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
       return band
     })
   }
+  // Draws the pages at another size as they are, for every step of a drag. `settings` then lays them out again, which
+  // settles the rounding: a few pixels at most.
+  function scale() {
+    // Set here, only the pages have to be styled again.
+    viewport.style.setProperty('--zoom',String(getZoom()/100))
+  }
   function settings() {
     const page=getPage()
     ;[width,height]=pageSizes[page.paper]
@@ -187,6 +193,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     for (const [name,value] of Object.entries({pw:width,ph:height,mt:bodyTop,mr:page.right,mb:bodyBottom,ml:page.left}))
       style.setProperty('--'+name,value+'px')
     style.setProperty('--zoom',getZoom()/100)
+    viewport?.style.removeProperty('--zoom')
     document.querySelector('#pageHint').textContent=page.paper+' · '+page.orientation
     root.style.tabSize=page.tab+'px'
     measureRoot.style.tabSize=page.tab+'px'
@@ -657,7 +664,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
   root.addEventListener('asset-ready',schedule)
   viewport?.addEventListener('scroll',updateStatus,{passive:true})
   document.fonts.addEventListener('loadingdone',schedule)
-  return {settings,schedule,layout,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
+  return {settings,scale,schedule,layout,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
     cancelAnimationFrame(frameId)
     window.removeEventListener('beforeprint',preparePrint)
     root.removeEventListener('load',schedule,true)

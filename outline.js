@@ -5,7 +5,8 @@ import {ChevronDown,ChevronRight,GripVertical,MoreHorizontal} from 'lucide'
 
 export function questionText(question,schema) {
   const doc=schema.nodeFromJSON(question.content)
-  const text=doc.textContent.trim().replace(/\s+/g,' ')
+  // A space between paragraphs, so the last word of one never runs into the first of the next.
+  const text=doc.textBetween(0,doc.content.size,' ').trim().replace(/\s+/g,' ')
   if (text) return text.slice(0,75)
   let label=''
   doc.descendants(node=>{
@@ -18,14 +19,17 @@ export function questionText(question,schema) {
   })
   return label.slice(0,75)||(question.children.length?'Question group':'Untitled question')
 }
+// A long rule to write on would push everything after it out of sight in the list.
+const shortRules=text=>text.replace(/_{4,}/g,'___')
 export function presentQuestion(container,question,schema) {
   const doc=schema.nodeFromJSON(question.content)
   let remaining=75, hasText=false, firstExpression=''
   const pieces=[]
   doc.descendants(node=>{
     if (remaining<=0) return false
+    if (node.isTextblock && pieces.length) pieces.push(document.createTextNode(' '))
     if (node.isText) {
-      const text=node.text.replace(/\s+/g,' ').slice(0,remaining)
+      const text=shortRules(node.text.replace(/\s+/g,' ')).slice(0,remaining)
       if (text.trim()) hasText=true
       const equation=pieces.at(-1)
       const punctuation=equation?.classList?.contains('outline-equation-unit') && text.match(/^[)\]}.,;:!?]+/)
@@ -49,7 +53,7 @@ export function presentQuestion(container,question,schema) {
       pieces.push(unit)
     }
   })
-  if (!firstExpression) {container.textContent=questionText(question,schema);return}
+  if (!firstExpression) {container.textContent=shortRules(questionText(question,schema));return}
   if (!hasText) {
     const accessible=element('span','sr-only','Equation: '+firstExpression)
     const describe=runtime=>{
@@ -144,7 +148,7 @@ export function renderOutline({
       refreshStats()
     }
     heading.dataset.sectionId=section.id
-    heading.append(toggle,name,element('span','',`${formatMarks(summary.sections.get(section.id).total)} marks`))
+    heading.append(toggle,name,element('span','section-marks',`${formatMarks(summary.sections.get(section.id).total)} marks`))
     dropTarget(heading,{place:{sectionId:section.id,parentId:null,anchorId:null},preview:previewMove,move:moveQuestion})
     part.append(heading)
     if (!section.questions.length && documentSections.length>1) {
@@ -169,7 +173,7 @@ export function renderOutline({
       const {question,label,level}=item
       const row=element('div','outline-row')
       row.draggable=true
-      row.style.paddingLeft=(level-1)*20+'px'
+      row.style.setProperty('--level',level-1)
       row.setAttribute('aria-current',question.id===selectedId)
       row.dataset.question=question.id
       row.dataset.level=level
@@ -189,7 +193,6 @@ export function renderOutline({
       const marks=element('small','',String(formatMarks(questionMarks(question).total)))
       const issue=markIssue(question)
       marks.title=issue||marks.textContent+' marks'
-      marks.dataset.unit=marks.textContent==='1'?' mark':' marks'
       marks.classList.toggle('mark-warning',Boolean(issue))
       const expand=element('button','outline-expand')
       expand.append(interfaceIcon(collapsedQuestions.has(question.id)?ChevronRight:ChevronDown,14))
