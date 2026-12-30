@@ -97,6 +97,22 @@ test('end marks follow all prompt paragraphs and inline equations before diagram
   assert.equal(childOut.content[0].content.at(-1).type,'assessmentMark')
 })
 
+test('a diagram-first or grouped prompt receives one parent mark before its structure',()=>{
+  for (const blocks of [[{type:'diagram',attrs:{height:120}}],[]]) {
+    const question=freshQuestion({type:'doc',content:blocks})
+    question.marks=3
+    question.children.push(freshQuestion(doc(text('Part'))))
+    const data=dataFor(question)
+    data.markDisplay=[{enabled:true,format:1,placement:'end'}]
+    const before=structuredClone(data)
+    const out=composeAssessment(data),parent=out.content[0]
+    assert.equal(parent.content[0].content.filter(node=>node.type==='assessmentMark').length,1)
+    assert.equal(parent.content[1].type,blocks.length?'diagram':'subquestionRow')
+    assert.deepEqual(composeAssessment(data),out)
+    assert.deepEqual(data,before)
+  }
+})
+
 test('marks accept blank and 0 to 9999, and nothing else',()=>{
   for (const [text,value] of /** @type {[string,number|null][]} */ ([['',null],['0',0],['0.125',.125],['9999',9999]])) assert.deepEqual(readMarks(text),{value})
   for (const text of ['-1','10000','abc','Infinity']) assert.match(readMarks(text).error||'',/0 to 9999/)

@@ -57,6 +57,16 @@ test('a move takes the family along and lands before, after or at the end',()=>{
   moveInAssessment(data,{id:'A1bi',sectionId:'Part A',anchorId:'A2',side:'before'})
   assert.deepEqual(order(data)[0],['A1bi',['A2',[['A2a',['A2ai']]]]])
 })
+test('moving a part recomputes sibling indices and repeated-label descriptions',()=>{
+  const data=make(section('Shared',question('one',question('a'),question('b'))),section('Shared',question('two')))
+  const [a,b]=data.sections[0].questions[0].children
+  a.start=b.start=1
+  const descriptions=()=>indexQuestions(data).rows.filter(row=>row.level===2).map(row=>[row.id,row.index,row.description])
+  const label='Shared (section 1), Question 1 part a, item 1 of 1, '
+  assert.deepEqual(descriptions(),[['a',0,label+'1 of 2'],['b',1,label+'2 of 2']])
+  moveInAssessment(data,{id:'b',parentId:'one',anchorId:'a'})
+  assert.deepEqual(descriptions(),[['b',0,label+'1 of 2'],['a',1,label+'2 of 2']])
+})
 test('staying in place is not a change',()=>{
   const data=sample(),before=structuredClone(data)
   for (const move of [

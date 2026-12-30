@@ -13,9 +13,9 @@ export function createSetupPanels({
 }) {
   function liveFields(panel,definitions,callback) {
     panel.append(fields(definitions,true))
-    const apply=()=>{
+    const apply=event=>{
       if (!panel.checkValidity()) return
-      callback(new FormData(panel))
+      callback(new FormData(panel),event.target.name)
     }
     explainInvalid(panel)
     panel.addEventListener('input',apply)
@@ -109,12 +109,22 @@ export function createSetupPanels({
       num('size','Text size (pt)',data.size,6,36),
       num('mathScale','Size of equations (% of the text)',cleanPrintStyle(data.printStyle).mathScale,80,180),
       num('tab','Space for each Tab (inches)',+(getDocument().page.tab/96).toFixed(2),.125,2.39,'any'),
-    ],form=>{
-      data.font=form.get('font')
-      data.size=Number(form.get('size'))
-      data.printStyle={...cleanPrintStyle(data.printStyle),mathScale:Number(form.get('mathScale'))}
+    ],(form,key)=>{
+      const value=form.get(key)
+      if (key==='tab') {
+        const tab=Number(value)*96
+        if (Math.abs(tab-getDocument().page.tab)>0.000001) pageChanged({tab})
+        return
+      }
+      if (key==='mathScale') {
+        if (Number(value)===cleanPrintStyle(data.printStyle).mathScale) return
+        data.printStyle={...data.printStyle,mathScale:Number(value)}
+      } else if (key==='font' || key==='size') {
+        const next=key==='size'?Number(value):value
+        if (data[key]===next) return
+        data[key]=next
+      } else return
       applyAssessmentStyle()
-      pageChanged({tab:Number(form.get('tab'))*96})
       updateAssessment()
     })
   }

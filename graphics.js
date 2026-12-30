@@ -24,7 +24,9 @@ function svgElement(tag, attrs, value) {
   if (value !== undefined) element.textContent = value
   return element
 }
-export function validateGraphic(spec) {
+export function validateGraphicBounds(spec) {
+  if (typeof spec.expression!=='string' || spec.expression.length>180)
+    throw fieldError('Use a function of up to 180 characters.','expression')
   if (!graphicKinds.includes(spec.kind)) throw fieldError('Choose what to draw.','kind')
   const numbers = ['width','height','xmin','xmax','ymin','ymax','step','sides','angle']
   const unusable = numbers.find(key => !Number.isFinite(spec[key]))
@@ -39,10 +41,22 @@ export function validateGraphic(spec) {
     throw fieldError('Make the axis numbers go up by more. An axis can have up to 80 steps.','step')
   if (spec.sides < 3 || spec.sides > 12 || !Number.isInteger(spec.sides)) throw fieldError('Use 3 to 12 sides.','sides')
   if (spec.angle < 10 || spec.angle > 170) throw fieldError('Use an angle from 10 to 170 degrees.','angle')
+}
+export function validateGraphic(spec) {
+  validateGraphicBounds(spec)
   if (spec.kind === 'Function graph') {
     const expression = parseFunction(spec.expression)
     if (!expression.isValid || expression.symbols.some(symbol => !['x','Pi','ExponentialE','ImaginaryUnit'].includes(symbol)))
       throw fieldError('Enter a valid function of x, such as x^2 or \\sin(x).','expression')
+  }
+}
+export function functionSampler(source,min,max) {
+  const expression=parseFunction(source)
+  return x=>{
+    try {
+      const {re,im}=expression.subs({x}).N()
+      return im===0 && Number.isFinite(re) && re>=min && re<=max ? re : null
+    } catch {return null}
   }
 }
 export function drawGraphic(spec) {
@@ -95,12 +109,12 @@ export function drawGraphic(spec) {
       label(right+10,axisY+4,spec.xLabel)
     }
     if (kind === 'Function graph') {
-      const expression = parseFunction(spec.expression)
+      const sample = functionSampler(spec.expression,ymin,ymax)
       let d = '', previous = null
       for (let i=0;i<=180;i++) {
         const x=xmin+(xmax-xmin)*i/180
-        const y=expression.subs({x}).N().re
-        if (!Number.isFinite(y) || y < ymin || y > ymax) { previous=null; continue }
+        const y=sample(x)
+        if (y===null) { previous=null; continue }
         d += `${previous === null || Math.abs(y-previous)>(ymax-ymin)*.45 ? 'M' : 'L'}${X(x).toFixed(2)} ${Y(y).toFixed(2)} `
         previous=y
       }

@@ -34,6 +34,46 @@ const stored=page=>page.evaluate(()=>{
 const saved=page=>page.waitForFunction(()=>document.querySelector('#saveState').dataset.state==='saved')
 
 const checks=[
+  async()=>{ // Typography keeps inherited part gaps and the exact tab width
+    const page=await start(),row=printed(page).locator('.subquestion-row').first()
+    await saved(page)
+    const empty={type:'doc',content:[{type:'paragraph'}]}
+    const question=value=>({content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:value}]}]},
+      answer:empty,scheme:empty,children:[]})
+    const parent={...question('Parent'),children:[question('First part'),question('Second part')]}
+    const action=name=>page.evaluate(name=>document.querySelector(`[data-action="${name}"]`).click(),name)
+    const load=async(buffer,title)=>{
+      await action('import')
+      await page.locator('#fileInput').setInputFiles({name:'spacing.qedraft',mimeType:'application/json',buffer})
+      await page.waitForFunction(title=>document.querySelector('#docName').value===title,title)
+      await saved(page)
+    }
+    for (const [gap,px] of [[undefined,24],[0,0],[9,12]]) {
+      const title='Spacing '+(gap??'inherited')
+      await load(Buffer.from(JSON.stringify({format:'qedraft',version:1,title,doc:empty,page:{tab:51.123},assessment:{
+        preface:[],subquestionDefaults:{preset:'stacked',rowGap:24},printStyle:{subquestionGap:gap},
+        sections:[{title:'',questions:[parent]}],
+      }})),title)
+      assert.equal(await row.evaluate(node=>node.style.marginBottom),px+'px')
+      await open(page,'typography')
+      await page.locator('[name=font]').selectOption('Georgia')
+      await saved(page)
+      assert.equal((await stored(page)).page.tab,51.123)
+      assert.equal((await stored(page)).assessment.printStyle.subquestionGap,gap)
+      await page.locator('#backToQuestion').click()
+      const download=page.waitForEvent('download')
+      await action('export')
+      const contents=await (await download).createReadStream()
+      const chunks=[]
+      for await (const chunk of contents) chunks.push(chunk)
+      await action('new')
+      await page.waitForFunction(title=>document.querySelector('#docName').value!==title,title)
+      await load(Buffer.concat(chunks),title)
+      assert.equal(await row.evaluate(node=>node.style.marginBottom),px+'px')
+    }
+    await page.context().close()
+  },
+
   async()=>{ // Looking through every panel changes nothing, and offers nothing to undo
     const page=await start()
     await saved(page)

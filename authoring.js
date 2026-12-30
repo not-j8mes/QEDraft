@@ -259,14 +259,8 @@ export function composeAssessment(data,draft) {
         const structural=source.findIndex(block=>!['paragraph','heading','equationBlock'].includes(block?.type))
         const prompt=structural<0?source:source.slice(0,structural)
         const after=structural<0?[]:source.slice(structural)
-        const promptEnd=prompt.findLastIndex(block=>['paragraph','heading','equationBlock'].includes(block?.type))
-        if (promptEnd>=0) {
-          appendMark(prompt,total,format,placement)
-          children.push(...prompt,...after,...tail)
-        } else {
-          appendMark(prompt,total,format,placement)
-          children.push(...prompt,...after,...tail)
-        }
+        appendMark(prompt,total,format,placement)
+        children.push(...prompt,...after,...tail)
       } else appendMark(children,total,format,placement)
     }
     if (work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,height))}})

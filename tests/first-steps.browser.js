@@ -55,7 +55,7 @@ const checks=[
     assert.equal(await visible(page,'#firstSteps'),false)
     assert.equal(await visible(page,'#questionNavigation'),true)
     await act(page,'new')
-    assert.equal(await page.locator('#questionStatus').textContent(),'1 question')
+    await page.locator('#questionStatus').getByText('1 question',{exact:true}).waitFor()
     assert.equal(await visible(page,'#firstSteps'),false)
     await page.reload()
     await page.locator('#editor .ProseMirror').waitFor()

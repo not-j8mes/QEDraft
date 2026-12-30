@@ -117,6 +117,7 @@ try {
       await page.locator('[data-question]').first().locator('.outline-select').click({button:'right'})
       await page.getByRole('menuitem',{name:'Save to question bank…'}).click()
       await page.locator('#modalApply').click()
+      await page.locator('#modalBackdrop').waitFor({state:'hidden'})
       await run(page,'new')
       await page.evaluate(()=>document.querySelector('#openBank').click())
       await page.locator('#modalApply').click()
@@ -169,6 +170,54 @@ try {
       assert.match(notice,/4 pictures from other websites were left out\./)
       assert.match(xml,/Picture left out: one/)
       assert.doesNotMatch(xml,/<w:drawing>/)
+      await context.close()
+    },
+    async()=>{ // Plain HTML paste and drop block remote requests before rendering
+      const {context,outside,page}=await start()
+      const prompt=page.locator('#editor .ProseMirror')
+      await prompt.fill('Prompt')
+      const transfer=(kind,html)=>prompt.evaluate((node,{kind,html})=>{
+        const data=new DataTransfer()
+        data.setData('text/html',html)
+        if (kind==='paste') node.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+        else {
+          const box=node.querySelector('p').getBoundingClientRect()
+          node.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true,clientX:box.x+8,clientY:box.y+8}))
+        }
+      },{kind,html})
+      await transfer('paste','<img src="http://pictures.test/cancel.png"><svg></svg>')
+      await page.locator('#modalCancel').click()
+      assert.equal((await stored(page))?.documents[0]?.picturesBlocked,undefined)
+      await transfer('paste','<img src="http://pictures.test/paste.png" alt="Pasted">')
+      await transfer('drop','<img src="http://pictures.test/drop.png" alt="Dropped">')
+      await page.waitForFunction(()=>document.querySelectorAll('#editor img[data-remote-src]').length===2)
+      await saved(page)
+      await page.reload()
+      await page.locator('#pictureWarning').waitFor()
+      await page.locator('#previewToggle').click()
+      const {xml}=await word(page)
+      assert.match(xml,/Picture left out: Pasted/)
+      assert.match(xml,/Picture left out: Dropped/)
+      assert.deepEqual(outside,[])
+      await page.locator('#showPictures').click()
+      await page.waitForFunction(()=>document.querySelectorAll('#editor img[src^="http://pictures.test/"]').length===2)
+      assert.deepEqual([...new Set(outside)].sort(),['/drop.png','/paste.png'])
+      await context.close()
+    },
+    async()=>{ // A bad body or stalled remote fetch does not cancel a Word download
+      const {context,page}=await start()
+      await page.route('http://pictures.test/bad.png',route=>route.fulfill({contentType:'text/plain',body:'not an image'}))
+      await page.route('http://pictures.test/stalled.png',route=>{
+        if (route.request().resourceType()!=='fetch') return route.fulfill({contentType:'image/png',body:png})
+        // Keep the fetch pending until the exporter aborts it.
+      })
+      await importFile(page,file({preface:[],questions:[question(text('Pictures'),image('bad'),image('stalled'),image('valid'))]}))
+      await page.locator('#showPictures').click()
+      const {xml,notice}=await word(page)
+      assert.equal(xml.match(/Picture left out:/g).length,2)
+      assert.equal(xml.match(/<w:drawing>/g).length,1)
+      assert.match(notice,/2 pictures from other websites were left out/)
+      assert.equal(await page.locator('[data-action=exportWord]').first().isEnabled(),true)
       await context.close()
     },
     async()=>{ // Tests already in this browser keep showing their pictures

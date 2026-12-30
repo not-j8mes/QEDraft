@@ -33,7 +33,7 @@ import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,Equatio
 import {categories,cleanPrintStyle,fonts,pageSizes,titleSpecs} from './model.js'
 import {drawGraphic,drawWork,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
 import {hiddenPicture,pictureSource,shrinkSource} from './images.js'
-import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadLibrary,loadPreferences,libraryRecovery,storageKey,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
+import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadLibrary,loadPreferences,libraryRecovery,markLibraryCleared,nativeLimit,savedDocument,storageKey,withLibraryLock,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
 import {createAnswerPanel} from './answer-panel.js'
 import {answerDoc,canWriteAnswer} from './answer-key.js'
@@ -154,6 +154,10 @@ let advancedPropertiesOpen=false
 const runningFields=()=>({course:active.assessment.titleFields?.courseCode||'',title:active.assessment.titleFields?.assessmentTitle||active.title,date:new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(new Date())})
 // Everything that leaves the open equation asks here first, before it changes anything.
 const finishEditing=reason=>{
+  if (instructionsDraft) {
+    $('setupContent').querySelector('.instructions-choice button')?.focus()
+    return false
+  }
   pageOverlay.cancel()
   return mathEditor.finish({reason})
 }
@@ -177,22 +181,29 @@ let saveProblem=''
 // Instructions typed over formatted ones wait here until the teacher accepts the plain text.
 let instructionsDraft=false
 // A test stays as it is on screen while a dialog, equation or review is using it.
-const busyTest=()=>dialog.open || review.active || mathEditor.hasDraft() ? active.id : undefined
+const busyTest=()=>(instructionsDraft || dialog.open || review.active || mathEditor.hasDraft()) ? active.id : undefined
+let pendingConflict=null
 function applyMerge({updated,removed,copies}) {
-  if (copies.includes(active.id)) {
+  const test=active
+  const affected=new Set([...updated,...removed])
+  for (const item of new Set([...library.documents,...(library.deleted||[]),test])) {
+    if (!affected.has(item.id)) continue
+    history.reset(item)
+    selectionByTest.delete(item)
+    if (item.assessment) for (const {question} of entries(item.assessment)) selectionByQuestion.delete(question.id)
+  }
+  if (copies.includes(test.id)) {
+    pendingConflict=test
     testName.show()
     paginator.settings()
-    notify(`This test was also changed in another tab. Both versions are saved. This one is now “${active.title}”.`,null,12000)
-  } else if (removed.length || updated.includes(active.id)) queueMicrotask(()=>{
-    if (activeDirty || transientDrafts.has(active)) return
-    if (!library.documents.includes(active)) {
-      const title=active.title
-      switchDocument(library.documents.find(item=>!item.template)||newDraft(),false)
-      notify(`“${title}” was deleted in another tab.`,null,12000)
-    } else if (updated.includes(active.id)) {
+  } else if (removed.includes(test.id) || updated.includes(test.id)) queueMicrotask(()=>{
+    if (active!==test || activeDirty || transientDrafts.has(test)) return
+    if (!library.documents.includes(test)) {
+      showDocument(library.documents.find(item=>!item.template)||newDraft(),false)
+      notify(`“${test.title}” was deleted in another tab.`,null,12000)
+    } else {
       const writing=$('questionEditors').contains(document.activeElement) || $('teacherAnswer').contains(document.activeElement)
-      history.reset(active)
-      switchDocument(active,false)
+      showDocument(test,false)
       if (writing) editor.view.focus()
       notify('Updated with changes from another tab.')
     }
@@ -202,7 +213,17 @@ function showSaveProblem(message) {
   saveProblem='Changes unsaved'
   feedback.refresh()
   $('saveProblem').hidden=false
-  $('retrySave').hidden=false
+  $('retrySave').hidden=Boolean(libraryRecovery(library).error)
+  if (dialog.open) {
+    const body=$('modalBody')
+    let note=body.querySelector('.dialog-save-problem')
+    if (!note) {
+      note=element('p','dialog-save-problem mark-warning')
+      note.setAttribute('role','status')
+      body.append(note)
+    }
+    note.textContent=libraryRecovery(library).error ? message : 'Changes unsaved. Try saving again.'
+  }
   $('saveProblemMessage').textContent=message
 }
 const freeRoom=()=>library.deleted?.length
@@ -220,21 +241,34 @@ function checkRoom() {
   $('storageWarning').hidden=!low
   if (low) $('storageMessage').textContent='This browser’s storage is almost full. Save copies of the tests you want to keep. '+freeRoom()
 }
-function persist() {
+let pendingCommits=0
+const clearedMessage='Saved tests were cleared from this browser. Choose Try saving again to keep the ones open here.'
+const unreadableMessage=()=>libraryRecovery(library).raw===null
+  ? 'Saved tests could not be read. Reload once browser storage is available.'
+  : 'Saved tests could not be read. Download the recovery file, then reload after repairing browser storage.'
+function commitNow(retry=false) {
   clearTimeout(saveTimer)
-  if (!activeDirty && !libraryDirty) return !libraryRecovery(library).error
+  const recovery=libraryRecovery(library)
+  if (instructionsDraft) return false
+  if (recovery.cleared && !retry) {showSaveProblem(clearedMessage);return false}
+  if (!activeDirty && !libraryDirty && !retry) return !recovery.error && !saveProblem
   try {
-    const merged=saveLibrary(library,{hold:busyTest()})
+    const merged=saveLibrary(library,{hold:busyTest(),retry})
     activeDirty=libraryDirty=false
     saveProblem=''
     feedback.refresh()
     $('saveProblem').hidden=true
     applyMerge(merged)
+    $('modalBody').querySelector('.dialog-save-problem')?.remove()
+    if (pendingConflict) {
+      notify(`This test was also changed in another tab. Both versions are saved. Your version is “${pendingConflict.title}”.`,null,12000)
+      pendingConflict=null
+    }
     checkRoom()
     return true
   } catch (error) {
-    showSaveProblem(libraryRecovery(library).error
-      ? 'Saved tests could not be read. Automatic saving is paused.'
+    showSaveProblem(recovery.cleared ? clearedMessage : recovery.error
+      ? unreadableMessage()
       : isFull(error)
       ? 'This browser’s storage is full, so your latest changes aren’t saved. Keep this tab open and save a copy to this computer. '+freeRoom()
       : 'Your latest changes haven’t been saved. Keep this tab open.')
@@ -242,11 +276,25 @@ function persist() {
     return false
   }
 }
-function syncOtherTabs() {
-  if (libraryRecovery(library).error) return
-  if (activeDirty || libraryDirty) {persist();return}
-  try {applyMerge(syncLibrary(library,{hold:busyTest()}))}
-  catch {showSaveProblem('The saved tests could not be read after a change in another tab. Save a copy to this computer to keep this test.')}
+function persist(retry=false) {
+  clearTimeout(saveTimer)
+  if (!retry && !activeDirty && !libraryDirty) return Promise.resolve(commitNow())
+  pendingCommits++
+  return withLibraryLock(()=>commitNow(retry)).catch(()=>{
+    showSaveProblem('Your latest changes haven’t been saved. Keep this tab open.')
+    return false
+  }).finally(()=>{pendingCommits--})
+}
+function syncOtherTabs(flush=true) {
+  if (libraryRecovery(library).error) return false
+  if (instructionsDraft && (activeDirty || libraryDirty)) return false
+  if (flush && (activeDirty || libraryDirty)) return persist()
+  try {applyMerge(syncLibrary(library,{hold:busyTest()}));return true}
+  catch {
+    showSaveProblem(libraryRecovery(library).cleared ? clearedMessage :
+      'The saved tests could not be read after a change in another tab. Save a copy to this computer to keep this test.')
+    return false
+  }
 }
 // Moves with every change to the open test, so work that takes a while can tell whether it is still about this version.
 let editRevision=0
@@ -263,6 +311,7 @@ function saveSoon(group=null,record=true) {
     library.active=active.id
   }
   active.updated=Date.now()
+  active.revision=crypto.randomUUID()
   activeDirty=true
   feedback.refresh()
   showSetupUndo()
@@ -274,8 +323,8 @@ function saveLibraryChange() {
   feedback.refresh()
   return persist()
 }
-function canSwitchTest() {
-  if (activeDirty && !persist()) {
+async function canSwitchTest() {
+  if ((activeDirty || libraryDirty || pendingCommits) && !await persist()) {
     $('saveProblem').scrollIntoView({block:'nearest'})
     return false
   }
@@ -296,18 +345,18 @@ window.addEventListener('afterprint',()=>{
   renderPreview()
 })
 window.addEventListener('beforeunload',event=>{
-  if (!activeDirty && !libraryDirty && !mathEditor.hasPendingChanges()) return
+  if (!activeDirty && !libraryDirty && !instructionsDraft && !mathEditor.hasPendingChanges()) return
   event.preventDefault()
   event.returnValue=''
 })
 window.addEventListener('storage',event=>{
   if (event.key!==storageKey && event.key!==null) return
   if (event.newValue!==null) {syncOtherTabs();return}
-  if (!library.documents.length) return
-  libraryDirty=true
-  showSaveProblem('Saved tests were cleared from this browser. Choose Try saving again to keep the ones open here.')
+  if (event.key===null && libraryRecovery(library).raw===null) return
+  markLibraryCleared(library)
+  showSaveProblem(clearedMessage)
 })
-window.addEventListener('focus',syncOtherTabs)
+window.addEventListener('focus',()=>syncOtherTabs())
 dialog.addEventListener('close',()=>{
   syncOtherTabs()
   if (foundInstructions) {
@@ -336,13 +385,6 @@ const SmartImage=Image.extend({
     const {src}=HTMLAttributes
     return ['img',active.picturesBlocked && isRemote(src) ? {...HTMLAttributes,src:hiddenPicture,'data-remote-src':src} : HTMLAttributes]
   },
-  // A picture copied while it was hidden stays hidden where it is pasted.
-  addProseMirrorPlugins() {
-    return [new Plugin({props:{transformPastedHTML(html) {
-      if (/\sdata-remote-src=/i.test(html)) active.picturesBlocked=true
-      return html
-    }}})]
-  },
 }).configure({allowBase64:true})
 const onMac=/Mac|iPhone|iPad/.test(navigator.platform)
 const shortcuts=createShortcuts({
@@ -356,10 +398,11 @@ const shortcuts=createShortcuts({
   pagebreak:()=>actions.pagebreak(),
   undo:()=>{changeHistory('undo');return true},redo:()=>{changeHistory('redo');return true},
   find:()=>actions.find(),new:()=>actions.new(),open:()=>actions.open(),print:()=>actions.print(),
-  save:()=>{
+  save:async()=>{
     // An equation that cannot be finished stays open and unsaved. Everything else is still worth saving.
     const finished=finishEditing('save')
-    if (persist() && finished && !transientDrafts.has(active)) notify('Saved in this browser.')
+    const test=active
+    if (await persist() && finished && active===test && !transientDrafts.has(test)) notify('Saved in this browser.')
   },
 },{mac:onMac,enabled:id=>id!=='marks' || Boolean(currentEntry())})
 // The Marks box being typed in: the one in the heading, or the one beside a part.
@@ -455,15 +498,16 @@ $('hideSteps').onclick=()=>{
 function refreshStats() {
   if (!preview) return
   refreshPictureWarning()
-  const {rows:positions,sections}=indexQuestions(active.assessment)
+  const questionIndex=indexQuestions(active.assessment)
+  const {rows:positions,sections,byId,byQuestion}=questionIndex
   const questions=positions.filter(item=>item.level===1)
   const count=questions.length
   const summary=totals(active.assessment)
   $('questionStatus').textContent=`${count} ${count===1?'question':'questions'}`
   $('marksStatus').textContent=`${formatMarks(summary.total)} marks`
-  const current=positions.find(item=>item.question.id===selectedId)
+  const current=byId.get(selectedId)
   const root=current?.root
-  renderQuestionEditors(positions,root)
+  renderQuestionEditors(byQuestion,root)
   answers.sync(current)
   $('selectedQuestion').textContent=current ? current.heading : 'Select a question'
   const index=questions.indexOf(root)
@@ -516,20 +560,20 @@ function refreshStats() {
     },
   })
   renderQuestionProperties(current)
-  renderNumberProblem(current)
+  renderNumberProblem(current,positions)
   $('openBank').title=library.questionBank?.length?'Insert a question you saved':'No saved questions yet'
-  updateCheckStatus()
-  if (previewRequested) review.renderSummary()
+  updateCheckStatus(questionIndex)
+  if (previewRequested) review.renderSummary(questionIndex)
 }
 const questionText=question=>outlineQuestionText(question,editor.schema)
 let contextCount=0
-function renderQuestionEditors(positions,root) {
+function renderQuestionEditors(byQuestion,root) {
   const host=$('questionEditors')
   const family=[]
   function visit(entry) {
     family.push(entry)
     for (const child of entry.question.children) {
-      const next=positions.find(item=>item.question===child)
+      const next=byQuestion.get(child)
       if (next) visit(next)
     }
   }
@@ -612,7 +656,7 @@ function renderQuestionEditors(positions,root) {
         editPartMarks(question,label)
       }
     }
-    const prompt=question?.children.length?'Directions for all the parts (optional)':index===0&&positions.length===1?'Type your first question here.':part?'Type this part here.':'Type the question here.'
+    const prompt=question?.children.length?'Directions for all the parts (optional)':index===0&&byQuestion.size===1?'Type your first question here.':part?'Type this part here.':'Type the question here.'
     view.editor.view.dom.dataset.placeholder=view.editor.isEmpty?prompt:''
     view.editor.view.dom.setAttribute('aria-placeholder',prompt)
     view.editor.view.dom.setAttribute('aria-describedby',view.context.id)
@@ -682,20 +726,20 @@ function editPartMarks(question,label) {
 }
 // The question being written is only counted once the teacher pauses or leaves it, so a half-typed one is not a problem.
 let checkTimer,checkedQuestion
-function renderCheckStatus(includeCurrent) {
+function renderCheckStatus(includeCurrent,index=undefined) {
   clearTimeout(checkTimer)
   checkedQuestion=selectedId
   showWordLimits()
   const button=$('checkStatus')
-  const issues=review.checks().filter(({severity,questionId})=>severity==='warning' && (includeCurrent || !questionId || questionId!==selectedId))
-  button.hidden=!issues.length || (Boolean(currentEntry()) && !$('editorEmpty').hidden)
+  const issues=review.checks(index).filter(({severity,questionId})=>severity==='warning' && (includeCurrent || !questionId || questionId!==selectedId))
+  button.hidden=!issues.length || (Boolean(index ? index.byId.get(selectedId) : currentEntry()) && !$('editorEmpty').hidden)
   const label=issues.length+' '+(issues.length===1?'item':'items')+' to check'
   if (button.textContent!==label) button.textContent=label
 }
-function updateCheckStatus() {
+function updateCheckStatus(index=undefined) {
   const writing=$('questionEditors').contains(document.activeElement)
-  if (!writing) {renderCheckStatus(true);return}
-  if (checkedQuestion!==selectedId) renderCheckStatus(false)
+  if (!writing) {renderCheckStatus(true,index);return}
+  if (checkedQuestion!==selectedId) renderCheckStatus(false,index)
   clearTimeout(checkTimer)
   checkTimer=setTimeout(()=>renderCheckStatus(true),500)
 }
@@ -734,9 +778,9 @@ function openIssue({target}) {
   $('addQuestion').focus()
 }
 // Two questions with the same number confuse students, but only the teacher can say which one is right.
-function renderNumberProblem(current) {
+function renderNumberProblem(current,positions) {
   const host=$('numberProblem')
-  const issue=current && numberIssues(active.assessment).find(({question})=>question===current.question)
+  const issue=current && numberIssues(active.assessment,positions).find(({question})=>question===current.question)
   host.hidden=!issue
   host.replaceChildren()
   if (!issue) return
@@ -971,7 +1015,7 @@ function promptShape(doc) {
 }
 function selectQuestion(id,focus=false) {
   const entry=entries(active.assessment).find(item=>item.question.id===id)
-  if (!entry || (selectedId!==id && !finishEditing('question'))) return false
+  if (!entry || ((selectedId!==id || (focus && instructionsDraft)) && !finishEditing('question'))) return false
   if (selectedId!==id) {
     if (selectedId && editor) selectionByQuestion.set(selectedId,editor.state.selection.toJSON())
     if (outlineFilter && !`${entry.label} ${questionText(entry.question)} ${entry.section.title}`.toLowerCase().includes(outlineFilter.toLowerCase())) {
@@ -1051,31 +1095,51 @@ const pastedPictures=slice=>{
   slice.content.descendants(node=>{if (node.type.name==='image') sources.add(node.attrs.src)})
   return [...sources]
 }
-const isLarge=source=>source.length>400_000
+const isLarge=source=>typeof source==='string' && !isRemote(source) && source.length>400_000
+function blockPastedPictures(sources) {
+  const remote=sources.filter(isRemote)
+  if (!remote.length) return
+  if (keptHidden.has(active)) {
+    const existing=new Set()
+    const collect=node=>{
+      if (node.type==='image') existing.add(node.attrs?.src)
+      node.content?.forEach(collect)
+    }
+    collect(active.doc)
+    if (!active.picturesBlocked || remote.some(source=>!existing.has(source))) keptHidden.delete(active)
+  }
+  active.picturesBlocked=true
+}
+function insertPastedSlice(view,slice) {
+  const transaction=view.state.tr.replaceSelection(slice).scrollIntoView()
+  if (transaction.docChanged) blockPastedPictures(pastedPictures(slice))
+  view.dispatch(transaction)
+}
 const pasteFailed=()=>showError('Picture wasn’t inserted. Return to the question and paste it again.','file')
 async function pasteSmaller(view,slice,place=rememberPlace(view)) {
   const task=progress('Adding pictures…',{region:view.dom})
   try {
     await task.shown
     const smaller=new Map()
-    for (const source of pastedPictures(slice)) smaller.set(source,await shrinkSource(source))
+    for (const source of pastedPictures(slice).filter(isLarge)) smaller.set(source,await shrinkSource(source))
     task.done()
     if (!place.unchanged()) {if (active===place.test) pasteFailed();return}
     const replace=fragment=>{
       const nodes=[]
       fragment.forEach(node=>nodes.push(node.type.name==='image'
-        ? node.type.create({...node.attrs,src:smaller.get(node.attrs.src)},null,node.marks)
+        ? node.type.create({...node.attrs,src:smaller.get(node.attrs.src)??node.attrs.src},null,node.marks)
         : node.isLeaf ? node : node.copy(replace(node.content))))
       return Fragment.fromArray(nodes)
     }
-    view.dispatch(view.state.tr.replaceSelection(new Slice(replace(slice.content),slice.openStart,slice.openEnd)).scrollIntoView())
+    insertPastedSlice(view,new Slice(replace(slice.content),slice.openStart,slice.openEnd))
   } catch (error) {
     task.done()
     showError(plainMessage(error,'The picture could not be added. Try again.'),'file')
   }
 }
 function createQuestionEditor(question,surface) {
-  return new Editor({
+  let dropSources=[]
+  const promptEditor=new Editor({
     element:surface,extensions:editorExtensions(true),content:question?.content||{type:'doc',content:[{type:'paragraph'}]},
     editable:Boolean(question),
     editorProps:{
@@ -1092,6 +1156,11 @@ function createQuestionEditor(question,surface) {
         const max=Slice.maxOpen(content)
         return new Slice(content,Math.min(slice.openStart,max.openStart),Math.min(slice.openEnd,max.openEnd))
       },
+      handleDrop(view,event,slice,moved) {
+        dropSources=moved ? [] : pastedPictures(slice)
+        queueMicrotask(()=>{dropSources=[]})
+        return false
+      },
       handlePaste(view,event,slice) {
         const html=event.clipboardData?.getData('text/html')||''
         if (question && selectedId!==question.id && !selectQuestion(question.id)) return true
@@ -1100,18 +1169,23 @@ function createQuestionEditor(question,surface) {
           openDialog('Check pasted content',element('p','','Part of what you copied cannot be pasted here, such as a drawing. You can paste the rest, or cancel.'),()=>{
             if (!place.unchanged()) return pasteFailed()
             if (pastedPictures(slice).some(isLarge)) pasteSmaller(view,slice,place)
-            else view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView())
+            else insertPastedSlice(view,slice)
           },'Paste the rest')
           return true
         }
         if (pastedPictures(slice).some(isLarge)) {pasteSmaller(view,slice,place);return true}
         const paragraphs=[]
         slice.content.forEach(node=>paragraphs.push(node))
+        const keepTogether=()=>{
+          if (!pastedPictures(slice).some(isRemote)) return false
+          insertPastedSlice(view,slice)
+          return true
+        }
         const prefix=/^\s*\d+[.)]\s+/
         if (!question || paragraphs.length<2 || !paragraphs.every(node=>
-          node.type.name==='paragraph' && prefix.test(node.textContent))) return false
+          node.type.name==='paragraph' && prefix.test(node.textContent))) return keepTogether()
         const prompts=paragraphs.map(node=>node.cut(node.textContent.match(prefix)[0].length))
-        if (prompts.some(node=>!node.textContent.trim())) return false
+        if (prompts.some(node=>!node.textContent.trim())) return keepTogether()
         const body=element('div','dialog-fields')
         const list=element('ol')
         list.append(...prompts.map(node=>element('li','',node.textContent)))
@@ -1119,13 +1193,14 @@ function createQuestionEditor(question,surface) {
         keep.type='button'
         keep.onclick=()=>{
           closeDialog()
-          if (place.unchanged()) view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView())
+          if (place.unchanged()) insertPastedSlice(view,slice)
           else showError('The text wasn’t pasted. Return to the question and paste it again.','file')
         }
         body.append(element('p','','The pasted text has numbered items.'),list,keep)
         openDialog('Split into questions?',body,()=>{
           const root=place.unchanged() && questionRoot(currentEntry(),entries(active.assessment))
           if (!root) return showError('The text wasn’t pasted. Return to the question and paste it again.','file')
+          for (const prompt of prompts) blockPastedPictures(pastedPictures({content:Fragment.from(prompt)}))
           const inserted=prompts.map(node=>freshQuestion({type:'doc',content:[node.toJSON()]}))
           // A blank that holds an answer, marks or other details stays, and the new questions follow it.
           const replace=question===root.question&&isPristineQuestion(question)
@@ -1190,6 +1265,10 @@ function createQuestionEditor(question,surface) {
       refreshToolbar()
     },
   })
+  promptEditor.on('beforeTransaction',({transaction,nextState})=>{
+    if (!nextState.doc.eq(transaction.before) && transaction.getMeta('uiEvent')==='drop') blockPastedPictures(dropSources)
+  })
+  return promptEditor
 }
 // Turns whatever was copied into paragraphs of text and equations, which is all a teacher answer holds.
 function plainSlice(slice) {
@@ -1308,15 +1387,22 @@ function applyAssessmentStyle() {
     style.setProperty('--'+name,key==='mathScale'?value/100+'em':value+(key.endsWith('Gap')?'pt':'em'))
   }
 }
-function switchDocument(next,saveSelection=true) {
-  if (!finishEditing('switch') || !canSwitchTest()) return false
+async function switchDocument(next) {
+  const test=active
+  if (!finishEditing('switch') || !await canSwitchTest() || active!==test || !finishEditing('switch')) return false
+  if (!library.documents.includes(next) && next!==test) return false
+  return showDocument(next)
+}
+function showDocument(next,saveSelection=true) {
   answers.close()
   review.leave()
   editRevision++
   dismissExpandedPreview()
   if (preview) {
-    selectionByTest.set(active,selectedId)
-    if (selectedId && editor) selectionByQuestion.set(selectedId,editor.state.selection.toJSON())
+    if (saveSelection) {
+      selectionByTest.set(active,selectedId)
+      if (selectedId && editor) selectionByQuestion.set(selectedId,editor.state.selection.toJSON())
+    }
     paginator.destroy()
     preview.destroy()
   }
@@ -1365,7 +1451,8 @@ function switchDocument(next,saveSelection=true) {
   setWorkspaceMode('build')
   if (libraryRecovery(library).error) {
     $('saveProblem').hidden=false
-    $('saveProblemMessage').textContent='Saved tests could not be read. Automatic saving is paused.'
+    $('retrySave').hidden=true
+    $('saveProblemMessage').textContent=unreadableMessage()
     saveProblem='Saved tests unavailable'
   }
   feedback.refresh()
@@ -1383,14 +1470,15 @@ function copyDocument(source,title,template=false) {
   }
   return next
 }
-function addDocument(document) {
-  if (!switchDocument(document)) return false
-  if (!transientDrafts.has(document)) {
-    library.documents.push(document)
-    activeDirty=true
-    persist()
+async function addDocument(next,stillCurrent=()=>true) {
+  const test=active
+  if (!finishEditing('switch') || !await canSwitchTest() || active!==test || !stillCurrent() || !finishEditing('switch')) return false
+  if (!transientDrafts.has(next) && !library.documents.includes(next)) {
+    library.documents.push(next)
+    if (!await saveLibraryChange()) return false
   }
-  return true
+  if (active!==test || !stillCurrent() || !finishEditing('switch')) return false
+  return showDocument(next)
 }
 function pageChanged(attrs) {
   active.page=cleanPage({...active.page,...attrs})
@@ -1585,11 +1673,12 @@ const review=createReviewPanel({
 const {chooseDocument,downloadEditable,recentlyDeleted}=createLibrary({
   library,getDocument:()=>active,openDialog,closeDialog,finishEditing:()=>finishEditing('download'),offerCommitted,
   addDocument,switchDocument,copyDocument,run:name=>actions[name](),
-  saveLibraryChange,questionText,marksText,notify,
+  saveLibraryChange,sync:()=>syncOtherTabs(false),questionText,marksText,notify,
+  canOpen:item=>item!==active || !libraryRecovery(library).held || savedDocument(library,item.id),
 })
 // When saving has failed, a copy matters more than the open equation. Say plainly that it is left out.
 function offerCommitted(download) {
-  if ($('saveProblem').hidden) return
+  if (instructionsDraft || $('saveProblem').hidden) return
   showError('The equation you are writing isn’t finished, so it can’t go in the copy.','backup',{label:'Save a copy without it',run:()=>{
     clearError('backup')
     download()
@@ -1633,7 +1722,7 @@ const mathEditor=createMathEditor({
     if (compactWorkspace.matches && previewRequested) setPreviewVisibility(false,false)
     showWorkspacePanel('editor')
   },
-  onUnchanged:()=>queueMicrotask(syncOtherTabs),shortcuts,
+  onUnchanged:()=>queueMicrotask(()=>syncOtherTabs()),shortcuts,
 })
 function workingDialog(edit=false) {
   const selected=edit ? selectedAtom('workingSpace') : null
@@ -1741,7 +1830,7 @@ function titleDialog(title,defaultTitle,callback,button='Save',label='Test name'
   openDialog(title,fields([field('title',label,defaultTitle)]),form=>{
     const value=String(form.get('title')).trim().slice(0,120)
     if (!value) throw fieldError('Enter a name.','title')
-    callback(value)
+    return callback(value)
   },button)
 }
 // Saves a copy from inside a dialog, and says there where the file went.
@@ -1756,7 +1845,7 @@ $('saveState').onclick=()=>{
     element('p','','To be safe, save a copy. It is a file that opens again in QEDraft.'),...saveCopyHere())
   openDialog('Where your test is saved',body,()=>{},'Done')
 }
-$('retrySave').onclick=()=>persist()
+$('retrySave').onclick=()=>persist(true)
 $('showPictures').onclick=showPictures
 $('keepHidden').onclick=()=>{keptHidden.add(active);refreshPictureWarning();editor.view.focus()}
 $('dismissStorage').onclick=()=>{$('storageWarning').hidden=true;editor.view.focus()}
@@ -1783,7 +1872,8 @@ let wordExportInProgress=false
 async function downloadWord() {
   if (wordExportInProgress || dialog.open || !finishEditing('download')) return
   wordExportInProgress=true
-  const test=active,title=active.title
+  const test=active,title=active.title,revision=editRevision,limits=wordLimits()
+  const ownsDialog=()=>active===test && editRevision===revision && !dialog.open
   const page=structuredClone(active.page)
   const {font,size}=active.assessment
   const doc=editor.schema.nodeFromJSON(active.doc)
@@ -1798,9 +1888,10 @@ async function downloadWord() {
   const failed=error=>{
     console.error(error)
     task.done()
+    if (!ownsDialog()) {notify(`The Word document for “${title}” could not be made.`);return}
     const body=element('div','dialog-fields')
     body.append(element('p','','Nothing is lost, and your test is still open. Try again, or save a copy that opens in QEDraft.'),...saveCopyHere())
-    openDialog('The Word document could not be made',body,()=>{closeDialog();downloadWord()},'Try again')
+    openDialog('The Word document could not be made',body,()=>{closeDialog();if (ownsDialog()) downloadWord()},'Try again')
   }
   try {
     await task.shown
@@ -1821,11 +1912,15 @@ async function downloadWord() {
     if (!fallback.size) {await saveWord();return}
     task.done()
     // Another test was opened while this one was being checked, so its question no longer belongs on screen.
-    if (active!==test) {release();return}
+    if (!ownsDialog()) {
+      release()
+      notify(`The Word document for “${title}” needs your approval for equation formatting.`)
+      return
+    }
     const body=element('div','dialog-fields')
     body.append(element('p','','Word cannot draw some of the equations, so it will show how they were typed. Page breaks may move too. For the exact pages, use Review & print.'),
       element('p','',[...new Set([...fallback].map(id=>names.get(id)||'Title or instructions'))].join(', ')))
-    if (wordLimits()) body.append(element('p','mark-warning',wordLimits()))
+    if (limits) body.append(element('p','mark-warning',limits))
     // While this is open no other download can start. Once it is closed, only an accepted one is still busy.
     release()
     openDialog('Before you save for Word',body,()=>{
@@ -1838,7 +1933,7 @@ async function downloadWord() {
     failed(error)
   }
 }
-let filePlace=null
+let filePlace=null,importId=0,finishImport=null
 function chooseFile(mode) {
   if (mode==='image') {
     if (!currentEntry()) return
@@ -1855,20 +1950,39 @@ $('fileInput').onchange=async event=>{
   const file=event.target.files[0]
   if (!file) return
   const mode=fileMode,place=filePlace
+  const request=mode==='import' ? ++importId : null,test=active,revision=editRevision
   clearError('file')
   let task
   try {
-    if (fileMode==='import') {
-      if (file.size>12_000_000) throw new Error('Choose a QEDraft file smaller than 12 MB.')
+    if (mode==='import') {
+      finishImport?.()
+      if (file.size>nativeLimit) throw new Error('Choose a QEDraft file up to 12 MB.')
       if (!/\.qedraft$/i.test(file.name)) throw new Error('Choose the file ending in .qedraft that you saved from QEDraft.')
-      task=progress(`Opening “${file.name}”…`,{region:$('assessmentWorkspace'),controls:document.querySelectorAll('[data-action=import]')})
+      const progressTask=progress(`Opening “${file.name}”…`,{region:$('assessmentWorkspace'),controls:document.querySelectorAll('[data-action=import]')})
+      const done=()=>{
+        if (finishImport!==done) return
+        finishImport=null
+        progressTask.done()
+      }
+      finishImport=done
+      task={done,shown:progressTask.shown}
       await task.shown
+      if (request!==importId) return
       let imported
-      try {imported=readNative(await file.text(),editor.schema)}
-      catch {throw new Error('This file could not be read. Your current test is still open. Choose another file.')}
-      task.done()
-      if (!addDocument(imported)) return
-      editor.view.focus()
+      try {
+        const source=await file.text()
+        if (request!==importId) return
+        imported=readNative(source,editor.schema)
+      } catch {throw new Error('This file could not be read. Your current test is still open. Choose another file.')}
+      done()
+      const unchanged=()=>request===importId && active===test && editRevision===revision && !dialog.open
+      if (unchanged() && await addDocument(imported,unchanged)) {editor.view.focus();return}
+      if (request!==importId) return
+      notify(`“${imported.title}” is ready to open.`,{label:'Open imported test',run:async()=>{
+        const origin=active,currentRevision=editRevision
+        const ready=()=>request===importId && active===origin && editRevision===currentRevision && !dialog.open
+        if (ready() && await addDocument(imported,ready)) editor.view.focus()
+      }},12000)
       return
     }
     if (file.size>50_000_000) throw new Error('Choose a picture smaller than 50 MB.')
@@ -1881,6 +1995,7 @@ $('fileInput').onchange=async event=>{
     insertPicture(file.name,source,place)
   } catch (error) {
     task?.done()
+    if (request!==null && request!==importId) return
     showError(plainMessage(error,mode==='image'?'The picture could not be added. Try again.':'The file could not be opened. Try again.'),
       'file',{label:'Choose another file',run:()=>chooseFile(mode)})
     $('appError').querySelector('button').focus()
@@ -1913,22 +2028,42 @@ function titleParagraph(text,alignment='left',marks) {
 function saveHeading() {
   const {preface}=active.assessment,design=currentDesign()
   if (!preface.length) return notify('Add a title before saving it for reuse.')
-  titleDialog('Save this title','Test title',title=>{
-    library.titleTemplates ||= []
-    const saved=library.titleTemplates
-    const store=(name,replaced)=>{
-      const template={id:crypto.randomUUID(),title:name,content:structuredClone(preface),...blockedPictures(preface),
+  let staged
+  const store=async(name,replaced)=>{
+    if (!staged) {
+      if (!syncOtherTabs(false)) return false
+      const saved=library.titleTemplates ||= []
+      const index=replaced ? saved.findIndex(item=>item.id===replaced.id && item.title===replaced.title) : -1
+      if (replaced && index<0) {
+        closeDialog()
+        saveHeading()
+        const note=element('p','field-hint','The saved titles changed in another tab.')
+        note.setAttribute('role','status')
+        $('modalBody').append(note)
+        return false
+      }
+      staged={id:crypto.randomUUID(),title:name,content:structuredClone(preface),...blockedPictures(preface),
         ...(design && !design.legacyPreface?{design:structuredClone(design)}:{})}
-      if (replaced) saved[saved.indexOf(replaced)]=template
-      else saved.push(template)
-      saveLibraryChange()
-      notify(`Saved as “${name}”.`)
+      if (replaced) saved[index]=staged
+      else saved.push(staged)
     }
+    if (!await saveLibraryChange()) return false
+    notify(`Saved as “${staged.title}”.`)
+    return true
+  }
+  titleDialog('Save this title','Test title',title=>{
+    if (staged) return store(title)
+    if (!syncOtherTabs(false)) return false
+    const saved=library.titleTemplates||[]
     const existing=saved.find(template=>template.title===title)
-    if (!existing) {store(title);return}
+    if (!existing) return store(title)
     const copyTitle=copyName(title,saved.map(template=>template.title))
     const body=element('div','dialog-fields')
-    const replace=actionButton({label:'Replace it',variant:'secondary',onClick:()=>{closeDialog();store(title,existing)}})
+    const replace=actionButton({label:'Replace it',variant:'secondary',onClick:async()=>{
+      replace.disabled=true
+      if (await store(title,existing)) closeDialog()
+      else replace.disabled=false
+    }})
     body.append(element('p','',`A title called “${title}” is already saved.`),coverList([['Saved',describeCover(existing.content)],['New',describeCover(preface)]]),replace)
     closeDialog()
     openDialog('That name is in use',body,()=>store(copyTitle),`Save a copy as “${copyTitle}”`)
@@ -1962,7 +2097,12 @@ function useHeading({chosen,done}={}) {
 }
 const {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
   =createSetupPanels({getDocument:()=>active,createViewer:createAnswerViewer,updateAssessment,pageChanged,
-    draftChanged:value=>{instructionsDraft=value;feedback.refresh()},
+    draftChanged:value=>{
+      const settled=instructionsDraft && !value
+      instructionsDraft=value
+      feedback.refresh()
+      if (settled) queueMicrotask(()=>syncOtherTabs())
+    },
     fitAutomaticPreview,applyAssessmentStyle,styleChanged,layoutChoices})
 // The heading of each panel is the name of the button that opens it.
 const setupTitles={typography:'Fonts & text size',templates:'Templates',markDisplay:'Marks & numbering',totals:'Mark totals',defaults:'Layout of parts',title:'Title, name & date',running:'Headers & footers',layout:'Paper & margins',instructions:'Student instructions'}
@@ -2017,7 +2157,7 @@ function openSetupEditor(kind,variant) {
   panel.onsubmit=event=>event.preventDefault()
   $('setupContent').append(panel)
   $('undoSetup').onclick=()=>{
-    if (!setupSnapshot) return
+    if (!setupSnapshot || !finishEditing('history')) return
     active.page=structuredClone(setupSnapshot.page)
     const previous=structuredClone(setupSnapshot.assessment)
     previous.sections=active.assessment.sections
@@ -2447,6 +2587,20 @@ function questionActionsFor(entry) {
   const {question,items,section,parent,level}=entry
   const index=items.indexOf(question)
   const place={id:question.id,sectionId:section.id,parentId:parent?.id??null}
+  const saveToBank=()=>{
+    let staged=false
+    titleDialog('Save to question bank',questionText(question),async title=>{
+      if (!staged) {
+        library.questionBank ||= []
+        library.questionBank.push({id:crypto.randomUUID(),title,question:cloneQuestion(question),...blockedPictures(question)})
+        staged=true
+        refreshStats()
+      }
+      if (!await saveLibraryChange()) return false
+      notify('Saved. You can find it under Question bank.')
+      return true
+    })
+  }
   return [
     ['Edit question',()=>selectQuestion(question.id,true)],
     ['Show on page',()=>{selectQuestion(question.id);locateQuestion()}],
@@ -2456,12 +2610,7 @@ function questionActionsFor(entry) {
     ['Move down',()=>moveQuestion({...place,anchorId:items[index+1].id,side:'after'}),index===items.length-1],
     ['Move…',()=>moveDialog(entry)],
     [question.breakBefore?'Do not start on a new page':'Start on a new page',()=>{question.breakBefore=!question.breakBefore;updateAssessment()}],
-    ['Save to question bank…',()=>titleDialog('Save to question bank',questionText(question),title=>{
-      library.questionBank ||= []
-      library.questionBank.push({id:crypto.randomUUID(),title,question:cloneQuestion(question),...blockedPictures(question)})
-      if (saveLibraryChange()) notify('Saved. You can find it under Question bank.')
-      refreshStats()
-    })],
+    ['Save to question bank…',saveToBank],
     ['Delete question…',()=>deleteQuestion(entry)],
   ]
 }
@@ -2930,8 +3079,8 @@ function focusQuestionProperty(key) {
 /** @param {{heading:string,label:string,key:string,applyLabel:string,describe:(item:any)=>string,detail?:(item:any)=>Element,
  *   empty:[string,string?,(()=>void)?],chosen?:string,warning?:string,apply:(item:any)=>void}} options */
 function reuseDialog({heading,label,key,applyLabel,describe,detail,empty,chosen,warning,apply}) {
-  const items=library[key]||[]
-  if (!items.length) {
+  const items=()=>library[key]||[]
+  if (!items().length) {
     const [reason,action,run]=empty
     const body=element('div','dialog-fields')
     body.append(element('p','',reason))
@@ -2943,7 +3092,7 @@ function reuseDialog({heading,label,key,applyLabel,describe,detail,empty,chosen,
   search.type='search'
   search.placeholder='Search by name'
   search.setAttribute('aria-label','Search '+label.toLowerCase())
-  const picker=control(field('item',label,items[0].id,[]))
+  const picker=control(field('item',label,items()[0].id,[]))
   const select=picker.querySelector('select')
   const preview=element('div','reuse-preview')
   const clear=actionButton({label:'Clear search',variant:'secondary',onClick:()=>{search.value='';refresh();search.focus()}})
@@ -2952,10 +3101,10 @@ function reuseDialog({heading,label,key,applyLabel,describe,detail,empty,chosen,
   const remove=element('button','secondary','Remove…')
   rename.type=remove.type='button'
   tools.append(rename,remove)
-  const selected=()=>items.find(item=>item.id===select.value)
+  const selected=()=>items().find(item=>item.id===select.value)
   const refresh=()=>{
     const current=select.value
-    const matches=items.filter(item=>item.title.toLowerCase().includes(search.value.trim().toLowerCase()))
+    const matches=items().filter(item=>item.title.toLowerCase().includes(search.value.trim().toLowerCase()))
     select.replaceChildren(...matches.map(item=>option(item.title,item.id)))
     if (matches.some(item=>item.id===current)) select.value=current
     select.onchange()
@@ -2968,31 +3117,65 @@ function reuseDialog({heading,label,key,applyLabel,describe,detail,empty,chosen,
     remove.disabled=rename.disabled=!value
     if (body.isConnected) $('modalApply').disabled=!value
   }
+  const status=element('p','field-hint')
+  status.setAttribute('role','status')
+  const resolve=id=>{
+    if (!syncOtherTabs(false)) return null
+    return items().find(item=>item.id===id)
+  }
+  const changed=()=>{
+    if (!body.isConnected) {
+      closeDialog()
+      reuseDialog({heading,label,key,applyLabel,describe,detail,empty,chosen,warning,apply})
+      const note=element('p','field-hint','The saved items changed in another tab.')
+      note.setAttribute('role','status')
+      $('modalBody').append(note)
+    } else {
+      refresh()
+      status.textContent='The saved items changed in another tab. Choose another item.'
+      search.focus()
+    }
+    return false
+  }
   search.oninput=refresh
   rename.onclick=()=>{
-    const item=selected()
+    const item=resolve(select.value)
+    if (!item) return changed()
     closeDialog()
+    let staged=false
     titleDialog('Rename '+label.toLowerCase(),item.title,title=>{
-      item.title=title
-      saveLibraryChange()
+      if (!staged) {
+        const live=resolve(item.id)
+        if (!live) return changed()
+        live.title=title
+        staged=true
+      }
+      return saveLibraryChange()
     })
   }
   remove.onclick=()=>{
-    const item=selected()
+    const item=resolve(select.value)
+    if (!item) return changed()
     closeDialog()
+    let staged=false
     openDialog('Remove '+label.toLowerCase(),element('p','',`Remove “${item.title}” from what you saved? Tests that already use it stay as they are.`),()=>{
-      library[key]=library[key].filter(value=>value.id!==item.id)
-      saveLibraryChange()
-      refreshStats()
+      if (!staged) {
+        if (!resolve(item.id)) return changed()
+        library[key]=library[key].filter(value=>value.id!==item.id)
+        staged=true
+        refreshStats()
+      }
+      return saveLibraryChange()
     },'Delete')
   }
-  body.append(search,picker,preview,clear,tools)
+  body.append(status,search,picker,preview,clear,tools)
   if (warning) body.append(element('p','',warning))
   refresh()
   if (chosen) {select.value=chosen;select.onchange()}
   openDialog(heading,body,()=>{
-    if (!selected()) throw fieldError('Choose a saved item.','item')
-    apply(selected())
+    const item=resolve(select.value)
+    if (!item) return changed()
+    return apply(item)
   },applyLabel)
 }
 function questionBankDialog() {
@@ -3154,35 +3337,88 @@ function changeHistory(direction) {
 }
 const actions={
   undo:()=>changeHistory('undo'),redo:()=>changeHistory('redo'),
-  new:()=>{if ((transientDrafts.has(active) && !samples.has(active)) || addDocument(newDraft())) focusWriting();return true},
+  new:()=>{
+    if (!finishEditing('switch')) return true
+    if (transientDrafts.has(active) && !samples.has(active)) focusWriting()
+    else addDocument(newDraft()).then(opened=>{if (opened) focusWriting()})
+    return true
+  },
   open:()=>chooseDocument(),
   openTemplate:()=>chooseDocument(true),
-  duplicate:()=>titleDialog('Make a copy',active.title+' copy',title=>addDocument(copyDocument(active,title)),'Create copy'),
-  rename:()=>titleDialog('Rename test',active.title,title=>{testName.rename(title);testName.offerPrinted()}),
+  duplicate:()=>{
+    const source=active
+    let copy
+    return titleDialog('Make a copy',source.title+' copy',title=>{
+      if (active!==source) return false
+      return addDocument(copy ??= copyDocument(source,title))
+    },'Create copy')
+  },
+  rename:()=>{
+    const target=active
+    let staged=false
+    return titleDialog('Rename test',target.title,async title=>{
+      if (active!==target) return false
+      if (!staged) {
+        const saved=libraryRecovery(library).base.tests.has(target.id)
+        if (!syncOtherTabs(false)) return false
+        if (saved && !savedDocument(library,target.id)) {
+          closeDialog()
+          notify('This test was removed from My tests in another tab.')
+          return false
+        }
+        testName.rename(title)
+        staged=true
+      }
+      if (!await persist() || active!==target) return false
+      testName.offerPrinted()
+      return true
+    })
+  },
   export:downloadEditable,
   exportWord:downloadWord,
   answerKey:()=>answers.list(),
   import:()=>chooseFile('import'),
   print:()=>{
+    if (!finishEditing('review')) return false
     knowSteps()
     return review.active ? review.print($('reviewPrint')) : review.open()
   },
   deleted:recentlyDeleted,
-  delete:()=>openDialog('Delete test',element('p','',`Move “${active.title}” to Recently deleted?`),()=>{
-    if (!canSwitchTest()) return false
+  delete:()=>{
     const removed=active
-    if (transientDrafts.has(removed)) return switchDocument(newDraft())
-    library.documents=library.documents.filter(item=>item!==removed)
-    library.deleted=[...(library.deleted||[]),removed]
-    switchDocument(library.documents.find(item=>!item.template)||newDraft(),false)
-    saveLibraryChange()
-  },'Delete'),
-  saveTemplate:()=>titleDialog('Save as template',active.title+' template',title=>{
-    library.documents.push(copyDocument(active,title,true))
-    saveLibraryChange()
-  },'Save','Template name'),
+    let staged=false
+    openDialog('Delete test',element('p','',`Move “${removed.title}” to Recently deleted?`),async()=>{
+      if (active!==removed || !finishEditing('switch')) return false
+      if (!staged) {
+        if (!await canSwitchTest() || active!==removed) return false
+        if (transientDrafts.has(removed)) return showDocument(newDraft())
+        if (!syncOtherTabs(false)) return false
+        if (!savedDocument(library,removed.id)) {
+          closeDialog()
+          notify('This test was already removed from My tests.')
+          return false
+        }
+        library.documents=library.documents.filter(item=>item!==removed)
+        library.deleted=[...(library.deleted||[]),removed]
+        staged=true
+      }
+      if (!await saveLibraryChange() || active!==removed) return false
+      return showDocument(library.documents.find(item=>!item.template)||newDraft(),false)
+    },'Delete')
+  },
+  saveTemplate:()=>{
+    let template
+    return titleDialog('Save as template',active.title+' template',title=>{
+      if (!template) {
+        template=copyDocument(active,title,true)
+        library.documents.push(template)
+      }
+      return saveLibraryChange()
+    },'Save','Template name')
+  },
   sample:()=>{
-    if ((transientDrafts.has(active) && samples.has(active)) || addDocument(sampleTest())) focusWriting()
+    if (transientDrafts.has(active) && samples.has(active)) focusWriting()
+    else addDocument(sampleTest()).then(opened=>{if (opened) focusWriting()})
   },
   find:findDialog,
   selectall:()=>focusedChain().selectAll().run(),
@@ -3298,13 +3534,14 @@ for (const menu of menus) {
     if (event.key==='ArrowDown') {
       event.preventDefault()
       if (!menu.classList.contains('open')) trigger.click()
-      menu.querySelector('.menu-pop button').focus()
+      const first=[...menu.querySelectorAll('.menu-pop button:not(:disabled)')].find(item=>item.checkVisibility())
+      first?.focus()
     }
   })
   menu.lastElementChild.addEventListener('keydown',event=>{
-    const items=[...menu.lastElementChild.querySelectorAll('button')]
+    const items=[...menu.lastElementChild.querySelectorAll('button:not(:disabled)')].filter(item=>item.checkVisibility())
     const index=items.indexOf(document.activeElement)
-    if (event.key==='ArrowDown' || event.key==='ArrowUp') {
+    if (items.length && (event.key==='ArrowDown' || event.key==='ArrowUp')) {
       event.preventDefault()
       items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
     }
@@ -3327,7 +3564,11 @@ document.addEventListener('pointerdown',event=>{
 document.addEventListener('click',event=>{
   const button=event.target.closest('button')
   if (!button) return
-  if (button.dataset.action || button.dataset.cmd) closeMenus()
+  if (button.dataset.action || button.dataset.cmd) {
+    const menu=button.closest('.menu-wrap.open')
+    if (event.detail===0 && menu?.contains(document.activeElement)) dialogs.rememberTrigger(menu.firstElementChild)
+    closeMenus()
+  }
   if (button.dataset.cmd && mathEditor.runHistory(button.dataset.cmd)) return
   if ((button.dataset.cmd || (button.dataset.action && !['equation','latex'].includes(button.dataset.action))) && !mathEditor.finish({reason:'command',focus:true})) {
     // A backup can still be offered without the equation when saving has failed.
@@ -3500,6 +3741,7 @@ $('startTitle').onclick=()=>{
 }
 document.querySelectorAll('[data-assessment-editor]').forEach(button=>button.onclick=()=>openSetupEditor(button.dataset.assessmentEditor))
 function leaveSetup() {
+  if (!finishEditing('setup')) return
   closeSetupEditor()
   setWorkspaceMode('build')
   const pending=pendingSectionId
@@ -4168,10 +4410,13 @@ window.addEventListener('resize',()=>{
   applyPaneWidths()
   refitPreview()
 })
-window.addEventListener('pagehide',()=>{mathEditor.finish({reason:'blur'});persist()})
+window.addEventListener('pagehide',()=>{
+  mathEditor.finish({reason:'blur'})
+  if (!pendingCommits) commitNow()
+})
 document.addEventListener('visibilitychange',()=>{if (document.hidden) persist()})
 
-switchDocument(active)
+showDocument(active)
 applyTheme()
 applyTextSize()
 applyPreferences()

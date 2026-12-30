@@ -4,7 +4,7 @@ export function createDialogs({getEditor,finishEditing}) {
   const dialog=$('modalBackdrop')
   const form=$('modalForm')
   const applyButton=$('modalApply')
-  let apply, selection, opener, wrongField, generation=0
+  let apply, selection, opener, menuTrigger, menuOpened, wrongField, generation=0
 
   function clearError() {
     $('formError')?.remove()
@@ -36,7 +36,9 @@ export function createDialogs({getEditor,finishEditing}) {
     if (!finishEditing()) return
     generation++
     wrongField=null
-    opener=document.activeElement
+    menuOpened=Boolean(menuTrigger)
+    opener=menuTrigger||document.activeElement
+    menuTrigger=null
     selection=getEditor().state.selection
     $('modalTitle').textContent=title
     $('modalBody').replaceChildren(content)
@@ -58,7 +60,7 @@ export function createDialogs({getEditor,finishEditing}) {
   function close(cancel=false) {
     generation++
     dialog.close()
-    if (cancel && opener?.isConnected && opener.getClientRects().length) opener.focus()
+    if (cancel && opener?.isConnected && !opener.disabled && opener.getClientRects().length) opener.focus()
     else getEditor().view.focus()
   }
 
@@ -67,19 +69,21 @@ export function createDialogs({getEditor,finishEditing}) {
     if (applyButton.disabled) return
     clearError()
     const opened=generation
+    let waiting=false
     try {
       let result=apply(new FormData(form))
       if (result?.then) {
+        waiting=true
         applyButton.disabled=true
         applyButton.setAttribute('aria-busy','true')
         result=await result
       }
-      if (result!==false && dialog.open && opened===generation) close()
+      if (result!==false && dialog.open && opened===generation) close(menuOpened && applyButton.textContent==='Done')
     } catch (error) {
       if (opened!==generation || !dialog.open) return
       showError(error)
     } finally {
-      if (opened===generation) {
+      if (waiting && opened===generation) {
         applyButton.disabled=false
         applyButton.removeAttribute('aria-busy')
       }
@@ -91,6 +95,7 @@ export function createDialogs({getEditor,finishEditing}) {
   dialog.addEventListener('cancel',event=>{event.preventDefault();close(true)})
 
   return {dialog,open,close,
+    rememberTrigger(trigger) {menuTrigger=trigger;queueMicrotask(()=>{menuTrigger=null})},
     // After the dialog moves to another question, closing should land there, not where it was opened.
     returnToEditor() {opener=null},
     value:name=>form.elements.namedItem(name).value,get selection(){return selection}}

@@ -1364,6 +1364,7 @@
 
 .test-library, .test-library-list { display: grid; gap: 10px; }
 .test-library-row { display: grid; gap: 3px; padding: 14px 18px; border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-card); text-align: left; white-space: normal; }
+.test-library-template { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: var(--space-2); }
 button.test-library-row:hover:not(:disabled) { background: var(--accent-soft); }
 .test-library-row strong { font-size: var(--text-base); font-weight: var(--weight-strong); }
 .test-library-row span { color: var(--text-secondary); font-size: var(--text-sm); }

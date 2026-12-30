@@ -35,10 +35,10 @@ export function createReviewPanel({
   // The prepared pages still belong to this test, with every change in them.
   const fresh=()=>Boolean(verified) && verified.document===getDocument() && verified.edits===getRevision() &&
     verified.layout===getPaginator().getSnapshot().revision
-  function checks() {
+  function checks(index) {
     const {assessment}=getDocument()
-    if (!fresh()) return printChecks({assessment})
-    return printChecks({assessment,snapshot:getPaginator().getSnapshot(),assets:verified.assets,edges:verified.edges})
+    if (!fresh()) return printChecks({assessment},index)
+    return printChecks({assessment,snapshot:getPaginator().getSnapshot(),assets:verified.assets,edges:verified.edges},index)
   }
   function leaveTo(record,go) {
     anchor={document:getDocument(),questionId:record.questionId,page:record.page}
@@ -66,12 +66,12 @@ export function createReviewPanel({
     item.append(element('span','',record.reference+' · '+record.message),buttons)
     return item
   }
-  function renderSummary() {
+  function renderSummary(index) {
     const host=$('reviewSummary')
     const assessment=getDocument().assessment
     if (!host || !assessment) return
     const {pageCount}=getPaginator().getSnapshot()
-    const records=checks()
+    const records=checks(index)
     const finished=['ready','printing'].includes(state) && fresh()
     const signature=JSON.stringify([state==='printing'?'ready':state,finished,records,pageCount,$('marksStatus').textContent,getDocument().id])
     if (signature===shownSummary) return

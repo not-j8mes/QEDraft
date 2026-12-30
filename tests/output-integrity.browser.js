@@ -88,6 +88,18 @@ const checks={
     assert.equal(body.match(/<w:drawing>/g).length,6)
     assert.equal(body.match(/<w:br w:type="page"\/>/g).length,5)
   },
+  async 'code, tables and question labels survive Word export'() {
+    const page=await start()
+    const code={type:'codeBlock',content:[{type:'text',text:'  first line\n\tsecond line'}]}
+    const table={type:'table',content:[{type:'tableRow',content:[{type:'tableCell',content:[line('TABLE TEXT')]}]}]}
+    await load(page,file('Code test',[question([line('PROMPT TEXT'),code,table],{answer:doc(line('PRIVATE42'))})]))
+    const path=await word(page,'code.docx')
+    const xml=execFileSync('unzip',['-p',path,'word/document.xml'],{encoding:'utf8'})
+    assert.match(xml,/>1\.<.*PROMPT TEXT.*> {2}first line<.*<w:br\/>.*<w:tab\/>.*second line.*TABLE TEXT/s)
+    assert.equal(xml.match(/>1\.<\/w:t>/g).length,1)
+    assert.doesNotMatch(xml,/PRIVATE42|SCHEME42/)
+    await page.close()
+  },
   async 'private answers print only on the key'() {
     const page=await start()
     const long=Array.from({length:70},(_,index)=>line(`Step ${index} of a long answer`))
