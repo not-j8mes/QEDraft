@@ -49,6 +49,28 @@ try {
       assert.equal(await error.textContent(),'')
       await page.close()
     },
+    async()=>{ // Imports validate drawing and layout attributes before replacing the test
+      const page=await start(),error=page.locator('#appError')
+      const prompt=page.locator('#editor .ProseMirror')
+      await prompt.fill('Keep my question')
+      const paragraph={type:'paragraph',content:[{type:'text',text:'Imported'}]}
+      const cell=(type,attrs)=>({type,attrs,content:[paragraph]})
+      const invalid=[
+        {type:'diagram',attrs:{kind:'Polygon',sides:500}},
+        {type:'workingSpace',attrs:{height:801}},
+        {type:'subquestionRow',attrs:{weights:[1,0]},content:[cell('subquestionCell',{start:0,span:1})]},
+        {type:'subquestionRow',attrs:{weights:[1,1]},content:[cell('subquestionCell',{start:0,span:1.5})]},
+        {type:'table',content:[{type:'tableRow',content:[cell('tableCell',{rowspan:2})]}]},
+      ]
+      for (const block of invalid) {
+        const data={format:'qedraft',version:1,title:'Invalid layout',doc:{type:'doc',content:[block]}}
+        await choose(page,()=>run(page,'import'),{name:'invalid.qedraft',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))})
+        await error.getByText('could not be read').waitFor()
+        assert.equal(await prompt.textContent(),'Keep my question')
+        await error.getByRole('button',{name:'Dismiss'}).click()
+      }
+      await page.close()
+    },
     async()=>{ // Dialog fields
       const page=await start(),apply=page.locator('#modalApply')
       await run(page,'rename')
@@ -63,7 +85,7 @@ try {
       await run(page,'choices')
       await page.locator('[name=option]').first().fill('One')
       await apply.click()
-      assert.deepEqual(await marked(page),[{name:'option',focused:true,reason:'Enter at least two options.'}])
+      assert.deepEqual(await marked(page),[{name:'option',focused:true,reason:'Enter at least two choices.'}])
       assert(await page.locator('[name=option]').nth(1).evaluate(node=>node===document.activeElement))
       await page.locator('#modalClose').click()
       await run(page,'graph')

@@ -28,15 +28,17 @@ export function createReviewPanel({
   const roomForChecks=matchMedia('(min-width: 901px)')
   const checksPanel=$('pdfPreview').querySelector('.preview-review')
   const active=()=>state!=='idle'
-  roomForChecks.addEventListener('change',()=>{if (active()) {checksPanel.open=roomForChecks.matches;if (!view.shown) fitPreview(true)}})
+  // A size the teacher chose stays. A page that only filled its small panel is fitted again, to all of the screen.
+  const keepsView=()=>active() && view.shown && view.sizing==='manual'
+  roomForChecks.addEventListener('change',()=>{if (active()) {checksPanel.open=roomForChecks.matches;if (!keepsView()) fitPreview(true)}})
 
   // The prepared pages still belong to this test, with every change in them.
   const fresh=()=>Boolean(verified) && verified.document===getDocument() && verified.edits===getRevision() &&
     verified.layout===getPaginator().getSnapshot().revision
-  function checks() {
+  function checks(index) {
     const {assessment}=getDocument()
-    if (!fresh()) return printChecks({assessment})
-    return printChecks({assessment,snapshot:getPaginator().getSnapshot(),assets:verified.assets,edges:verified.edges})
+    if (!fresh()) return printChecks({assessment},index)
+    return printChecks({assessment,snapshot:getPaginator().getSnapshot(),assets:verified.assets,edges:verified.edges},index)
   }
   function leaveTo(record,go) {
     anchor={document:getDocument(),questionId:record.questionId,page:record.page}
@@ -50,11 +52,11 @@ export function createReviewPanel({
     if (page && getPaginator().getSnapshot().pageCount>1) buttons.push(actionButton({label:'See page '+page,variant:'secondary',onClick:()=>navigatePreviewPage(page)}))
     if (canContinue) buttons.push(actionButton({label:'Continue numbering',variant:'secondary',onClick:()=>continueNumbering(record.questionId)}))
     else if (record.target || kind==='empty') {
-      const fix=actionButton({label:kind==='empty'?'Add question':kind==='total'?'Inspect':'Fix',variant:'secondary',onClick:()=>leaveTo(record,()=>openIssue(record))})
+      const fix=actionButton({label:kind==='empty'?'Add question':kind==='total'?'See the title':'Fix',variant:'secondary',onClick:()=>leaveTo(record,()=>openIssue(record))})
       if (fix.textContent==='Fix') fix.setAttribute('aria-label','Fix '+reference+' '+kind)
       buttons.push(fix)
     }
-    if (canLink) buttons.push(actionButton({label:'Link to total',variant:'secondary',onClick:linkTotal}))
+    if (canLink) buttons.push(actionButton({label:'Correct the total…',variant:'secondary',onClick:linkTotal}))
     return buttons
   }
   const row=record=>{
@@ -64,12 +66,12 @@ export function createReviewPanel({
     item.append(element('span','',record.reference+' · '+record.message),buttons)
     return item
   }
-  function renderSummary() {
+  function renderSummary(index) {
     const host=$('reviewSummary')
     const assessment=getDocument().assessment
     if (!host || !assessment) return
     const {pageCount}=getPaginator().getSnapshot()
-    const records=checks()
+    const records=checks(index)
     const finished=['ready','printing'].includes(state) && fresh()
     const signature=JSON.stringify([state==='printing'?'ready':state,finished,records,pageCount,$('marksStatus').textContent,getDocument().id])
     if (signature===shownSummary) return
@@ -87,9 +89,9 @@ export function createReviewPanel({
     }
     list.append(...issues.map(row))
     if (suggestions.length) list.append(element('h3','','Layout suggestions'),...suggestions.map(row))
-    $('reviewSummaryHeading').textContent='Marks and layout checks'+({idle:'',preparing:' · Checking…',failed:' · Not finished'}[state]??
+    $('reviewSummaryHeading').textContent='Checks before printing'+({idle:'',preparing:' · Checking…',failed:' · Not finished'}[state]??
       (!finished?' · Checking…':issues.length?` · ${issues.length} to check`:suggestions.length?' · Suggestions':' · No problems'))
-    if (finished && !records.length) list.append(element('p','','No issues found.'))
+    if (finished && !records.length) list.append(element('p','','This test is ready to print.'))
     else if (state==='idle') list.append(element('p','field-hint','Review & print also checks pictures and page layout.'))
   }
   function setState(next) {
@@ -186,7 +188,7 @@ export function createReviewPanel({
       checksPanel.open=roomForChecks.matches
       $('pdfPreview').classList.add('reviewing')
       $('expandPreview').hidden=true
-      if (!view.shown) fitPreview(true)
+      if (!keepsView()) fitPreview(true)
       $('backToWriting').focus()
     }
     return prepare()
@@ -258,12 +260,11 @@ export function createReviewPanel({
     openDialog(warnings.length===1?'Print with 1 item to check?':`Print with ${warnings.length} items to check?`,body,()=>{
       closeDialog()
       send(button)
-    },'Continue anyway')
+    },'Print anyway')
   }
   return {
     open,leave,print,retry:()=>{if (state==='failed') prepare()},changed,layoutChanged,renderSummary,checks,
     get active(){return active()},
-    // A preview that was already open keeps the zoom the teacher chose.
-    get keepsView(){return active() && view.shown},
+    get keepsView(){return keepsView()},
   }
 }

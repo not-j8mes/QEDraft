@@ -1,5 +1,5 @@
 import {EditorState} from '@tiptap/pm/state'
-import {$,element,field,fields} from './dom.js'
+import {element,field,fields} from './dom.js'
 import {entries} from './authoring.js'
 import {replaceInstructionBlocks} from './preface.js'
 import {questionReferences} from './review.js'
@@ -72,16 +72,15 @@ export function createFind({getAssessment,getSchema,getSelectedQuestion,showMatc
       return item
     }
     const steps=[button('Previous',()=>go(current-1)),button('Next',()=>go(current+1)),button('Replace',replaceOne)]
+    const everywhere=button('Replace all',replaceAll)
     const summary=()=>{
       const places=new Set(matches.map(match=>match.order)).size
       return count(matches.length,'match')+` in ${places} ${places===1?'place':'places'}`
     }
     function render(message) {
       const query=dialogValue('find')
-      for (const step of steps) step.disabled=!matches.length
-      const apply=$('modalApply')
-      apply.disabled=!matches.length
-      apply.textContent=matches.length ? (dialogValue('replace')?'Replace all ':'Remove all ')+matches.length : 'Replace all'
+      for (const step of [...steps,everywhere]) step.disabled=!matches.length
+      everywhere.textContent=matches.length ? (dialogValue('replace')?'Replace all ':'Remove all ')+matches.length : 'Replace all'
       status.textContent=message||(matches.length ? `${current+1} of ${summary()} · ${matches[current].label}` :
         query ? 'No matches in this test.' : 'Searches every question, part and the instructions.')
       // A long list adds nothing over Next and Previous, so show the matches around the current one.
@@ -118,6 +117,14 @@ export function createFind({getAssessment,getSchema,getSelectedQuestion,showMatc
       if (matches.length) go(next<0?0:next)
       else render('Replaced. No more matches.')
     }
+    function replaceAll() {
+      const message=`Replaced ${summary()}. Undo reverses them together.`
+      contentChanged(replaceMatches(getAssessment(),matches,dialogValue('replace')))
+      search()
+      current=0
+      render(message)
+      find.focus()
+    }
     const find=content.querySelector('[name=find]')
     find.oninput=()=>{
       search()
@@ -136,15 +143,7 @@ export function createFind({getAssessment,getSchema,getSelectedQuestion,showMatc
       else replaceOne()
     })
     content.append(tools,status,list)
-    openDialog('Find and replace',content,()=>{
-      if (!matches.length) return false
-      const message=`Replaced ${summary()}. Undo reverses them together.`
-      contentChanged(replaceMatches(getAssessment(),matches,dialogValue('replace')))
-      search()
-      current=0
-      render(message)
-      return false
-    },'Replace all')
+    openDialog('Find and replace',content,()=>{},'Done')
     if (!content.isConnected) return
     render()
     return true

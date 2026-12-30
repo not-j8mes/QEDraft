@@ -7,7 +7,7 @@ import {
 } from 'docx'
 import {loadMath} from './math-runtime.js'
 import {stripMathPlaceholders} from './math-notation.js'
-import {drawGraphic,drawWork,prepareGraphic} from './graphics.js'
+import {drawGraphic,drawWork,prepareGraphic,validateGraphic} from './graphics.js'
 import {assessment,markText,pageSizes} from './model.js'
 import {runningSettings} from './running.js'
 import {isRemote} from './storage.js'
@@ -214,13 +214,22 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
       const attrs=node.attrs||{}
       /** @type {any} */
       const next={...context,label:pendingLabel}
-      if (pendingLabel && !['paragraph','heading','question','assessmentGroup','columns','subquestionRow'].includes(node.type)) {
+      if (pendingLabel && !['paragraph','heading','codeBlock','question','assessmentGroup','subquestionRow'].includes(node.type)) {
         blocks.push(paragraph({},next,{keepNext:true}))
         next.label=undefined
       }
       pendingLabel=undefined
       switch (node.type) {
         case 'paragraph': case 'heading': blocks.push(paragraph(node,next));break
+        case 'codeBlock': {
+          const code=(node.content||[]).map(item=>item.text||'').join('')
+          const content=code.split(/\r?\n/).flatMap((text,index)=>[
+            ...(index?[{type:'hardBreak'}]:[]),
+            ...(text?[{type:'text',text}]:[]),
+          ])
+          blocks.push(paragraph({...node,content},next))
+          break
+        }
         case 'question': {
           const label=[next.label,labels[questionIndex++]].filter(Boolean).join(' ')
           blocks.push(...await render(node.content,{...next,depth:next.label?next.depth:Math.max(0,(attrs.level||1)-1),label}))
@@ -235,7 +244,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
           let offset=0
           for (let index=0;index<count;index++) {
             const length=Math.ceil((node.content.length-offset)/(count-index))
-            cells.push(await render(node.content.slice(offset,offset+length),{...context,label:index===0?next.label:undefined,width:context.width/count-12}))
+            cells.push(await render(node.content.slice(offset,offset+length),{...next,label:undefined,width:context.width/count-12}))
             offset+=length
           }
           if (cells.length) blocks.push(layoutTable(cells,twips(context.width)))
@@ -253,7 +262,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
             const width=segments.reduce((total,segment)=>total+segment,0)
             const left=start>0?attrs.columnGap/2:0
             const right=start+span<tracks.length?attrs.columnGap/2:0
-            const content=await render(cell.content,{...context,label:used===0?next.label:undefined,width:Math.max(30,width-left-right)})
+            const content=await render(cell.content,{...next,label:used===0?next.label:undefined,width:Math.max(30,width-left-right)})
             cells.push(tableCell(content,{columnSpan:span,width:{type:WidthType.DXA,size:twips(width)},
               verticalAlign:VerticalAlign.TOP,margins:{...transparentMargins,left:twips(left),right:twips(right)}}))
             used+=span
@@ -272,7 +281,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
             for (const cell of row.content) {
               const columnSpan=cell.attrs?.colspan||1
               const width=context.width/cellCount*columnSpan
-              children.push(tableCell(await render(cell.content,{...context,width:width-12}),{
+              children.push(tableCell(await render(cell.content,{...next,width:width-12}),{
                 columnSpan,rowSpan:cell.attrs?.rowspan||1,width:{size:twips(width),type:WidthType.DXA},
                 shading:cell.type==='tableHeader'?{fill:'EEEEEE'}:undefined,
               }))
@@ -292,13 +301,13 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
           }]})
           for (const item of node.content||[]) {
             const [first,...rest]=item.content||[]
-            blocks.push(paragraph(first||{},{...context,list:{reference,level:0}}))
-            blocks.push(...await render(rest,context))
+            blocks.push(paragraph(first||{},{...next,list:{reference,level:0}}))
+            blocks.push(...await render(rest,next))
           }
           break
         }
         case 'workingSpace': {
-          const height=attrs.height||96
+          const height=Math.min(800,Math.max(12,Number(attrs.height)||96))
           if (attrs.kind==='Blank') blocks.push(new Paragraph({spacing:{after:0,line:twips(height),lineRule:'exact'}}))
           else {
             const width=Math.max(40,Math.round(context.width))
@@ -309,23 +318,22 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
         case 'diagram': {
           const width=Math.min(context.width,attrs.width)
           await prepareGraphic(attrs)
+          validateGraphic(attrs)
           const drawing=await graphic(drawGraphic(attrs),attrs.width,attrs.height,width,attrs.label||attrs.kind)
           blocks.push(new Paragraph({children:[drawing]}))
           break
         }
         case 'image': {
           const remote=isRemote(attrs.src)
-          const source=remote && picturesBlocked ? null : await fetch(attrs.src).catch(error=>{if (!remote) throw error;return null})
-          if (!source?.ok) {
-            // Many websites do not let other pages copy their pictures. Say where it was and carry on.
-            if (!remote) throw new Error('A picture could not be loaded for the Word file.')
-            leaveOut()
-            blocks.push(new Paragraph({alignment:alignment[attrs.position?.toLowerCase()],
-              children:[new TextRun({text:`[Picture left out${attrs.alt?': '+attrs.alt:''}]`,italics:true})]}))
-            break
-          }
-          const url=URL.createObjectURL(await source.blob())
+          const controller=remote && !picturesBlocked ? new AbortController() : null
+          const timeout=controller ? setTimeout(()=>controller.abort(),10_000) : null
+          let url
           try {
+            if (remote && picturesBlocked) throw new Error('Pictures are hidden.')
+            const source=await fetch(attrs.src,{signal:controller?.signal})
+            if (!source.ok) throw new Error('A picture could not be loaded for the Word file.')
+            url=URL.createObjectURL(await source.blob())
+            if (timeout!==null) clearTimeout(timeout)
             const image=new Image()
             image.src=url
             await image.decode()
@@ -334,13 +342,21 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
             const drawing=new ImageRun({type:'png',data:await png(url,width,height),transformation:{width,height},
               altText:{title:attrs.alt||'Image',description:attrs.alt||'',name:attrs.alt||'Image'}})
             blocks.push(new Paragraph({alignment:alignment[attrs.position?.toLowerCase()],children:[drawing]}))
-          } finally {URL.revokeObjectURL(url)}
+          } catch (error) {
+            if (!remote) throw error
+            leaveOut()
+            blocks.push(new Paragraph({alignment:alignment[attrs.position?.toLowerCase()],
+              children:[new TextRun({text:`[Picture left out${attrs.alt?': '+attrs.alt:''}]`,italics:true})]}))
+          } finally {
+            if (timeout!==null) clearTimeout(timeout)
+            if (url) URL.revokeObjectURL(url)
+          }
           break
         }
         case 'horizontalRule':
           blocks.push(new Paragraph({border:{bottom:{style:BorderStyle.SINGLE,size:4,color:'808080'}}}));break
         default:
-          if (node.content?.length) blocks.push(...await render(node.content,context))
+          if (node.content?.length) blocks.push(...await render(node.content,next))
       }
     }
     return blocks

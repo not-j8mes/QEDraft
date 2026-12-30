@@ -9,16 +9,20 @@ import {fileURLToPath} from 'node:url'
 import {build,preview} from 'vite'
 
 const root=fileURLToPath(new URL('..',import.meta.url))
-const wanted=process.argv.slice(2)
-const suites=readdirSync(join(root,'tests')).filter(name=>name.endsWith('.browser.js'))
-  .filter(name=>!wanted.length||wanted.includes(name.replace('.browser.js','')))
+const wanted=new Set(process.argv.slice(2))
+const discovered=readdirSync(join(root,'tests')).filter(name=>name.endsWith('.browser.js'))
+const names=new Set(discovered.map(name=>name.replace('.browser.js','')))
+const unknown=[...wanted].filter(name=>!names.has(name))
+if (unknown.length) {
+  console.error('Unknown browser suites: '+unknown.join(', '))
+  process.exit(1)
+}
+const suites=discovered.filter(name=>!wanted.size||wanted.has(name.replace('.browser.js','')))
 if (!suites.length) throw new Error('No matching browser suites.')
 const jobs=Math.max(1,Number(process.env.QEDRAFT_TEST_JOBS)||4)
 const output=mkdtempSync(join(tmpdir(),'qedraft-tests-'))
 const outDir=join(output,'app')
-await build({root,logLevel:'error',build:{outDir,emptyOutDir:true,chunkSizeWarningLimit:10_000}})
-const server=await preview({root,logLevel:'error',build:{outDir},preview:{host:'127.0.0.1',port:5190}})
-const env={...process.env,QEDRAFT_TEST_URL:server.resolvedUrls.local[0],QEDRAFT_OUTPUT:process.env.QEDRAFT_OUTPUT||output}
+let server,env
 const failed=[]
 const run=name=>new Promise(resolve=>{
   const started=Date.now()
@@ -34,10 +38,13 @@ const run=name=>new Promise(resolve=>{
 })
 const queue=[...suites]
 try {
+  await build({root,logLevel:'error',build:{outDir,emptyOutDir:true,chunkSizeWarningLimit:10_000}})
+  server=await preview({root,logLevel:'error',build:{outDir},preview:{host:'127.0.0.1',port:5190}})
+  env={...process.env,QEDRAFT_TEST_URL:server.resolvedUrls.local[0],QEDRAFT_OUTPUT:process.env.QEDRAFT_OUTPUT||output}
   await Promise.all(Array.from({length:jobs},async()=>{while (queue.length) await run(queue.shift())}))
 } finally {
-  await server.close()
-  rmSync(output,{recursive:true,force:true})
+  try {await server?.close()}
+  finally {rmSync(output,{recursive:true,force:true})}
 }
 console.log(`${suites.length-failed.length} of ${suites.length} browser suites passed.`)
 process.exit(failed.length?1:0)

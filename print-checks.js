@@ -27,10 +27,11 @@ export const pageOf=(snapshot,questionId)=>snapshot?.pages.find(page=>page.quest
  * Everything worth a look before printing, in the order a reader meets it. The layout, picture and edge results are
  * only passed in once the pages have been prepared, so without them this lists what the test itself shows.
  * @param {{assessment:any,snapshot?:any,assets?:AssetProblem[],edges?:{page:number,side:string,questionId:string|null}[]}} input
+ * @param {ReturnType<typeof indexQuestions>} [index]
  * @returns {PrintCheck[]}
  */
-export function printChecks({assessment,snapshot=null,assets=[],edges=[]}) {
-  const {rows,byId}=indexQuestions(assessment)
+export function printChecks({assessment,snapshot=null,assets=[],edges=[]},index=indexQuestions(assessment)) {
+  const {rows,byId}=index
   const place=new Map(rows.map((row,index)=>[row.id,index]))
   const seen=new Set()
   /** @type {PrintCheck[]} */
@@ -44,7 +45,7 @@ export function printChecks({assessment,snapshot=null,assets=[],edges=[]}) {
     seen.add(key)
     records.push(record)
   }
-  for (const {question,setup,reference,kind,message,occurrence,canContinue,canLink} of testIssues(assessment)) {
+  for (const {question,setup,reference,kind,message,occurrence,canContinue,canLink} of testIssues(assessment,index)) {
     const questionId=question?.id??null
     const field={marks:'marks',number:'numberingChoice',equation:'equation',prompt:'prompt'}[kind]
     add({kind,severity:'warning',questionId,reference,message,page:questionId?pageOf(snapshot,questionId):kind==='empty'?null:snapshot?1:null,

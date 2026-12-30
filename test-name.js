@@ -68,7 +68,7 @@ export function createTestName({getDocument,titleDesign,applyTitleDesign,updateA
     else notify(`This test is still saved as “${title}”.`,{label:'Rename it to match',run:()=>rename(printed)},12000)
   }
   // Shown in the title settings for as long as the two differ.
-  function matchNote(refresh) {
+  function matchNote(refresh,addTitle) {
     const note=element('div','title-match')
     note.setAttribute('role','status')
     note.update=()=>{
@@ -85,6 +85,13 @@ export function createTestName({getDocument,titleDesign,applyTitleDesign,updateA
         item.type='button'
         item.onclick=()=>{run();refresh()}
         return item
+      }
+      if (!printed && unnamed(title)) {
+        const add=element('button','secondary','Add a title')
+        add.type='button'
+        add.onclick=addTitle
+        note.replaceChildren(element('p','','This test prints without a title.'),add)
+        return
       }
       note.replaceChildren(element('p','',`This test is saved as “${title}”. `+(printed?`It prints as “${printed}”.`:'It prints without a title.')),
         ...(printed?[button('Rename the test to match',()=>rename(printed))]:[]),

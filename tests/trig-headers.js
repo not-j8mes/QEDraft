@@ -4,9 +4,9 @@ export async function applyHeaders(page) {
   if(!(await setup.isVisible())&&await page.locator('#assessmentSettings').isVisible()) await page.locator('#assessmentSettings').click()
   const running=page.locator('[data-assessment-editor="running"]')
   if(await running.isVisible()) await running.click()
-  const pageSelect=setup.getByLabel('Page override')
+  const pageSelect=setup.getByLabel('Pages to change')
   const header=setup.getByLabel('Header on selected page')
-  const divider=setup.getByLabel('Header divider on selected page')
+  const divider=setup.getByLabel('Header line on selected page')
   await pageSelect.selectOption('1')
   await header.selectOption('hidden')
   for(const physicalPage of [3,4,5]) {

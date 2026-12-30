@@ -52,13 +52,13 @@ test('manual totals are warned about and contribute once to the assessment',()=>
   const data=dataFor(question)
   assert.equal(totals(data).total,8)
   assert.equal(markIssue(question),'')
-  assert.match(markIssue(third),/Zero marks/)
+  assert.match(markIssue(third),/0 marks/)
   third.unmarked=true
   assert.equal(markIssue(third),'')
   question.marks=6
   assert.equal(totals(data).total,6)
   assert.equal(questionMarks(question).calculated,8)
-  assert.match(markIssue(question),/6 differs from calculated total 8/)
+  assert.match(markIssue(question),/6 marks, but its parts add up to 8/)
 })
 
 test('legacy presentation does not override the assessment mark settings',()=>{
@@ -97,6 +97,22 @@ test('end marks follow all prompt paragraphs and inline equations before diagram
   assert.equal(childOut.content[0].content.at(-1).type,'assessmentMark')
 })
 
+test('a diagram-first or grouped prompt receives one parent mark before its structure',()=>{
+  for (const blocks of [[{type:'diagram',attrs:{height:120}}],[]]) {
+    const question=freshQuestion({type:'doc',content:blocks})
+    question.marks=3
+    question.children.push(freshQuestion(doc(text('Part'))))
+    const data=dataFor(question)
+    data.markDisplay=[{enabled:true,format:1,placement:'end'}]
+    const before=structuredClone(data)
+    const out=composeAssessment(data),parent=out.content[0]
+    assert.equal(parent.content[0].content.filter(node=>node.type==='assessmentMark').length,1)
+    assert.equal(parent.content[1].type,blocks.length?'diagram':'subquestionRow')
+    assert.deepEqual(composeAssessment(data),out)
+    assert.deepEqual(data,before)
+  }
+})
+
 test('marks accept blank and 0 to 9999, and nothing else',()=>{
   for (const [text,value] of /** @type {[string,number|null][]} */ ([['',null],['0',0],['0.125',.125],['9999',9999]])) assert.deepEqual(readMarks(text),{value})
   for (const text of ['-1','10000','abc','Infinity']) assert.match(readMarks(text).error||'',/0 to 9999/)
@@ -112,9 +128,9 @@ test('a total says where it comes from, and a score with No marks is a conflict'
   second.marks=.1+.2
   assert.equal(say(parent),'2 + 0.3 = 2.3 marks')
   parent.marks=6
-  assert.deepEqual(explainMarks(parent),{text:'Manual 6 · parts 2.3',warning:true,differs:true,conflict:false})
+  assert.deepEqual(explainMarks(parent),{text:'You set 6. The parts add up to 2.3.',warning:true,differs:true,conflict:false})
   assert.equal(say(first),'')
-  assert.equal(say(first,true),'Hidden in print')
+  assert.equal(say(first,true),'Not printed')
   assert.equal(noMarksAdvice(parent),'Choose this in each part instead.')
   first.unmarked=true
   assert(marksConflict(first))

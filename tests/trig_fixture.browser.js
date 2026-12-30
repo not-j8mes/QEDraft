@@ -15,7 +15,7 @@ try {
  const errors=[]; page.on('pageerror',e=>errors.push(e.message))
  await page.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'})
  await page.locator('.top-actions').getByRole('button',{name:'My tests',exact:true}).click()
- await page.getByRole('button',{name:'Open a backup…',exact:true}).click()
+ await page.getByRole('button',{name:'Open a saved copy…',exact:true}).click()
  await page.locator('#fileInput').setInputFiles(`${source}/MCR3U Trigonometry Part 1.qedraft`)
  await page.locator('#previewToggle').click()
  await page.waitForTimeout(1200)
@@ -54,7 +54,7 @@ try {
  await page.locator('#editor .working-space').first().click()
  await page.locator('#selectionTools [name=height]').fill('1')
  await applyHeaders(page)
- const draftDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Export',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="export"]').click(); const draft=await draftDownload
+ const draftDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Save a copy',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="export"]').click(); const draft=await draftDownload
  await draft.saveAs(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`)
  const saved=JSON.parse(readFileSync(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`,'utf8'))
  let assessmentMarks=0;const visit=node=>{if(!node||typeof node!=='object')return;if(node.type==='assessmentMark')assessmentMarks++;for(const value of Object.values(node))Array.isArray(value)?value.forEach(visit):visit(value)};visit(saved)
@@ -64,7 +64,7 @@ try {
  const q2Space=savedQuestions[1].content.content.find(node=>node.type==='workingSpace')
  assert.equal(q2Space?.attrs?.height,96)
  assert.equal(savedQuestions[8].content.content.length,2)
- const wordDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Export',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="exportWord"]').click(); const word=await wordDownload
+ const wordDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Save a copy',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="exportWord"]').click(); const word=await wordDownload
  await word.saveAs(`${out}/MCR3U Trigonometry Part 1 - linked labels.docx`)
  await page.evaluate(()=>{window.print=()=>{}}); await page.locator('#printBtn').click()
  await page.locator('#reviewPrint:enabled').waitFor()

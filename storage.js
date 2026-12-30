@@ -1,3 +1,4 @@
+import {validateGraphicBounds} from './graphics.js'
 import {cleanSubquestionCell,cleanSubquestionLayout} from './subquestion-layout.js'
 import {cleanMarkDisplay,freshQuestion,freshSection,normalizeAssessmentMarks} from './authoring.js'
 import {cleanRunning} from './running.js'
@@ -38,19 +39,37 @@ export function cleanPage(raw) {
 export function createDocument(title='Untitled test',doc=emptyDoc,page=defaultPage,template=false) {
   return {id:crypto.randomUUID(),title,doc,page:{...page},template,updated:Date.now()}
 }
+const named=item=>typeof item?.id==='string' && typeof item.title==='string'
+const readableNodes=nodes=>Array.isArray(nodes) && nodes.every(readableNode)
+function readableNode(node) {
+  return typeof node?.type==='string' &&
+    (node.type!=='text' || (typeof node.text==='string' && node.text.length>0)) &&
+    (node.marks===undefined || (Array.isArray(node.marks) && node.marks.every(mark=>typeof mark?.type==='string'))) &&
+    (node.content===undefined || readableNodes(node.content))
+}
+const readableDoc=doc=>doc?.type==='doc' && readableNode(doc)
+function readableQuestion(question,seen,level=1) {
+  if (level>3 || typeof question?.id!=='string' || seen.has(question.id) ||
+      !readableDoc(question.content) || !Array.isArray(question.content.content) ||
+      !Array.isArray(question.children) ||
+      ['answer','scheme'].some(key=>question[key]!==undefined && !readableDoc(question[key]))) return false
+  seen.add(question.id)
+  return question.children.every(child=>readableQuestion(child,seen,level+1))
+}
 function readableTest(item) {
-  const question=entry=>entry?.content?.type==='doc' && Array.isArray(entry.content.content) &&
-    Array.isArray(entry.children) && entry.children.every(question)
-  return typeof item?.id==='string' && typeof item.title==='string' && item.doc?.type==='doc' &&
-    (!item.assessment || (Array.isArray(item.assessment.preface) &&
-      Array.isArray(item.assessment.sections) && item.assessment.sections.length &&
-      item.assessment.sections.every(section=>Array.isArray(section?.questions)&&section.questions.every(question))))
+  if (!named(item) || !readableDoc(item.doc)) return false
+  if (!item.assessment) return true
+  const {preface,sections}=item.assessment
+  const seen=new Set()
+  return readableNodes(preface) && Array.isArray(sections) && sections.length>0 &&
+    sections.every(section=>Array.isArray(section?.questions) &&
+      (section.title==null || typeof section.title==='string') && section.questions.every(question=>readableQuestion(question,seen)))
 }
 const libraryReads=new WeakMap()
 // Tests that cannot be read are set aside untouched, so they never block the others.
 function readLibrary(raw) {
   const value=JSON.parse(raw)
-  if (!Array.isArray(value?.documents) || (value.deleted!==undefined && !Array.isArray(value.deleted)))
+  if (!Array.isArray(value?.documents) || ['deleted','damaged',...lists].some(key=>value[key]!==undefined && !Array.isArray(value[key])))
     throw new Error('Invalid saved test library.')
   const damaged=Array.isArray(value.damaged)?[...value.damaged]:[]
   const seen=new Set()
@@ -62,6 +81,11 @@ function readLibrary(raw) {
   })
   const library={...value,documents:readable(value.documents)}
   if (value.deleted) library.deleted=readable(value.deleted)
+  for (const key of lists) if (value[key]) library[key]=value[key].filter(item=>{
+    const valid=named(item) && (key==='titleTemplates' ? readableNodes(item.content) : readableQuestion(item.question,new Set()))
+    if (!valid) damaged.push(item)
+    return valid
+  })
   if (damaged.length) library.damaged=damaged
   return library
 }
@@ -92,7 +116,7 @@ const listKey=item=>item?.id ?? JSON.stringify(item)
 function indexTests(library) {
   const index=new Map()
   for (const place of ['documents','deleted'])
-    for (const item of library[place]||[]) index.set(item.id,{place,version:item.updated,item})
+    for (const item of library[place]||[]) index.set(item.id,{place,version:typeof item.revision==='string' && item.revision ? item.revision : item.updated,item})
   return index
 }
 // What both tabs last agreed on: where each test was and when it was last edited.
@@ -165,10 +189,43 @@ function mergeLibrary(library,read,theirs,hold) {
       return there ? [there] : []
     })
   }
-  const damaged=new Map([...(theirs.damaged||[]),...(library.damaged||[])].map(item=>[JSON.stringify(item),item]))
-  if (damaged.size) library.damaged=[...damaged.values()]
+  const damaged=[...(theirs.damaged||[])]
+  const copies=new Map()
+  for (const item of damaged) {
+    const key=JSON.stringify(item)
+    copies.set(key,(copies.get(key)||0)+1)
+  }
+  for (const item of library.damaged||[]) {
+    const key=JSON.stringify(item)
+    const remaining=copies.get(key)||0
+    if (remaining) copies.set(key,remaining-1)
+    else damaged.push(item)
+  }
+  if (damaged.length) library.damaged=damaged
   read.base=base
   return {result,stored}
+}
+export function markLibraryCleared(library) {
+  libraryReads.get(library).cleared=true
+}
+function checkCleared(read,current,retry=false) {
+  if (current===null && read.raw!==null) read.cleared=true
+  if (read.cleared && !retry) throw new Error('Saved tests were cleared.')
+}
+export function savedDocument(library,id) {
+  const {raw}=libraryReads.get(library)
+  return raw!==null && JSON.parse(raw).documents.some(item=>item?.id===id && !item.template)
+}
+export function withLibraryLock(commit) {
+  const locks=globalThis.navigator?.locks
+  if (!locks) return Promise.resolve(commit())
+  return locks.request(storageKey,async()=>{
+    // Storage notifications and lock grants can reach different renderers on different turns.
+    await new Promise(resolve=>setTimeout(resolve,20))
+    const result=commit()
+    if (result) await new Promise(resolve=>setTimeout(resolve,20))
+    return result
+  })
 }
 // Bring in what other tabs saved, without writing anything.
 /** @param {any} library @param {{hold?:string}} [options] */
@@ -176,16 +233,18 @@ export function syncLibrary(library,{hold}={}) {
   const read=libraryReads.get(library)
   if (read.error) throw read.error
   const current=read.storage.getItem(storageKey)
+  checkCleared(read,current)
   if (current===null || (current===read.raw && !read.held)) return {updated:[],removed:[],copies:[]}
   const {result}=mergeLibrary(library,read,readLibrary(current),hold)
   read.raw=current
   return result
 }
-/** @param {any} library @param {{hold?:string}} [options] */
-export function saveLibrary(library,{hold}={}) {
+/** @param {any} library @param {{hold?:string,retry?:boolean}} [options] */
+export function saveLibrary(library,{hold,retry=false}={}) {
   const read=libraryReads.get(library)
   if (read.error) throw read.error
   const current=read.storage.getItem(storageKey)
+  checkCleared(read,current,retry)
   let result={updated:[],removed:[],copies:[]}, stored=library
   if (current!==null && (current!==read.raw || read.held)) {
     const merge=mergeLibrary(library,read,readLibrary(current),hold)
@@ -198,6 +257,7 @@ export function saveLibrary(library,{hold}={}) {
   try {if (raw!==current) read.storage.setItem(storageKey,raw)}
   catch (error) {error.merged=result;throw error}
   read.raw=raw
+  read.cleared=false
   const base=snapshot(stored)
   if (read.held) {
     const before=read.base.tests.get(hold)
@@ -215,10 +275,16 @@ export function hasRoom(library,characters) {
   finally {try {storage.removeItem(key)} catch {}}
 }
 export const isFull=error=>['QuotaExceededError','NS_ERROR_DOM_QUOTA_REACHED'].includes(error?.name)
+export const nativeLimit=12_000_000
+const byteLength=source=>new TextEncoder().encode(source).byteLength
+export const nativeTooLarge=source=>byteLength(source)>nativeLimit
 export function nativeFile(document) {
-  return JSON.stringify({format:'qedraft',version:1,title:document.title,page:document.page,doc:document.doc,assessment:document.assessment},null,2)
+  const data={format:'qedraft',version:1,title:document.title,page:document.page,doc:document.doc,assessment:document.assessment}
+  const source=JSON.stringify(data)
+  return document.assessment && nativeTooLarge(source) ? JSON.stringify({...data,doc:emptyDoc}) : source
 }
 export function readNative(source,schema) {
+  if (nativeTooLarge(source)) throw new Error('This QEDraft file exceeds 12 MB.')
   const data=JSON.parse(source)
   if (data.format!=='qedraft' || data.version!==1 || data.doc?.type!=='doc') throw new Error('Choose a QEDraft version 1 test.')
   const content=validateDocument(data.doc,schema)
@@ -230,6 +296,7 @@ export function readNative(source,schema) {
   return imported
 }
 function validateDocument(value,schema) {
+  if (!readableDoc(value)) throw new Error('The test content is invalid.')
   const doc=schema.nodeFromJSON(value)
   if (doc.type!==schema.topNodeType) throw new Error('The test content is invalid.')
   doc.check()
@@ -242,13 +309,42 @@ function validateDocument(value,schema) {
       throw new Error('The test contains an invalid mark allocation.')
     if (node.type.name.startsWith('equation') && (typeof node.attrs.latex!=='string' || node.attrs.latex.length>10000))
       throw new Error('The test contains an invalid equation.')
-    if (node.type.name==='text') {
-      for (const mark of node.marks) {
-        if (mark.type.name==='textStyle' && Object.values(mark.attrs).some(value=>value && !/^[a-zA-Z0-9 (),.%#-]{1,100}$/.test(value)))
-          throw new Error('The test contains unsupported text formatting.')
-        if (mark.type.name==='highlight' && mark.attrs.color && !/^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(mark.attrs.color))
-          throw new Error('The test contains an unsupported highlight.')
-      }
+    if (node.type.name==='diagram') validateGraphicBounds(node.attrs)
+    if (node.type.name==='workingSpace') {
+      const {height,qeId,kind}=node.attrs
+      // Older version 1 files could contain short, unattached blank spaces.
+      if (!qeId && kind==='Blank' && Number.isInteger(height) && height>0 && height<12) node.attrs={...node.attrs,height:12}
+      else if (!Number.isFinite(height) || height<12 || height>800)
+        throw new Error('The test contains an invalid answer space.')
+    }
+    if (node.type.name==='subquestionRow') {
+      const {weights}=node.attrs
+      if (!Array.isArray(weights) || weights.length<1 || weights.length>4 ||
+          !weights.every(weight=>Number.isFinite(weight) && weight>0) ||
+          !Number.isFinite(weights.reduce((sum,weight)=>sum+weight,0))) throw new Error('Invalid part widths.')
+      node.forEach(cell=>{
+        const {start,span}=cell.attrs
+        if (!Number.isInteger(start) || !Number.isInteger(span) || start<0 || span<1 || start+span>weights.length)
+          throw new Error('Invalid part span.')
+      })
+    }
+    if (node.type.name==='table') {
+      let rowIndex=0
+      node.forEach(row=>{
+        row.forEach(cell=>{
+          const {rowspan,colspan}=cell.attrs
+          if (![rowspan,colspan].every(span=>Number.isInteger(span) && span>=1 && span<=1000) ||
+              rowspan>node.childCount-rowIndex) throw new Error('Invalid table span.')
+        })
+        rowIndex++
+      })
+    }
+    for (const mark of node.marks) {
+      const invalid=(value,pattern)=>value!=null && (typeof value!=='string' || (value!=='' && !pattern.test(value)))
+      if (mark.type.name==='textStyle' && Object.values(mark.attrs).some(value=>invalid(value,/^[a-zA-Z0-9 (),.%#-]{1,100}$/)))
+        throw new Error('The test contains unsupported text formatting.')
+      if (mark.type.name==='highlight' && invalid(mark.attrs.color,/^(#[0-9a-f]{3,8}|[a-z]+)$/i))
+        throw new Error('The test contains an unsupported highlight.')
     }
   })
   return doc.toJSON()
@@ -280,12 +376,14 @@ function validateAssessment(value,schema) {
       start:Math.trunc(numeric(raw.start,0,9999,0)),format:text(raw.format,40),
     }
   }
+  const printStyle=cleanPrintStyle(value.printStyle)
+  if (!Number.isFinite(value.printStyle?.subquestionGap)) delete printStyle.subquestionGap
   return {
     sections:value.sections.map(raw=>{
       if (!Array.isArray(raw?.questions)) throw new Error('The test section is invalid.')
       return {...freshSection(text(raw.title,100)),restartNumbering:raw.restartNumbering===true,questions:raw.questions.map(question=>readQuestion(question,1))}
     }),
-    printStyle:cleanPrintStyle(value.printStyle),
+    printStyle,
     partNumbering:[1,2].map((_,index)=>text(value.partNumbering?.[index],40)),
     markDisplay:cleanMarkDisplay(value.markDisplay),
     subquestionDefaults:cleanSubquestionLayout(value.subquestionDefaults),

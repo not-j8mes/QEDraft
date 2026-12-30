@@ -18,12 +18,12 @@ const definitions=[
   {id:'equation',label:'Start an equation',keys:['Mod-Alt-e'],scope:'prompt'},
   {id:'marks',label:'Go to Marks',keys:['Mod-Alt-m'],scope:'prompt'},
   {id:'question',label:'Add a question',keys:['Mod-Alt-q'],scope:'prompt'},
-  {id:'pagebreak',label:'Insert a page break',keys:['Mod-Enter'],scope:'prompt'},
-  {id:'selectall',label:'Select all in the editor',keys:['Mod-a'],scope:'prompt',native:true},
+  {id:'pagebreak',label:'Start a new page',keys:['Mod-Enter'],scope:'prompt'},
+  {id:'selectall',label:'Select all the text',keys:['Mod-a'],scope:'prompt',native:true},
   {id:'removeBlank',label:'Remove a blank question or part',keys:['Backspace'],scope:'prompt',native:true},
   {id:'acceptMarks',label:'Save marks and return to the question',keys:['Enter'],scope:'marks',native:true},
   {id:'revertMarks',label:'Put the marks back',keys:['Escape'],scope:'marks',native:true},
-  {id:'nextSlot',label:'Move between equation slots',keys:['Tab','ArrowLeft','ArrowRight'],scope:'math',native:true},
+  {id:'nextSlot',label:'Move between the boxes of an equation',keys:['Tab','ArrowLeft','ArrowRight'],scope:'math',native:true},
   {id:'acceptMath',label:'Finish the equation',keys:['Enter'],scope:'math',native:true},
   {id:'cancelMath',label:'Cancel the equation',keys:['Escape'],scope:'math',native:true},
   {id:'outlineRows',label:'Move through the question list',keys:['ArrowUp','ArrowDown'],scope:'outline',native:true},
@@ -37,7 +37,7 @@ const definitions=[
   {id:'save',label:'Save now',keys:['Mod-s'],scope:'test'},
   {id:'print',label:'Review and print',keys:['Mod-p'],scope:'test'},
   {id:'new',label:'New test',keys:['Mod-n'],scope:'test'},
-  {id:'open',label:'Find a test',keys:['Mod-o'],scope:'test'},
+  {id:'open',label:'Open a test',keys:['Mod-o'],scope:'test'},
 ]
 /** @type {Record<Scope,string>} */
 export const scopeNames={prompt:'Writing a question',marks:'Marks',math:'Inside an equation',outline:'Question list',test:'Anywhere in the test'}

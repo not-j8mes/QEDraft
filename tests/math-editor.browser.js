@@ -20,7 +20,7 @@ try {
   const options=()=>button('Equation options').click()
   const structure=async (group,name)=>{
     await page.locator('#moreMath').click()
-    await button('Structures',palette).click()
+    await button('Fill-in formulas',palette).click()
     await button(group,palette.locator('#mathCategories')).click()
     await button(name,palette.locator('#mathTools')).click()
   }
@@ -33,7 +33,7 @@ try {
     await math.waitFor({state:'detached'})
   }
   const mod=(await page.locator('#startEquation').getAttribute('aria-keyshortcuts')).startsWith('Meta')?'Meta':'Control'
-  if (await page.locator('#previewToggle').isVisible()) await page.locator('#previewToggle').click()
+  if (await page.locator('#previewToggle[aria-expanded=false]').isVisible()) await page.locator('#previewToggle').click()
   await active.fill('Simplify x+1')
   for (let i=0;i<3;i++) await active.press('Shift+ArrowLeft')
   await button('Fraction').click()
@@ -225,7 +225,7 @@ try {
   await structure('Algebra','Quadratic formula')
   assert.match(await math.evaluate(field=>field.value),/\\frac.*\\pm.*\\sqrt/)
   await options()
-  await button('Standalone',page.locator('#equationMenu')).click()
+  await button('On its own line',page.locator('#equationMenu')).click()
   assert.equal((await card.boundingBox()).height,before.height)
   await finish()
   assert.equal(await active.locator('.equation-block').count(),1)
@@ -233,7 +233,8 @@ try {
   await page.locator('#subquestionQuick').click()
   await active.fill('Verify the identity ')
   await button('Equation').click()
-  await button('LaTeX source').click()
+  await options()
+  await button('LaTeX source',page.locator('#equationMenu')).click()
   const source=page.getByRole('textbox',{name:'LaTeX expression'})
   const identity=String.raw`\sin^2\theta+\cos^2\theta=1`
   await source.fill(identity)
@@ -289,7 +290,8 @@ try {
   assert.equal(await active.locator('[data-qe^="equation"]').count(),0)
   await active.fill('Factor the long expression ')
   await button('Equation').click()
-  await button('LaTeX source').click()
+  await options()
+  await button('LaTeX source',page.locator('#equationMenu')).click()
   const longExpression=Array.from({length:28},(_,index)=>'x^{'+(index+1)+'}').join('+')
   await source.fill(longExpression)
   await finish()

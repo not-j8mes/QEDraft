@@ -38,6 +38,8 @@ const paragraph=(text='',attrs={})=>({type:'paragraph',attrs,...(text?{content:[
 const printable=node=>node.type==='text' ? Boolean(node.text?.trim()) :
   ['paragraph','heading','hardBreak'].includes(node.type) ? Boolean(node.content?.some(printable)) : true
 const meaningful=doc=>doc?.content?.some(printable)
+// A question with no directions of its own prints its first part beside its number, and its answer space after the last part.
+export const startsWithParts=(question,content=question.content)=>question.children.length>0&&!meaningful(content)
 export function cleanMarkDisplay(rules) {
   return Array.from({length:3},(_,index)=>{
     const rule=rules?.[index]
@@ -181,9 +183,9 @@ export function markSignature(question) {
 export function markIssue(question) {
   const {total,calculated,manual}=questionMarks(question)
   if (manual && question.children.length && Math.abs(total-calculated)>0.000001 && question.acceptedMarks!==markSignature(question))
-    return `Manual total ${formatMarks(total)} differs from calculated total ${formatMarks(calculated)} marks.`
+    return `Says ${formatMarks(total)} marks, but its parts add up to ${formatMarks(calculated)}.`
   if (!total && !question.children.length && !question.unmarked)
-    return manual || question.allocations.length ? 'Zero marks assigned.' : 'Marks are unassigned.'
+    return manual || question.allocations.length ? 'Is worth 0 marks.' : 'Has no marks yet.'
   return ''
 }
 function appendMark(blocks,value,format,placement) {
@@ -228,8 +230,9 @@ export function composeAssessment(data,draft) {
     const total=formatMarks(marks.total)
     const showMark=(question.markOverride||rule.enabled) && format!==5 &&
       (!question.unmarked||total>0) && marks.assigned
-    const content=draft?.questionId===question.id ? draft.content : question.content
-    const grouped=question.children.length>0&&!meaningful(content)
+    // A draft holds what is being changed right now, such as an open equation or an answer space being dragged.
+    const {content,work,height}=draft?.questionId===question.id ? {...question,...draft} : question
+    const grouped=startsWithParts(question,content)
     const children=grouped?[]:copy(content.content)
     const layout=planSubquestions(question,data.subquestionDefaults)
     const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout.rows[0]?.breakBefore)
@@ -256,18 +259,12 @@ export function composeAssessment(data,draft) {
         const structural=source.findIndex(block=>!['paragraph','heading','equationBlock'].includes(block?.type))
         const prompt=structural<0?source:source.slice(0,structural)
         const after=structural<0?[]:source.slice(structural)
-        const promptEnd=prompt.findLastIndex(block=>['paragraph','heading','equationBlock'].includes(block?.type))
-        if (promptEnd>=0) {
-          appendMark(prompt,total,format,placement)
-          children.push(...prompt,...after,...tail)
-        } else {
-          appendMark(prompt,total,format,placement)
-          children.push(...prompt,...after,...tail)
-        }
+        appendMark(prompt,total,format,placement)
+        children.push(...prompt,...after,...tail)
       } else appendMark(children,total,format,placement)
     }
-    if (question.work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,question.height))}})
-    else if (question.work!=='None') children.push({type:'workingSpace',attrs:{kind:question.work,height:question.height,qeId:question.id}})
+    if (work==='Coordinate plane') children.push({type:'diagram',attrs:{...graphicDefaults,qeId:question.id,height:Math.max(65,Math.min(650,height))}})
+    else if (work!=='None') children.push({type:'workingSpace',attrs:{kind:work,height,qeId:question.id}})
     if (!grouped) children.push(...childLayout)
     const formatPattern=question.format || (level===1?data.numbering:data.partNumbering?.[level-2]) || ''
     const block={type:'question',attrs:{level,start:question.start||restart,format:formatPattern,qeId:question.id,grouped,keep:question.keep},content:children}

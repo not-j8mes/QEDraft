@@ -150,8 +150,8 @@ test('deleting never discards the other tab\'s edits',()=>{
 })
 test('new tests, permanent removal and saved questions merge',()=>{
   const {storage,a,b}=twoTabs('One','Two')
-  a.documents.push(testNamed('From A'));a.questionBank=[{id:'qa',title:'A'}];store.saveLibrary(a)
-  b.documents.push(testNamed('From B'));b.questionBank=[{id:'qb',title:'B'}];b.documents.shift();store.saveLibrary(b)
+  a.documents.push(testNamed('From A'));a.questionBank=[{id:'qa',title:'A',question:freshQuestion()}];store.saveLibrary(a)
+  b.documents.push(testNamed('From B'));b.questionBank=[{id:'qb',title:'B',question:freshQuestion()}];b.documents.shift();store.saveLibrary(b)
   assert.deepEqual(prompts(storage),['From A','From B','Two'])
   assert.deepEqual(saved(storage).questionBank.map(item=>item.id),['qa','qb'])
   store.syncLibrary(a)
@@ -183,8 +183,96 @@ test('a conflict found during a failed write is not duplicated on retry',()=>{
 test('cleared storage does not erase the tests open here',()=>{
   const {storage,a}=twoTabs('Quiz')
   storage.remove(store.storageKey)
-  assert.deepEqual(store.syncLibrary(a),{updated:[],removed:[],copies:[]})
+  assert.throws(()=>store.syncLibrary(a),/cleared/)
   assert.equal(a.documents.length,1)
-  store.saveLibrary(a)
+  assert.throws(()=>store.saveLibrary(a),/cleared/)
+  assert.equal(storage.getItem(store.storageKey),null)
+  store.saveLibrary(a,{retry:true})
   assert.deepEqual(prompts(storage),['Quiz'])
+})
+
+test('malformed library lists leave their original bytes available for recovery',()=>{
+  for (const key of ['questionBank','titleTemplates','damaged']) {
+    const raw=JSON.stringify({documents:[testNamed('Good')],[key]:{}},null,2)
+    const storage=fakeStorage({[store.storageKey]:raw})
+    const library=store.loadLibrary(storage)
+    assert.equal(store.libraryRecovery(library).raw,raw)
+    assert.throws(()=>store.saveLibrary(library,{retry:true}),/Invalid saved test library/)
+    assert.equal(storage.getItem(store.storageKey),raw)
+  }
+})
+
+test('a sync quarantines malformed prompts, question trees and reuse entries intact',()=>{
+  const {storage,a}=twoTabs('Good')
+  const broken=testNamed('Broken'),repeated=testNamed('Repeated'),deep=testNamed('Deep')
+  broken.assessment.sections[0].questions[0].content.content=[null]
+  const question=repeated.assessment.sections[0].questions[0]
+  question.children.push({...freshQuestion(),id:question.id})
+  let part=deep.assessment.sections[0].questions[0]
+  for (let level=2;level<=4;level++) {
+    const child=freshQuestion()
+    part.children.push(child)
+    part=child
+  }
+  const bank={id:'bank',title:'Broken bank',question:{...freshQuestion(),scheme:{type:'doc',content:{}}}}
+  const title={id:'title',title:'Broken title',content:[{type:4}]}
+  const raw={...saved(storage),documents:[...saved(storage).documents,broken,repeated,deep],
+    questionBank:[bank],titleTemplates:[title]}
+  storage.set(store.storageKey,JSON.stringify(raw))
+  store.syncLibrary(a)
+  assert.deepEqual(a.documents.map(item=>item.title),['Good'])
+  assert.deepEqual(a.damaged,JSON.parse(JSON.stringify([broken,repeated,deep,title,bank])))
+  store.saveLibrary(a)
+  assert.deepEqual(saved(storage).damaged,a.damaged)
+})
+
+test('same-millisecond edits conflict by revision and retries keep exactly two tests',()=>{
+  const {storage,a,b}=twoTabs('Quiz')
+  const [left]=a.documents,[right]=b.documents
+  b.active=right.id
+  const timestamp=left.updated
+  edit(left,'Left');left.updated=timestamp;left.revision='left'
+  store.saveLibrary(a)
+  edit(right,'Right');right.updated=timestamp;right.revision='right'
+  assert.deepEqual(store.saveLibrary(b).copies,[right.id])
+  assert.equal(b.active,right.id)
+  assert.deepEqual(store.saveLibrary(b).copies,[])
+  assert.deepEqual(prompts(storage),['Left','Right'])
+  assert.equal(JSON.parse(store.nativeFile(right)).revision,undefined)
+})
+
+test('a revision syncs even when a legacy timestamp stays the same',()=>{
+  const {storage,a,b}=twoTabs('Quiz')
+  const [left]=a.documents
+  const timestamp=left.updated
+  edit(left,'Changed');left.updated=timestamp;left.revision='changed'
+  store.saveLibrary(a)
+  assert.equal(prompt(saved(storage).documents[0]),'Changed')
+  assert.deepEqual(store.syncLibrary(b).updated,[left.id])
+  assert.equal(prompt(b.documents[0]),'Changed')
+})
+
+test('compact native backups retain rich prompts and fall back to a single content copy',async()=>{
+  const {getSchema}=await import('@tiptap/core')
+  const {default:StarterKit}=await import('@tiptap/starter-kit')
+  const schema=getSchema([StarterKit])
+  const content=Array.from({length:160},(_,index)=>({
+    type:'text',text:'class ',marks:[{type:index%2?'italic':'bold'}],
+  }))
+  const item=testNamed('Class test')
+  item.assessment.sections[0].questions=Array.from({length:160},()=>freshQuestion({type:'doc',content:[{type:'paragraph',content}]}))
+  const backup=store.nativeFile(item)
+  assert.equal(store.nativeTooLarge(backup),false)
+  const imported=store.readNative(backup,schema)
+  assert.deepEqual(imported.assessment.sections[0].questions.at(-1).content.content[0].content.at(-1),content.at(-1))
+  const oversized=text('é'.repeat(6_000_000))
+  item.doc=oversized
+  const fallback=store.nativeFile(item)
+  assert.equal(store.nativeTooLarge(fallback),false)
+  assert.deepEqual(JSON.parse(fallback).doc.content,[{type:'paragraph'}])
+  const legacy=store.nativeFile({...item,assessment:undefined})
+  assert.equal(store.nativeTooLarge(legacy),true)
+  assert.equal(JSON.parse(legacy).doc.content[0].content[0].text.length,6_000_000)
+  assert.throws(()=>store.readNative(legacy,schema),/exceeds 12 MB/)
+  assert.equal(store.nativeTooLarge('é'.repeat(6_000_000)),false)
 })

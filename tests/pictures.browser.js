@@ -124,6 +124,7 @@ try {
       await undo('undo')
       // A large picture inside pasted text is made smaller and stays in its place.
       await run(page,'new')
+      await page.locator('#questionEditors img').waitFor({state:'detached'})
       await page.locator('#editor .ProseMirror').click()
       await page.evaluate(source=>{
         const data=new DataTransfer()
@@ -163,6 +164,7 @@ try {
       await problem.getByText('storage is full').waitFor()
       await page.evaluate(()=>localStorage.removeItem('filler'))
       await page.locator('#retrySave').click()
+      await saved(page)
       assert.equal(await problem.isVisible(),false)
       assert.equal(await page.evaluate(()=>localStorage.getItem('qedraft.room')),null)
       await page.context().close()

@@ -73,3 +73,16 @@ test('a title alone does not print, but material from an older file does',()=>{
   assert.equal(canPrint(assessment([],[text('An older worksheet')])),true)
   assert.equal(canPrint(assessment([freshQuestion()])),true)
 })
+
+test('layout alone leaves the student prompt empty',()=>{
+  const layout=[
+    {type:'pageBreak'},{type:'workingSpace'},
+    {type:'paragraph',content:[{type:'tabCharacter'},{type:'hardBreak'}]},text('   '),
+    {type:'codeBlock',content:[{type:'text',text:'  \n\t'}]},
+  ]
+  const questions=layout.map(block=>changed({content:doc(block),marks:2,answer:doc(text('Private'))}))
+  const image=changed({content:doc({type:'image'})})
+  const parent=changed({children:[changed({content:doc(text('Part'))})]})
+  const issues=testIssues({sections:[{questions:[...questions,image,parent]}],preface:[],numbering:'%1.'})
+  assert.deepEqual(issues.filter(item=>item.kind==='prompt').map(item=>item.question),questions)
+})

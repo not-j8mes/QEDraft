@@ -70,6 +70,7 @@ try {
   // Older tests with a heading keep their own title block; only its words change.
   await page.locator('#backToQuestion').click()
   await command('sample')
+  await page.waitForFunction(()=>document.querySelector('#docName').value==='Functions and trigonometry')
   const before=await allText()
   await name.fill('Period 3 quiz')
   await name.press('Enter')

@@ -1,6 +1,6 @@
 export const layoutPresets=[
-  ['stacked','Stacked'],['two','Two columns'],['three','Three columns'],['four','Four columns'],
-  ['two-full','Two columns, then full width'],['full-two','Full width, then two columns'],['custom','Custom'],
+  ['stacked','One under another'],['two','Two columns'],['three','Three columns'],['four','Four columns'],
+  ['two-full','Two columns, then full width'],['full-two','Full width, then two columns'],['custom','Your own'],
 ]
 const counts={stacked:1,two:2,three:3,four:4,'two-full':2,'full-two':2}
 const clamp=(value,min,max,fallback)=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback

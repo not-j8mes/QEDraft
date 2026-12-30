@@ -1,5 +1,6 @@
 import {actionButton,element} from './dom.js'
 import {cleanMarkDisplay,formatMarks,markIssue,questionMarks} from './authoring.js'
+import {emptyPrompt} from './review.js'
 
 export const marksText=value=>`${formatMarks(value)} ${value===1?'mark':'marks'}`
 const outOfRange='Enter a number from 0 to 9999.'
@@ -38,15 +39,15 @@ export function explainMarks(question,hidden=false) {
   const sum=values=>`${values.join(' + ')} = ${marksText(total)}`
   let text=''
   if (conflict) text=`This counts ${marksText(total)}, but No marks is also chosen.`
-  else if (differs) text=`Manual ${formatMarks(total)} · parts ${formatMarks(calculated)}`
+  else if (differs) text=`You set ${formatMarks(total)}. The parts add up to ${formatMarks(calculated)}.`
   else if (parts.length) {
     if (!manual) text=assigned ? sum(parts.map(part=>{
       const marks=questionMarks(part)
       return marks.assigned || part.unmarked ? formatMarks(marks.total) : '?'
     })) : 'The parts have no marks yet'
-  } else if (!total) text=question.unmarked ? 'No marks' : assigned ? 'Zero marks' : 'Marks needed'
+  } else if (!total) text=question.unmarked ? 'No marks' : assigned ? 'Worth 0 marks' : emptyPrompt(question) ? '' : 'No marks yet'
   else if (!manual && question.allocations?.length>1) text=sum(question.allocations.map(({value})=>formatMarks(value)))
-  if (hidden && assigned && total && !conflict) text+=(text?' · ':'')+'Hidden in print'
+  if (hidden && assigned && total && !conflict) text+=(text?' · ':'')+'Not printed'
   return {text,warning:conflict || differs && Boolean(markIssue(question)),differs,conflict}
 }
 
@@ -132,7 +133,7 @@ export function bindMarkInput(input,{getQuestion,change,restore,place,describedB
       const typing=input===document.activeElement && 'value' in read && read.value===question.marks
       if (!problem && !typing) {session=null;show(question)}
       const {total}=questionMarks(question)
-      input.placeholder=total ? String(formatMarks(total)) : 'Auto'
+      input.placeholder=total ? String(formatMarks(total)) : ''
     },
     get wrong() {return Boolean(problem)},
     dispose:clear,

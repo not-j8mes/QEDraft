@@ -1,11 +1,13 @@
 import {$,element} from './dom.js'
 import {formatMarks,markIssue,questionMarks} from './authoring.js'
+import {emptyPrompt} from './review.js'
 import {renderMath,mathRuntime,loadMath} from './math-runtime.js'
 import {ChevronDown,ChevronRight,GripVertical,MoreHorizontal} from 'lucide'
 
 export function questionText(question,schema) {
   const doc=schema.nodeFromJSON(question.content)
-  const text=doc.textContent.trim().replace(/\s+/g,' ')
+  // A space between paragraphs, so the last word of one never runs into the first of the next.
+  const text=doc.textBetween(0,doc.content.size,' ').trim().replace(/\s+/g,' ')
   if (text) return text.slice(0,75)
   let label=''
   doc.descendants(node=>{
@@ -16,16 +18,19 @@ export function questionText(question,schema) {
     if (!label && node.type.name==='diagram') label=node.attrs.label||node.attrs.kind
     if (!label && node.type.name==='image') label=node.attrs.alt?.trim()||'Picture'
   })
-  return label.slice(0,75)||(question.children.length?'Question group':'Untitled question')
+  return label.slice(0,75)||(question.children.length?'Question with parts':'Empty question')
 }
+// A long rule to write on would push everything after it out of sight in the list.
+const shortRules=text=>text.replace(/_{4,}/g,'___')
 export function presentQuestion(container,question,schema) {
   const doc=schema.nodeFromJSON(question.content)
   let remaining=75, hasText=false, firstExpression=''
   const pieces=[]
   doc.descendants(node=>{
     if (remaining<=0) return false
+    if (node.isTextblock && pieces.length) pieces.push(document.createTextNode(' '))
     if (node.isText) {
-      const text=node.text.replace(/\s+/g,' ').slice(0,remaining)
+      const text=shortRules(node.text.replace(/\s+/g,' ')).slice(0,remaining)
       if (text.trim()) hasText=true
       const equation=pieces.at(-1)
       const punctuation=equation?.classList?.contains('outline-equation-unit') && text.match(/^[)\]}.,;:!?]+/)
@@ -49,7 +54,9 @@ export function presentQuestion(container,question,schema) {
       pieces.push(unit)
     }
   })
-  if (!firstExpression) {container.textContent=questionText(question,schema);return}
+  // Only a question with something in it gets the full weight of the list.
+  container.classList.toggle('waiting',emptyPrompt(question))
+  if (!firstExpression) {container.textContent=shortRules(questionText(question,schema));return}
   if (!hasText) {
     const accessible=element('span','sr-only','Equation: '+firstExpression)
     const describe=runtime=>{
@@ -123,6 +130,8 @@ export function renderOutline({
   const scroll=list.scrollTop
   const filter=outlineFilter.trim().toLowerCase()
   const focused=focusedControl(list)
+  // One section without a name needs no heading, and then nothing could open it again once it is closed.
+  const headings=documentSections.length>1 || Boolean(documentSections[0]?.title?.trim())
   const sections=documentSections.flatMap(section=>{
     const sectionItems=positions.filter(item=>item.section===section &&
       (!filter||`${item.label} ${questionText(item.question,schema)} ${section.title}`.toLowerCase().includes(filter)))
@@ -133,7 +142,7 @@ export function renderOutline({
     const name=element('button','section-name',sectionNames.get(section))
     name.title='Edit section name'
     name.onclick=()=>editSection(section)
-    const closed=collapsedSections.has(section.id)&&!filter
+    const closed=headings&&collapsedSections.has(section.id)&&!filter
     const toggle=element('button','section-toggle')
     toggle.append(interfaceIcon(closed?ChevronRight:ChevronDown,14))
     toggle.setAttribute('aria-label',`${closed?'Expand':'Collapse'} ${sectionNames.get(section)}`)
@@ -144,9 +153,9 @@ export function renderOutline({
       refreshStats()
     }
     heading.dataset.sectionId=section.id
-    heading.append(toggle,name,element('span','',`${formatMarks(summary.sections.get(section.id).total)} marks`))
+    heading.append(toggle,name,element('span','section-marks',`${formatMarks(summary.sections.get(section.id).total)} marks`))
     dropTarget(heading,{place:{sectionId:section.id,parentId:null,anchorId:null},preview:previewMove,move:moveQuestion})
-    part.append(heading)
+    if (headings) part.append(heading)
     if (!section.questions.length && documentSections.length>1) {
       const add=element('button','section-add','Add here')
       add.setAttribute('aria-label',`Add a question to ${sectionNames.get(section)}`)
@@ -169,7 +178,7 @@ export function renderOutline({
       const {question,label,level}=item
       const row=element('div','outline-row')
       row.draggable=true
-      row.style.paddingLeft=(level-1)*12+'px'
+      row.style.setProperty('--level',level-1)
       row.setAttribute('aria-current',question.id===selectedId)
       row.dataset.question=question.id
       row.dataset.level=level
@@ -186,9 +195,11 @@ export function renderOutline({
       grip.append(interfaceIcon(GripVertical,14))
       grip.setAttribute('aria-hidden','true')
       grip.title='Drag to reorder'
-      const marks=element('small','',String(formatMarks(questionMarks(question).total)))
-      const issue=markIssue(question)
-      marks.title=issue||marks.textContent+' marks'
+      // A question nobody has written yet has nothing wrong with it.
+      const total=questionMarks(question).total,waiting=!total&&emptyPrompt(question)
+      const marks=element('small','',waiting?'':String(formatMarks(total)))
+      const issue=waiting?'':markIssue(question)
+      marks.title=waiting?'':issue||marks.textContent+' marks'
       marks.classList.toggle('mark-warning',Boolean(issue))
       const expand=element('button','outline-expand')
       expand.append(interfaceIcon(collapsedQuestions.has(question.id)?ChevronRight:ChevronDown,14))

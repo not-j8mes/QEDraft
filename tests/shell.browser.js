@@ -54,6 +54,22 @@ const fit=page=>page.evaluate(()=>{
   if (canvas.measureText('9999').width+18>room+1 || canvas.measureText('Auto').width>room) found.push('marks are clipped')
   return found
 })
+// On wide screens the toggle of the printed page is at the far end of a header, inside it, and covers nothing.
+// Its icon is at the same place whether the page is open or closed.
+const toggle=page=>page.evaluate(()=>{
+  const box=node=>node.getBoundingClientRect()
+  const button=document.querySelector('#previewToggle'),open=button.getAttribute('aria-expanded')==='true'
+  const edge=box(button),panel=box(document.querySelector(open?'#pdfPreview':'#questionPanel'))
+  const header=document.querySelector(open?'.preview-heading':'#questionPanel > .panel-heading')
+  const found=[]
+  if (Math.abs(panel.right-edge.right-10)>.5 || edge.left<panel.left || edge.top<box(header).top || edge.bottom>box(header).bottom) found.push('the toggle is outside its header')
+  for (const node of header.querySelectorAll('h2,button,input,p,#questionTrail')) {
+    const other=box(node)
+    if (node.checkVisibility() && other.right>edge.left+.5 && other.left<edge.right-.5 && other.top<edge.bottom-.5 && other.bottom>edge.top+.5) found.push((node.id||node.textContent)+' is under the toggle')
+  }
+  const icon=box(button.querySelector('svg'))
+  return {found,icon:[icon.left,icon.top,icon.width]}
+})
 const widths=page=>page.evaluate(()=>({
   workspace:document.querySelector('#assessmentWorkspace').clientWidth,
   outline:document.querySelector('#outlinePanel').getBoundingClientRect().width,
@@ -78,23 +94,29 @@ try {
       // One way to open the printed page in each mode.
       const openers=await page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible').count()
       assert.equal(openers,1,`${width} openers`)
-      assert.equal(await page.locator('#previewEdge').count(),0)
+      const closed=!compact && await toggle(page)
+      if (closed) assert.deepEqual(closed.found,[],`${width} toggle`)
       const opener=page.locator('#previewToggle:visible,[data-workspace-panel=preview]:visible')
       await opener.focus()
       await page.keyboard.press('Enter')
-      await page.locator('#closePreview').waitFor()
+      await page.locator('#pdfPreview:not([inert])').waitFor()
       if (compact) assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#outlinePanel,#questionPanel,#pdfPreview')]
         .filter(node=>node.checkVisibility({visibilityProperty:true}) && !node.closest('[inert]')).length),1)
       else {
         assert(await visible(page,'#outlinePanel') && await visible(page,'#questionPanel') && await visible(page,'#pdfPreview'))
         const {workspace,outline,editor,preview,reported}=await widths(page)
-        assert(Math.abs(outline+editor+preview+12-workspace)<1,JSON.stringify({outline,editor,preview,workspace}))
+        assert(Math.abs(outline+editor+preview+40-workspace)<1,JSON.stringify({outline,editor,preview,workspace}))
         assert(Math.abs(reported[0][0]-outline)<=1 && Math.abs(reported[1][0]-preview)<=1,JSON.stringify(reported))
-        if (width===951) assert.deepEqual([outline,editor,preview].map(Math.round),[179,420,340])
+        const opened=await toggle(page)
+        assert.deepEqual(opened.found,[],`${width} toggle with the page open`)
+        assert.deepEqual(opened.icon,closed.icon,`${width} the toggle moved`)
+        if (width===951) assert.deepEqual([outline,editor,preview].map(Math.round),[181,400,330])
       }
       assert.deepEqual(await fit(page),[],`${width} with the page open`)
-      await page.locator('#closePreview').focus()
+      // The toggle closes what it opened. A page that fills the screen has a close button instead.
+      if (compact) await page.locator('#closePreview').focus()
       await page.keyboard.press('Enter')
+      assert.equal(await visible(page,'#pdfPreview'),false,`${width} closes`)
       assert(await opener.evaluate(node=>node===document.activeElement),`${width} focus returns to the opener`)
       await page.context().close()
     }),
@@ -105,7 +127,7 @@ try {
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
         const {outline,preview,editor,reported}=await widths(page)
         assert(Math.abs(reported[0][0]-outline)<=1 && Math.abs(reported[1][0]-preview)<=1,JSON.stringify({outline,preview,reported}))
-        assert(editor>=419.5)
+        assert(editor>=399.5)
         for (const [now,least,most] of reported) assert(now>=least && now<=most)
         return {outline,preview,reported}
       }
@@ -132,13 +154,13 @@ try {
       const again=await check()
       assert(Math.abs(again.preview-wide.preview)<1.5 && Math.abs(again.outline-wide.outline)<1)
       await page.reload()
-      await page.locator('#closePreview').waitFor()
+      await page.locator('#pdfPreview:not([inert])').waitFor()
       const reloaded=await check()
       assert(Math.abs(reloaded.preview-wide.preview)<1.5)
       await page.locator('#appSettings').click()
       await page.locator('#resetWorkspace').click()
       assert.equal(await visible(page,'#pdfPreview'),false)
-      assert.equal(Math.round((await widths(page)).outline),268)
+      assert.equal(Math.round((await widths(page)).outline),273)
       await page.context().close()
     },
     async()=>{ // Switching questions never adds another listener to the shared fields

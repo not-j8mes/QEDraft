@@ -68,7 +68,7 @@ const checks=[
         assert.equal(question.work,details.work||'None')
       }
       await page.keyboard.press('Backspace')
-      await page.locator('#appNotice').getByText('This question has saved details. Use Question actions to delete it.').waitFor()
+      await page.locator('#appNotice').getByText('This question has marks or other details. To delete it, choose Delete question in its ··· menu.').waitFor()
       assert.equal(await page.locator('#questionStatus').textContent(),'1 question')
       await intact()
       await paste(page,numbered)
@@ -99,10 +99,10 @@ const checks=[
       if (index) assert.equal(await page.locator('body').evaluate(node=>/PRIVATE42|SCHEME42/.test(node.innerText)),false)
       await page.close()
     }),
-  async()=>{ // Keep together pastes into the protected question without touching its details
+  async()=>{ // Keep as one question pastes into the protected question without touching its details
     const {page}=await start(privateTest({marks:3}))
     await paste(page,numbered)
-    await page.getByRole('button',{name:'Keep together'}).click()
+    await page.getByRole('button',{name:'Keep as one question'}).click()
     await saved(page)
     const [question,...others]=await stored(page)
     assert.equal(others.length,0)
@@ -261,7 +261,7 @@ const checks=[
     await operate('Split cell')
     assert.deepEqual(await cells(),[4,4,4,4])
     const headers=await editor.locator('th').count()
-    await operate('Toggle header row')
+    await operate('Bold top row on or off')
     assert.notEqual(await editor.locator('th').count(),headers)
     await operate('Delete table…')
     await page.locator('#modalCancel').click()

@@ -86,8 +86,24 @@ try {
       await page.keyboard.press('Escape')
       assert.equal(await focused(page),'fileBtn')
       await page.keyboard.press('Enter')
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Enter')
+      await page.locator('#modalBackdrop').waitFor()
+      await page.keyboard.press('Escape')
+      assert.equal(await focused(page),'fileBtn')
+      await page.keyboard.press('Enter')
       await page.keyboard.press('Shift+Tab')
       assert.equal(await menu.isVisible(),false)
+      await page.locator('#exportBtn + .menu-pop [data-action=exportWord]').evaluate(node=>node.disabled=true)
+      await page.locator('#exportBtn').focus()
+      for (const label of ['PDF…','QEDraft file','Teacher answer key…','PDF…']) {
+        await page.keyboard.press('ArrowDown')
+        assert.equal(await focused(page),label)
+      }
+      await page.keyboard.press('Escape')
+      assert.equal(await focused(page),'exportBtn')
       // Opened with the mouse, the focus stays where the teacher was writing.
       await page.locator('#editor .ProseMirror').click()
       await page.locator('#fileBtn').click()
@@ -98,7 +114,7 @@ try {
     },
     async()=>{ // Names, headings and panel widths
       const page=await start()
-      assert.deepEqual(await page.getByRole('heading',{level:1}).allTextContents(),['Q.'])
+      assert.deepEqual(await page.getByRole('heading',{level:1}).allTextContents(),['QEDraft.'])
       assert(await page.getByRole('heading',{level:1,name:'QEDraft'}).isVisible())
       assert(await page.getByRole('heading',{level:2,name:'Question 1'}).isVisible())
       assert(await page.getByRole('textbox',{name:'Test name'}).isVisible())

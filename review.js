@@ -5,7 +5,8 @@ import {indexQuestions,numberIssues} from './question-order.js'
 
 export function emptyPrompt(question) {
   const meaningful=node=>node.type==='text' ? Boolean(node.text?.trim()) :
-    ['paragraph','heading','hardBreak','bulletList','orderedList','listItem','blockquote'].includes(node.type)
+    ['pageBreak','workingSpace','tabCharacter','hardBreak'].includes(node.type) ? false :
+    ['paragraph','heading','codeBlock','bulletList','orderedList','listItem','blockquote','columns','subquestionRow','subquestionCell'].includes(node.type)
       ? node.content?.some(meaningful) : true
   return !question.children.length && !question.content.content.some(meaningful)
 }
@@ -25,22 +26,20 @@ const equationIssues=node=>equations(node).flatMap((item,occurrence)=>{
  * the others say which part of Test details to open, or that a question is needed.
  * @returns {{question?:any,setup?:string,reference:string,kind:string,message:string,occurrence?:number,canContinue?:boolean,canLink?:boolean}[]}
  */
-export function testIssues(assessment) {
+export function testIssues(assessment,index=indexQuestions(assessment)) {
   const issues=[]
   for (const [index,node] of (assessment.preface||[]).entries()) for (const {message,occurrence} of equationIssues(node))
     issues.push({setup:node.attrs?.qePart==='instructions'?'instructions':'title',reference:'Title or instructions',kind:'equation',message,
       occurrence:index*100+occurrence})
   const cover=coverTotal(assessment)
   if (cover) issues.push({setup:'title',reference:'Title',kind:'total',canLink:Boolean(cover.link),
-    message:`Cover says ${cover.stated} marks. Questions total ${cover.total}.`})
-  const positions=entries(assessment)
+    message:`It says ${cover.stated} marks, but the questions add up to ${cover.total}.`})
+  const positions=index.rows
   if (!positions.length) issues.push({reference:'Test',kind:'empty',message:'Add a question before printing.'})
-  const labels=questionReferences(assessment)
-  const repeated=new Map(numberIssues(assessment).map(item=>[item.question,item]))
-  for (const {question} of positions) {
-    const reference=labels.get(question)
+  const repeated=new Map(numberIssues(assessment,positions).map(item=>[item.question,item]))
+  for (const {question,path:reference} of positions) {
     const add=(kind,message)=>issues.push({question,reference,kind,message})
-    if (emptyPrompt(question)) add('prompt','Enter a prompt.')
+    if (emptyPrompt(question)) add('prompt','Nothing is written yet.')
     else {
       const issue=markIssue(question)
       if (issue) add('marks',issue)

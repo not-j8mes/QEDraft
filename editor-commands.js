@@ -65,8 +65,9 @@ export function mountEditorCommands({icons,setFont,setSize,setColor,setHighlight
 
   for (const [selector,icon] of Object.entries(icons)) {
     const button=bar.querySelector('.toolbar '+selector)
+    const label=button.querySelector('.insert-label')
     button.setAttribute('aria-label',button.title)
-    button.replaceChildren(icon)
+    button.replaceChildren(icon,...(label?[label]:[]))
   }
   const format=bindDisclosure($('formatToggle'),$('formatTools'),{onChange:open=>bar.classList.toggle('show-format',open)})
 
@@ -102,9 +103,9 @@ export function mountEditorCommands({icons,setFont,setSize,setColor,setHighlight
   // The toolbar is one Tab stop and an open equation's own buttons are another. Menus and the maths palette have their own keys.
   const all=(host,selector='button')=>[...host.querySelectorAll(selector)]
   const groups=[
-    // In the order they appear on screen: inserting, history, fonts, Format, and the row it opens.
+    // In the order they appear on screen: inserting, history, fonts, the common styles, Format, and the row it opens.
     bindRoving(bar,{buttons:()=>[...all(bar.querySelector('.editor-insert-group')),...all(bar.querySelector('.history-tools')),
-      ...all(bar.querySelector('.font-tools'),'select'),$('formatToggle'),...all($('formatTools'),'button,input[type=color]')].filter(button=>!button.closest('.menu-pop,.math-popover'))}),
+      ...all(bar.querySelector('.font-tools'),'select'),...all(bar.querySelector('.format-quick')),$('formatToggle'),...all($('formatTools'),'button,input[type=color]')].filter(button=>!button.closest('.menu-pop,.math-popover'))}),
     bindRoving($('equationActions')),
   ]
   // A teacher answer holds only text and equations, so everything else waits while one is being written.

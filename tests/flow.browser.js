@@ -208,9 +208,11 @@ const checks={
     assert.deepEqual(await stops(),['formatToggle'])
     await press(page,'Enter')
     await press(page,'ArrowRight')
-    assert.equal(await focused(page),'Bold')
+    assert.equal(await focused(page),'Strikethrough')
     // The arrows reach the font lists too. Once in one, its own keys work, Tab goes to the next, and leaving puts it back.
-    await press(page,'ArrowLeft','ArrowLeft')
+    // Between them are Format and the common text styles.
+    const styles=await page.locator('.format-quick button').count()
+    await press(page,...Array(styles+2).fill('ArrowLeft'))
     assert.equal(await focused(page),'fontSize')
     await press(page,'Shift+Tab')
     assert.equal(await focused(page),'fontFamily')
@@ -330,7 +332,7 @@ const checks={
     await press(page,'ControlOrMeta+f')
     await page.locator('[name=find]').fill('ink')
     await page.locator('[name=replace]').fill('pencil')
-    await page.locator('#modalApply').click()
+    await page.getByRole('button',{name:/^Replace all/}).click()
     await page.locator('[name=find]').fill('pencil')
     // Closing on a match in the instructions opens them.
     await press(page,'Escape')
@@ -379,6 +381,11 @@ const checks={
     assert.equal(await choice.locator('.instructions-proposed').textContent(),'Use pencil.\nShow some work.')
     assert.match(await page.locator('#saveState').textContent(),/Instructions not yet saved/)
     assert.match(await page.locator('#printEditor').textContent(),/Show all work/)
+    await page.locator('#backToQuestion').click()
+    await page.evaluate(()=>document.querySelector('[data-action=new]').click())
+    assert.equal(await choice.isVisible(),true)
+    assert.equal(await box.inputValue(),'Use pencil.\nShow some work.')
+    assert.equal(await page.evaluate(()=>!dispatchEvent(new Event('beforeunload',{cancelable:true}))),true)
     await choice.getByRole('button',{name:'Cancel'}).click()
     assert.equal(await box.inputValue(),'Use pencil.\nShow all work.')
     assert.equal(await focused(page),'assessmentInstructions')
@@ -426,9 +433,9 @@ const checks={
     await page.keyboard.type('Beta')
     await setup(page,'templates')
     // Nothing saved yet says how to save one.
-    await button('Use a heading…').click()
-    assert.match(await body.textContent(),/No saved headings yet/)
-    await body.getByRole('button',{name:'Save this title as a template…'}).click()
+    await button('Use a saved title…').click()
+    assert.match(await body.textContent(),/No saved titles yet/)
+    await body.getByRole('button',{name:'Save this title…'}).click()
     await page.locator('[name=title]').fill('School')
     await apply.click()
     await setup(page,'instructions')
@@ -438,7 +445,7 @@ const checks={
     // The same name from the other place that saves one: cancel, then keep both, then replace.
     const saveAgain=async()=>{
       await setup(page,'title')
-      await button('Save title template…').click()
+      await button('Save this title…').click()
       await page.locator('[name=title]').fill('School')
       await apply.click()
       assert.equal(await page.locator('#modalTitle').textContent(),'That name is in use')
@@ -464,7 +471,7 @@ const checks={
     await apply.click()
     for (const time of [1,2]) {
       await setup(page,'title')
-      await page.getByLabel('Use a template').selectOption('School')
+      await page.locator('[name=savedDesign]').selectOption('School')
       await body.locator('input[type=search]').fill('zzz')
       assert(await apply.isDisabled())
       assert.match(await body.textContent(),/Nothing saved matches “zzz”/)
@@ -488,7 +495,7 @@ const checks={
     const page=await start(file('Empty',[],[question('Beta'),{...question('x'),content:doc({type:'image',attrs:{src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',alt:''}})}]))
     assert.deepEqual(await outline(page),['Beta','Picture'])
     await page.locator('#openBank').click()
-    assert.match(await page.locator('#modalBody').textContent(),/Question actions.*Save to question bank/)
+    assert.match(await page.locator('#modalBody').textContent(),/choose ··· beside a question, then Save to question bank/)
     await page.locator('#modalClose').click()
     await page.evaluate(()=>document.querySelector('#addSection').click())
     await page.locator('[name=name]').fill('Part B')
@@ -517,7 +524,7 @@ const checks={
     let downloads=0
     page.on('download',()=>{downloads++})
     await run(page,'exportWord')
-    await page.locator('#appNotice').getByText('Preparing Word file…').waitFor()
+    await page.locator('#appNotice').getByText('Making the Word document…').waitFor()
     assert(await page.locator('[data-action=exportWord]').first().isDisabled())
     await run(page,'exportWord')
     // A newer message is not cleared when the older work ends.
@@ -525,19 +532,26 @@ const checks={
     await page.locator('#appNotice').getByText('Saved in this browser.').waitFor()
     const downloaded=page.waitForEvent('download')
     release()
-    await page.locator('#appNotice').getByText('Word file ready').waitFor()
+    await page.locator('#appNotice').getByText('Word document saved').waitFor()
     // The browser reports the download on its own time, sometimes after the notice.
     await downloaded
     assert.equal(downloads,1)
     assert(await page.locator('[data-action=exportWord]').first().isEnabled())
     // A failed save stays on screen while the teacher keeps writing, until one works.
-    await page.evaluate(()=>{const set=Storage.prototype.setItem;window.mend=()=>{Storage.prototype.setItem=set};Storage.prototype.setItem=()=>{throw new DOMException('Full','QuotaExceededError')}})
+    await page.evaluate(()=>{
+      const set=Storage.prototype.setItem
+      window.saveAttempts=0
+      window.mend=()=>{Storage.prototype.setItem=set}
+      Storage.prototype.setItem=()=>{window.saveAttempts++;throw new DOMException('Full','QuotaExceededError')}
+    })
     await editor(page).click()
     await page.keyboard.type('1')
     await page.waitForFunction(()=>document.querySelector('#saveState').dataset.state==='error')
     await page.keyboard.type('2')
     assert.equal(await page.locator('#saveState').getAttribute('data-state'),'error')
+    const attempts=await page.evaluate(()=>window.saveAttempts)
     await press(page,'ControlOrMeta+s')
+    await page.waitForFunction(attempts=>window.saveAttempts>attempts,attempts)
     assert.equal(await page.locator('#saveState').getAttribute('data-state'),'error')
     await page.evaluate(()=>window.mend())
     await page.locator('#retrySave').click()
@@ -546,11 +560,76 @@ const checks={
     assert.equal(downloads,1,'the second request did not make another file')
     await page.close()
   },
+  'a late Word error leaves another test’s dialog untouched':async()=>{
+    const page=await start(file('Original Word test',[],[question('Beta')]))
+    let release
+    const held=new Promise(resolve=>{release=resolve})
+    await page.route(/word-export/,async route=>{await held;await route.abort()})
+    await run(page,'exportWord')
+    await page.locator('#appNotice').getByText('Making the Word document…').waitFor()
+    await run(page,'new')
+    await page.waitForFunction(()=>document.querySelector('#docName').value!=='Original Word test')
+    await page.keyboard.type('Second test')
+    await run(page,'table')
+    const title=await page.locator('#modalTitle').textContent()
+    const rows=page.locator('#modalBody [name=rows]')
+    await rows.fill('4')
+    release()
+    await page.locator('#appNotice').getByText('The Word document for “Original Word test” could not be made.').waitFor()
+    assert.equal(await page.locator('#modalTitle').textContent(),title)
+    assert.equal(await rows.inputValue(),'4')
+    await page.locator('#modalCancel').click()
+    assert.equal(await page.locator('[data-action=exportWord]').first().isEnabled(),true)
+    await page.close()
+  },
+  'failed title and restore writes retry the same change':async()=>{
+    const page=await start(file('Quota test',[line(text('Heading'))],[question('Beta')]))
+    const body=page.locator('#modalBody'),apply=page.locator('#modalApply')
+    const fail=()=>page.evaluate(()=>{
+      const set=Storage.prototype.setItem
+      window.mend=()=>{Storage.prototype.setItem=set}
+      Storage.prototype.setItem=function (key,value) {
+        if (key==='qedraft.library.v1') throw new DOMException('Full','QuotaExceededError')
+        return set.call(this,key,value)
+      }
+    })
+    await setup(page,'title')
+    await page.getByRole('button',{name:'Save this title…',exact:true}).click()
+    await body.locator('[name=title]').fill('My saved title')
+    await fail()
+    await apply.click()
+    await body.getByText('Changes unsaved.').waitFor()
+    assert.doesNotMatch(await page.locator('#appNotice').textContent(),/Saved as/)
+    await page.evaluate(()=>window.mend())
+    await apply.click()
+    await page.locator('#modalBackdrop').waitFor({state:'hidden'})
+    assert.deepEqual((await stored(page)).headings.map(item=>item.title),['My saved title'])
+    await run(page,'delete')
+    await apply.click()
+    await page.locator('#modalBackdrop').waitFor({state:'hidden'})
+    await run(page,'deleted')
+    const restore=body.getByRole('button',{name:'Restore Quota test'})
+    await fail()
+    await restore.click()
+    await body.getByText('Changes unsaved.').waitFor()
+    assert.equal(await body.getByRole('button',{name:'Open Quota test'}).count(),0)
+    await page.evaluate(()=>window.mend())
+    await restore.click()
+    await body.getByRole('button',{name:'Open Quota test'}).click()
+    await page.locator('#modalBackdrop').waitFor({state:'hidden'})
+    await page.reload()
+    await editor(page).waitFor()
+    const library=await page.evaluate(()=>JSON.parse(localStorage.getItem('qedraft.library.v1')))
+    assert.equal(library.documents.filter(item=>item.title==='Quota test').length,1)
+    assert.equal(library.titleTemplates.filter(item=>item.title==='My saved title').length,1)
+    assert.deepEqual(library.deleted,[])
+    await page.close()
+  },
   'Help goes to the control and changes nothing':async()=>{
     const page=await start(file('Help',[],[question('Beta'),question('Gamma')]))
     const open=()=>page.evaluate(()=>document.querySelector('#guideButton').click())
     const before=(await stored(page)).updated
-    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','work'],
+    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','work'],['How do I give a question more room?','spaceHandle'],
       ['Where do I keep my own answers?','answerToggle'],['How do I move a question?','Beta'],['Why does the total change by itself?','linked']]) {
       await open()
       await page.locator('#modalBody').getByRole('button',{name:heading}).click()

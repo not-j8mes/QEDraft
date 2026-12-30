@@ -9,24 +9,30 @@ export const mainSection='Main section'
 // Two sections can share a name, so their order tells them apart.
 export function sectionNames(assessment) {
   const names=assessment.sections.map(section=>section.title?.trim()||mainSection)
+  const counts=new Map()
+  for (const name of names) counts.set(name,(counts.get(name)||0)+1)
   return new Map(assessment.sections.map((section,index)=>[section,
-    names.filter(name=>name===names[index]).length>1 ? `${names[index]} (section ${index+1})` : names[index]]))
+    counts.get(names[index])>1 ? `${names[index]} (section ${index+1})` : names[index]]))
 }
+// One section without a name is not worth mentioning.
+export const hasSections=assessment=>assessment.sections.length>1 || Boolean(assessment.sections[0]?.title?.trim())
 /**
  * One row for each question in reading order.
  * `heading` names it within its section, `path` within the test, and `description` is never the same for two.
  */
 export function indexQuestions(assessment) {
   const sections=sectionNames(assessment)
-  const simple=assessment.sections.length===1 && !assessment.sections[0].title?.trim()
-  const byQuestion=new Map(),byId=new Map()
+  const simple=!hasSections(assessment)
+  const byQuestion=new Map(),byId=new Map(),siblings=new Map()
   const rows=entries(assessment).map(entry=>{
     const above=byQuestion.get(entry.parent)
     const name=shortLabel(entry.label)
     const local=above ? `${above.local} part ${name}` : 'Question '+name
     const sectionName=sections.get(entry.section)
+    const index=siblings.get(entry.items)||0
+    siblings.set(entry.items,index+1)
     /** @type {any} */
-    const row={...entry,id:entry.question.id,index:entry.items.indexOf(entry.question),above:above||null,local,sectionName,
+    const row={...entry,id:entry.question.id,index,above:above||null,local,sectionName,
       heading:above ? `${above.heading}, part ${name}` : 'Question '+name,
       path:simple ? local : `${sectionName}, ${local}`}
     row.root=above?above.root:row
@@ -93,13 +99,13 @@ export function pathAfter(assessment,move) {
 }
 
 // Main questions are counted together until a section restarts. The parts of each question are counted apart.
-function duplicateLabels(assessment) {
+function duplicateLabels(assessment,positions=entries(assessment)) {
   const scopes=new Map()
   let run=0
   for (const section of assessment.sections) if (section.restartNumbering) scopes.set(section,++run)
     else scopes.set(section,run)
   const seen=new Set(),repeated=[]
-  for (const {question,parent,section,label} of entries(assessment)) {
+  for (const {question,parent,section,label} of positions) {
     const key=JSON.stringify([parent?.id??scopes.get(section),label])
     if (label && seen.has(key)) repeated.push({question,label})
     seen.add(key)
@@ -111,8 +117,8 @@ function duplicateLabels(assessment) {
  * clearing the start number of that one question is enough to put it right.
  * @returns {{question:any,label:string,canContinue:boolean}[]}
  */
-export function numberIssues(assessment) {
-  const repeated=duplicateLabels(assessment)
+export function numberIssues(assessment,positions=entries(assessment)) {
+  const repeated=duplicateLabels(assessment,positions)
   return repeated.map(({question,label})=>{
     let canContinue=false
     if (question.start) {

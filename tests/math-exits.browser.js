@@ -52,7 +52,7 @@ const exits={
   undo:page=>page.evaluate(()=>document.querySelector('[data-action=find]').click()),
   'question menu':async page=>{
     await page.locator('#questionActions').click()
-    await page.getByRole('menuitem',{name:'Duplicate question'}).click()
+    await page.getByRole('menuitem',{name:'Make a copy',exact:true}).click()
   },
   'deleting the question':async page=>{
     await page.locator('#questionActions').click()
@@ -251,7 +251,7 @@ const checks=[
     await fraction()
     await page.keyboard.type('2')
     await run('export')
-    const without=page.getByRole('button',{name:'Download a backup without it'})
+    const without=page.getByRole('button',{name:'Save a copy without it'})
     await without.waitFor()
     const [download]=await Promise.all([page.waitForEvent('download'),without.click()])
     const file=await download.createReadStream()
@@ -350,10 +350,13 @@ const checks=[
     const {page,math,focused}=await start({viewport:{width,height},hasTouch:width<500})
     if (split) {
       await page.locator('#previewToggle').click()
+      // The page slides over the buttons on its way in.
+      await page.waitForFunction(()=>!document.querySelector('[data-moving]'))
       await page.locator('#editor .ProseMirror').click()
     }
     const shown=await page.evaluate(()=>[...document.querySelectorAll('#editorCommands :is(button,select,input)')].filter(node=>node.checkVisibility()).length)
-    assert(shown<=14,`${shown} controls at ${width}`)
+    // A wide panel also has room for the common text styles.
+    assert(shown<=(split||width<500?14:22),`${shown} controls at ${width}`)
     const rows=await page.evaluate(()=>new Set([...document.querySelectorAll('#editorCommands :is(button,select)')]
       .filter(node=>node.checkVisibility()).map(node=>Math.round(node.getBoundingClientRect().top/12))).size)
     assert(rows<=2,`${rows} rows at ${width}`)
@@ -376,7 +379,7 @@ const checks=[
     }
     assert(await math.evaluate(clear),`the equation is uncovered at ${width}`)
     assert(await page.locator('#equationProblem').evaluate(clear))
-    for (const id of ['equationNext','equationDone','equationCancel','equationSource','equationOptions'])
+    for (const id of ['equationNext','equationDone','equationCancel','equationOptions'])
       assert(await page.locator('#'+id).evaluate(clear),`${id} is uncovered at ${width}`)
     const height2=()=>page.locator('#editorCommands').evaluate(node=>node.offsetHeight)
     const before=await height2()

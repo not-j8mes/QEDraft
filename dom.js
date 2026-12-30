@@ -38,6 +38,14 @@ export function control({key,label,value,type='text',options,min,max,step,placeh
   wrapper.append(document.createTextNode(label),input)
   return wrapper
 }
+// The app's own errors are plain `Error`s, written for teachers. Any other kind comes from the browser or from a
+// mistake in the code. Those go to the console, and the teacher gets `fallback`.
+/** @param {any} error */
+export function plainMessage(error,fallback='Something went wrong. Try again.') {
+  if (error?.constructor===Error && error.message) return error.message
+  console.error(error)
+  return fallback
+}
 // An error that belongs to one field, given as the input or its name.
 export const fieldError=(message,field)=>Object.assign(new Error(message),{field})
 let errorCount=0

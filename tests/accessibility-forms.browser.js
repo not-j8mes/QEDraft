@@ -8,9 +8,9 @@ const screens={
   help:async page=>{await click(page,'#guideButton');await page.locator('.guide-shortcuts').waitFor()},
   'saved heading':async page=>{
     await click(page,'#assessmentSettings');await click(page,'[data-assessment-editor=templates]')
-    await page.getByRole('button',{name:'Save this title as a template…'}).click()
+    await page.getByRole('button',{name:'Save this title…'}).click()
     await click(page,'#modalApply')
-    await page.getByRole('button',{name:'Use a heading…'}).click()
+    await page.getByRole('button',{name:'Use a saved title…'}).click()
     await page.locator('.cover-change').waitFor()
   },
   'formatted instructions':async page=>{

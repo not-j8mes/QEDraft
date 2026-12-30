@@ -88,6 +88,18 @@ const checks={
     assert.equal(body.match(/<w:drawing>/g).length,6)
     assert.equal(body.match(/<w:br w:type="page"\/>/g).length,5)
   },
+  async 'code, tables and question labels survive Word export'() {
+    const page=await start()
+    const code={type:'codeBlock',content:[{type:'text',text:'  first line\n\tsecond line'}]}
+    const table={type:'table',content:[{type:'tableRow',content:[{type:'tableCell',content:[line('TABLE TEXT')]}]}]}
+    await load(page,file('Code test',[question([line('PROMPT TEXT'),code,table],{answer:doc(line('PRIVATE42'))})]))
+    const path=await word(page,'code.docx')
+    const xml=execFileSync('unzip',['-p',path,'word/document.xml'],{encoding:'utf8'})
+    assert.match(xml,/>1\.<.*PROMPT TEXT.*> {2}first line<.*<w:br\/>.*<w:tab\/>.*second line.*TABLE TEXT/s)
+    assert.equal(xml.match(/>1\.<\/w:t>/g).length,1)
+    assert.doesNotMatch(xml,/PRIVATE42|SCHEME42/)
+    await page.close()
+  },
   async 'private answers print only on the key'() {
     const page=await start()
     const long=Array.from({length:70},(_,index)=>line(`Step ${index} of a long answer`))
@@ -121,7 +133,7 @@ const checks={
     assert.deepEqual(outside,[])
     // The frame goes away after printing, and the key can be printed again.
     await page.locator('.answer-print button:enabled').first().waitFor()
-    await page.getByRole('button',{name:'Save teacher key as PDF via Print',exact:true}).click()
+    await page.getByRole('button',{name:'Save teacher key as PDF…',exact:true}).click()
     await page.waitForFunction(()=>window.keyPrints.length===2)
     await page.locator('#modalApply').click()
     await page.waitForFunction(()=>!document.querySelector('iframe'))
@@ -148,19 +160,19 @@ const checks={
     const ask=()=>page.evaluate(()=>document.querySelector('[data-action=exportWord]').click())
     const dialog=page.locator('#modalBackdrop')
     await ask()
-    await dialog.getByText('Check Word download').waitFor()
+    await dialog.getByText('Before you save for Word').waitFor()
     assert.match(await dialog.textContent(),/Part A, Question 1 part a, Part A, Question 1 part b/)
     // While it asks, a second press does not begin another.
     await ask()
     await page.locator('#modalCancel').click()
     await ask()
-    await dialog.getByText('Check Word download').waitFor()
+    await dialog.getByText('Before you save for Word').waitFor()
     const download=page.waitForEvent('download')
     await page.locator('#modalApply').click()
     await download
-    await page.locator('#appNotice').getByText('Word file ready').waitFor()
+    await page.locator('#appNotice').getByText('Word document saved').waitFor()
     await ask()
-    await dialog.getByText('Check Word download').waitFor()
+    await dialog.getByText('Before you save for Word').waitFor()
   },
 }
 try {
