@@ -121,7 +121,7 @@ const checks={
     assert.deepEqual(outside,[])
     // The frame goes away after printing, and the key can be printed again.
     await page.locator('.answer-print button:enabled').first().waitFor()
-    await page.getByRole('button',{name:'Save teacher key as PDF via Print',exact:true}).click()
+    await page.getByRole('button',{name:'Save teacher key as PDF…',exact:true}).click()
     await page.waitForFunction(()=>window.keyPrints.length===2)
     await page.locator('#modalApply').click()
     await page.waitForFunction(()=>!document.querySelector('iframe'))
@@ -148,19 +148,19 @@ const checks={
     const ask=()=>page.evaluate(()=>document.querySelector('[data-action=exportWord]').click())
     const dialog=page.locator('#modalBackdrop')
     await ask()
-    await dialog.getByText('Check Word download').waitFor()
+    await dialog.getByText('Before you save for Word').waitFor()
     assert.match(await dialog.textContent(),/Part A, Question 1 part a, Part A, Question 1 part b/)
     // While it asks, a second press does not begin another.
     await ask()
     await page.locator('#modalCancel').click()
     await ask()
-    await dialog.getByText('Check Word download').waitFor()
+    await dialog.getByText('Before you save for Word').waitFor()
     const download=page.waitForEvent('download')
     await page.locator('#modalApply').click()
     await download
-    await page.locator('#appNotice').getByText('Word file ready').waitFor()
+    await page.locator('#appNotice').getByText('Word document saved').waitFor()
     await ask()
-    await dialog.getByText('Check Word download').waitFor()
+    await dialog.getByText('Before you save for Word').waitFor()
   },
 }
 try {

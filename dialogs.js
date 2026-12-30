@@ -1,4 +1,4 @@
-import {$,element,markField} from './dom.js'
+import {$,element,markField,plainMessage} from './dom.js'
 
 export function createDialogs({getEditor,finishEditing}) {
   const dialog=$('modalBackdrop')
@@ -16,7 +16,7 @@ export function createDialogs({getEditor,finishEditing}) {
     const input=typeof field==='string'?form.querySelector(`[name="${field}"]`):field
     if (input) {
       wrongField=input
-      const note=markField(input,error.message)
+      const note=markField(input,plainMessage(error))
       note.setAttribute('role','alert')
       const group=input.closest('details')
       if (group) group.open=true
@@ -24,7 +24,7 @@ export function createDialogs({getEditor,finishEditing}) {
       note.scrollIntoView({block:'nearest'})
       return
     }
-    const message=element('div','',error.message)
+    const message=element('div','',plainMessage(error))
     message.id='formError'
     message.setAttribute('role','alert')
     $('modalBody').append(message)

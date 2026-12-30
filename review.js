@@ -32,7 +32,7 @@ export function testIssues(assessment) {
       occurrence:index*100+occurrence})
   const cover=coverTotal(assessment)
   if (cover) issues.push({setup:'title',reference:'Title',kind:'total',canLink:Boolean(cover.link),
-    message:`Cover says ${cover.stated} marks. Questions total ${cover.total}.`})
+    message:`It says ${cover.stated} marks, but the questions add up to ${cover.total}.`})
   const positions=entries(assessment)
   if (!positions.length) issues.push({reference:'Test',kind:'empty',message:'Add a question before printing.'})
   const labels=questionReferences(assessment)
@@ -40,7 +40,7 @@ export function testIssues(assessment) {
   for (const {question} of positions) {
     const reference=labels.get(question)
     const add=(kind,message)=>issues.push({question,reference,kind,message})
-    if (emptyPrompt(question)) add('prompt','Enter a prompt.')
+    if (emptyPrompt(question)) add('prompt','Nothing is written yet.')
     else {
       const issue=markIssue(question)
       if (issue) add('marks',issue)

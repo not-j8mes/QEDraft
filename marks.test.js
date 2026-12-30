@@ -52,13 +52,13 @@ test('manual totals are warned about and contribute once to the assessment',()=>
   const data=dataFor(question)
   assert.equal(totals(data).total,8)
   assert.equal(markIssue(question),'')
-  assert.match(markIssue(third),/Zero marks/)
+  assert.match(markIssue(third),/0 marks/)
   third.unmarked=true
   assert.equal(markIssue(third),'')
   question.marks=6
   assert.equal(totals(data).total,6)
   assert.equal(questionMarks(question).calculated,8)
-  assert.match(markIssue(question),/6 differs from calculated total 8/)
+  assert.match(markIssue(question),/6 marks, but its parts add up to 8/)
 })
 
 test('legacy presentation does not override the assessment mark settings',()=>{
@@ -112,9 +112,9 @@ test('a total says where it comes from, and a score with No marks is a conflict'
   second.marks=.1+.2
   assert.equal(say(parent),'2 + 0.3 = 2.3 marks')
   parent.marks=6
-  assert.deepEqual(explainMarks(parent),{text:'Manual 6 · parts 2.3',warning:true,differs:true,conflict:false})
+  assert.deepEqual(explainMarks(parent),{text:'You set 6. The parts add up to 2.3.',warning:true,differs:true,conflict:false})
   assert.equal(say(first),'')
-  assert.equal(say(first,true),'Hidden in print')
+  assert.equal(say(first,true),'Not printed')
   assert.equal(noMarksAdvice(parent),'Choose this in each part instead.')
   first.unmarked=true
   assert(marksConflict(first))

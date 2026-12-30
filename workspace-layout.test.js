@@ -30,6 +30,8 @@ test('wide workspaces use the saved widths, and hidden panes take none',()=>{
   const writing=paneBounds({width:1366,outlineOpen:true,previewOpen:false})
   assert.equal(writing.preview,0)
   assert.equal(writing.editor,1366-273-30)
+  assert.equal(paneBounds({width:1366,outlineOpen:true,previewOpen:false,scale:1.25}).outline,341)
+  assert.equal(split(951,{scale:1.25}).editor,400)
   const page=paneBounds({width:1024,outlineOpen:false,previewOpen:true})
   assert.equal(page.outline,0)
   assert.equal(page.editor,1024-30-page.preview)

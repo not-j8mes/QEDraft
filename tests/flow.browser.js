@@ -332,7 +332,7 @@ const checks={
     await press(page,'ControlOrMeta+f')
     await page.locator('[name=find]').fill('ink')
     await page.locator('[name=replace]').fill('pencil')
-    await page.locator('#modalApply').click()
+    await page.getByRole('button',{name:/^Replace all/}).click()
     await page.locator('[name=find]').fill('pencil')
     // Closing on a match in the instructions opens them.
     await press(page,'Escape')
@@ -428,9 +428,9 @@ const checks={
     await page.keyboard.type('Beta')
     await setup(page,'templates')
     // Nothing saved yet says how to save one.
-    await button('Use a heading…').click()
-    assert.match(await body.textContent(),/No saved headings yet/)
-    await body.getByRole('button',{name:'Save this title as a template…'}).click()
+    await button('Use a saved title…').click()
+    assert.match(await body.textContent(),/No saved titles yet/)
+    await body.getByRole('button',{name:'Save this title…'}).click()
     await page.locator('[name=title]').fill('School')
     await apply.click()
     await setup(page,'instructions')
@@ -440,7 +440,7 @@ const checks={
     // The same name from the other place that saves one: cancel, then keep both, then replace.
     const saveAgain=async()=>{
       await setup(page,'title')
-      await button('Save title template…').click()
+      await button('Save this title…').click()
       await page.locator('[name=title]').fill('School')
       await apply.click()
       assert.equal(await page.locator('#modalTitle').textContent(),'That name is in use')
@@ -466,7 +466,7 @@ const checks={
     await apply.click()
     for (const time of [1,2]) {
       await setup(page,'title')
-      await page.getByLabel('Use a template').selectOption('School')
+      await page.locator('[name=savedDesign]').selectOption('School')
       await body.locator('input[type=search]').fill('zzz')
       assert(await apply.isDisabled())
       assert.match(await body.textContent(),/Nothing saved matches “zzz”/)
@@ -490,7 +490,7 @@ const checks={
     const page=await start(file('Empty',[],[question('Beta'),{...question('x'),content:doc({type:'image',attrs:{src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',alt:''}})}]))
     assert.deepEqual(await outline(page),['Beta','Picture'])
     await page.locator('#openBank').click()
-    assert.match(await page.locator('#modalBody').textContent(),/Question actions.*Save to question bank/)
+    assert.match(await page.locator('#modalBody').textContent(),/choose ··· beside a question, then Save to question bank/)
     await page.locator('#modalClose').click()
     await page.evaluate(()=>document.querySelector('#addSection').click())
     await page.locator('[name=name]').fill('Part B')
@@ -519,7 +519,7 @@ const checks={
     let downloads=0
     page.on('download',()=>{downloads++})
     await run(page,'exportWord')
-    await page.locator('#appNotice').getByText('Preparing Word file…').waitFor()
+    await page.locator('#appNotice').getByText('Making the Word document…').waitFor()
     assert(await page.locator('[data-action=exportWord]').first().isDisabled())
     await run(page,'exportWord')
     // A newer message is not cleared when the older work ends.
@@ -527,7 +527,7 @@ const checks={
     await page.locator('#appNotice').getByText('Saved in this browser.').waitFor()
     const downloaded=page.waitForEvent('download')
     release()
-    await page.locator('#appNotice').getByText('Word file ready').waitFor()
+    await page.locator('#appNotice').getByText('Word document saved').waitFor()
     // The browser reports the download on its own time, sometimes after the notice.
     await downloaded
     assert.equal(downloads,1)

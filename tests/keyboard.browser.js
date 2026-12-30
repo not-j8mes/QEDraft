@@ -98,7 +98,7 @@ try {
     },
     async()=>{ // Names, headings and panel widths
       const page=await start()
-      assert.deepEqual(await page.getByRole('heading',{level:1}).allTextContents(),['Q.'])
+      assert.deepEqual(await page.getByRole('heading',{level:1}).allTextContents(),['QEDraft.'])
       assert(await page.getByRole('heading',{level:1,name:'QEDraft'}).isVisible())
       assert(await page.getByRole('heading',{level:2,name:'Question 1'}).isVisible())
       assert(await page.getByRole('textbox',{name:'Test name'}).isVisible())

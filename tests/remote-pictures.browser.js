@@ -53,7 +53,7 @@ const word=async page=>{
   const download=page.waitForEvent('download')
   await run(page,'exportWord')
   const xml=execFileSync('unzip',['-p',await (await download).path(),'word/document.xml'],{encoding:'utf8'})
-  const notice=page.locator('#appNotice').getByText('Word file ready')
+  const notice=page.locator('#appNotice').getByText('Word document saved')
   await notice.waitFor()
   return {xml,notice:await notice.innerText()}
 }
@@ -162,7 +162,7 @@ try {
       assert.equal(await page.locator('#sheets img[src^="http://pictures.test/"], #printEditor img[src^="http://pictures.test/"]').count()>=4,true)
       await page.locator('#backToWriting').click()
       const whole=await word(page)
-      assert.equal(whole.notice,'Word file ready')
+      assert.equal(whole.notice,'Word document saved. Look in your Downloads folder.')
       assert.equal(whole.xml.match(/<w:drawing>/g).length,4)
       site.shares=false
       const {xml,notice}=await word(page)

@@ -183,9 +183,9 @@ export function markSignature(question) {
 export function markIssue(question) {
   const {total,calculated,manual}=questionMarks(question)
   if (manual && question.children.length && Math.abs(total-calculated)>0.000001 && question.acceptedMarks!==markSignature(question))
-    return `Manual total ${formatMarks(total)} differs from calculated total ${formatMarks(calculated)} marks.`
+    return `Says ${formatMarks(total)} marks, but its parts add up to ${formatMarks(calculated)}.`
   if (!total && !question.children.length && !question.unmarked)
-    return manual || question.allocations.length ? 'Zero marks assigned.' : 'Marks are unassigned.'
+    return manual || question.allocations.length ? 'Is worth 0 marks.' : 'Has no marks yet.'
   return ''
 }
 function appendMark(blocks,value,format,placement) {

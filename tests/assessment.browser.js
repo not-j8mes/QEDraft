@@ -48,7 +48,7 @@ try {
     await page.keyboard.press('Enter')
     assert.equal(await lists.last().getAttribute('start'),'2')
     await editor.locator('ol').last().locator('li').click({button:'right'})
-    await page.getByRole('menuitem',{name:'Restart numbering'}).click()
+    await page.getByRole('menuitem',{name:'Start again at 1'}).click()
     assert.equal(await lists.last().evaluate(list=>list.start),1)
     await editor.locator('ol').last().locator('li').click({button:'right'})
     await page.getByRole('menuitem',{name:'Continue numbering'}).click()

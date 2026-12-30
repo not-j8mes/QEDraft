@@ -25,7 +25,7 @@ function svgElement(tag, attrs, value) {
   return element
 }
 export function validateGraphic(spec) {
-  if (!graphicKinds.includes(spec.kind)) throw fieldError('Choose a graphic type.','kind')
+  if (!graphicKinds.includes(spec.kind)) throw fieldError('Choose what to draw.','kind')
   const numbers = ['width','height','xmin','xmax','ymin','ymax','step','sides','angle']
   const unusable = numbers.find(key => !Number.isFinite(spec[key]))
   if (unusable) throw fieldError('Enter a number.',unusable)
@@ -36,7 +36,7 @@ export function validateGraphic(spec) {
   if (spec.step < .000001 ||
       [spec.xmin,spec.xmax,spec.ymin,spec.ymax].some(value=>Math.abs(value)>100000) ||
       (spec.xmax - spec.xmin) / spec.step > 80 || (spec.ymax - spec.ymin) / spec.step > 80)
-    throw fieldError('Use a larger tick increment. The axes can have up to 80 divisions.','step')
+    throw fieldError('Make the axis numbers go up by more. An axis can have up to 80 steps.','step')
   if (spec.sides < 3 || spec.sides > 12 || !Number.isInteger(spec.sides)) throw fieldError('Use 3 to 12 sides.','sides')
   if (spec.angle < 10 || spec.angle > 170) throw fieldError('Use an angle from 10 to 170 degrees.','angle')
   if (spec.kind === 'Function graph') {

@@ -3,7 +3,7 @@ import {prepareKey} from './answer-print.js'
 import {answerDoc,buildAnswerKey,canWriteAnswer,hasAnswer} from './answer-key.js'
 import {marksText} from './mark-controls.js'
 
-export const privateNote='Private. Included in editable backups. Excluded from student print and Word.'
+export const privateNote='Only for you. It never prints with the test and is not in the Word document. A QEDraft file does have it.'
 const states={answered:'',missing:'Answer missing',unfinished:'An equation is not finished'}
 
 /**
@@ -61,19 +61,18 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
   })
   // Two ways into the same print window. The key is prepared as soon as the list opens, so one press prints it.
   // What prints is always the whole key, whichever rows the list is showing.
-  function printControls({rows,total,answered},addFirst) {
+  function printControls({rows,total,answered}) {
     const host=element('div','answer-print')
     const missing=rows.length-answered
     const status=element('p','field-hint')
     status.setAttribute('role','status')
     const which=missing?'incomplete key':'teacher key'
     const send=event=>{
-      if (!answered) {addFirst.focus();return}
       if (!prepared) return
       pressed=event.currentTarget
       try {prepared.print()} catch {fail()}
     }
-    const buttons=['Print '+which,`Save ${which} as PDF via Print`].map(label=>actionButton({label,variant:'secondary',onClick:send}))
+    const buttons=['Print '+which,`Save ${which} as PDF…`].map(label=>actionButton({label,variant:'secondary',onClick:send}))
     const retry=actionButton({label:'Try again',variant:'secondary',onClick:()=>prepare()})
     let prepared=null,work=null,pressed=null,closedList=false
     const show=(message,ready,failed=false)=>{
@@ -81,7 +80,7 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
       retry.hidden=!failed
       for (const button of buttons) button.disabled=!ready
     }
-    const note=`Prints separately from the student test. Page breaks follow the answers.${missing?` ${missing} of ${rows.length} answers ${missing===1?'is':'are'} missing.`:''}`
+    const note=`Prints apart from the test. To save a PDF, choose Save as PDF in the print window.${missing?` ${missing} of ${rows.length} answers ${missing===1?'is':'are'} missing.`:''}`
     const fail=()=>{
       work?.remove()
       prepared=work=null
@@ -108,7 +107,10 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
     }
     host.append(...buttons,retry,status)
     if (answered) prepare()
-    else show('Write an answer to print a key.',true)
+    else {
+      for (const button of buttons) button.hidden=true
+      show('Once there is an answer, you can print the key here.',false)
+    }
     return {host,dispose() {
       closedList=true
       work?.remove()
@@ -151,7 +153,7 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
       const missing=rows.filter(row=>row.state!=='answered')
       const addFirst=actionButton({label:'Add first answer',variant:'secondary',onClick:()=>edit(missing[0].id)})
       if (!answered && rows.length) content.append(addFirst)
-      const printing=rows.length ? printControls(answerKey,addFirst) : null
+      const printing=rows.length ? printControls(answerKey) : null
       if (printing) content.append(printing.host)
       if (!rows.length) content.append(element('p','','Add a question first.'))
       const items=element('ol','answer-rows')
@@ -160,7 +162,7 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
         const input=element('input')
         input.type='checkbox'
         input.onchange=()=>{for (const item of items.children) item.hidden=input.checked && item.dataset.state==='answered'}
-        filter.append(input,' Unanswered only')
+        filter.append(input,' Only questions without an answer')
         content.append(filter)
       }
       for (const row of rows) {
@@ -169,7 +171,7 @@ export function createAnswerPanel({createEditor,createViewer,canLeave,closed,get
         const heading=element('div','answer-row-heading')
         const button=actionButton({label:row.state==='missing'?'Add':'Edit',variant:'secondary',onClick:()=>edit(row.id)})
         button.setAttribute('aria-label',`${button.textContent} answer for ${row.description}`)
-        heading.append(element('strong','',row.reference),element('span','',row.marked?marksText(row.marks):row.unmarked?'No marks':'Marks needed'),button)
+        heading.append(element('strong','',row.reference),element('span','',row.marked?marksText(row.marks):row.unmarked?'No marks':'No marks yet'),button)
         item.append(heading)
         if (states[row.state]) item.append(element('p','answer-missing',states[row.state]))
         if (row.state!=='missing') {

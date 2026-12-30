@@ -49,7 +49,7 @@ try {
     await createQuiz(page)
     await page.locator('#printBtn').click()
     await page.locator('#reviewPrint:enabled').waitFor()
-    assert.match(await page.locator('#reviewSummary').textContent(),/1 page · 5 marks.*No issues found/)
+    assert.match(await page.locator('#reviewSummary').textContent(),/1 page · 5 marks.*This test is ready to print/)
     assert.match(await page.locator('#sheets').textContent(),/Name:.*Friday quiz.*Total marks: 5/)
     await page.evaluate(()=>{window.print=()=>window.qedraftPrinted=true})
     // A test with nothing to check goes straight to the print window, with the instructions already on screen.
@@ -78,7 +78,7 @@ try {
   assert.equal(await page.locator('#marksStatus').textContent(),'5 marks')
   await page.locator('.outline-select').first().click()
   await page.locator('#questionActions').click()
-  await page.getByRole('menuitem',{name:'Duplicate question',exact:true}).click()
+  await page.getByRole('menuitem',{name:'Make a copy',exact:true}).click()
   assert.equal(await page.locator('#marksStatus').textContent(),'10 marks')
   await page.locator('#questionActions').click()
   await page.getByRole('menuitem',{name:'Delete question…',exact:true}).click()
@@ -95,7 +95,7 @@ try {
   const title=await page.locator('#docName').inputValue()
   const backupEvent=page.waitForEvent('download')
   await page.locator('#saveState').click()
-  await page.locator('#modalBody').getByRole('button',{name:'Download a backup'}).click()
+  await page.locator('#modalBody').getByRole('button',{name:'Save a copy to this computer'}).click()
   const originalBackup=await backupEvent
   await page.locator('#modalApply').click()
   await command(page,'import')
@@ -144,7 +144,7 @@ try {
     }))
     const baseline=await read()
     const pending=fixture.waitForEvent('download')
-    await fixture.locator('#reviewActions [data-action=export]').click()
+    await fixture.locator('.review-more [data-action=export]').click()
     const backup=await pending
     await fixture.locator('#backToWriting').click()
     await command(fixture,'import')

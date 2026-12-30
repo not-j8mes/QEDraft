@@ -28,11 +28,11 @@ test('problems follow the pages, then the order of the questions',()=>{
     edges:[{page:2,side:'right',questionId:'C'}]})
   assert.deepEqual(say(records),[
     'Title or instructions | 1 | A picture from another website is hidden.',
-    'Question 1 | 1 | Marks are unassigned.',
+    'Question 1 | 1 | Has no marks yet.',
     'Question 2 | 1 | A picture could not be loaded.',
     'Question 2 | 2 | An equation is reduced to 72% to fit. Put it on its own line, or in a wider column.',
     'Question 2 | 2 | Continues on page 2.',
-    'Question 3 | 2 | Enter a prompt.',
+    'Question 3 | 2 | Nothing is written yet.',
     'Question 3 | 2 | Something reaches past the right margin.',
   ])
   assert.deepEqual(records.map(({severity})=>severity),['warning','warning','warning','warning','suggestion','warning','warning'])

@@ -19,7 +19,7 @@ try {
   assert.equal(await editor.textContent(),'Measure one side.')
   const printed=()=>page.locator('#printEditor').textContent()
   const status=page.locator('.find-status')
-  const apply=page.locator('#modalApply')
+  const apply=page.getByRole('button',{name:/^(Replace|Remove) all/})
   const open=async()=>{await editor.click();await page.keyboard.press('ControlOrMeta+f');await page.locator('[name=find]').waitFor()}
 
   await open()
@@ -32,7 +32,7 @@ try {
   assert.match(await status.textContent(),/2 of 3 .* · Question 3/)
   assert.match(await printed(),/Draw a triangle\..*Colour the triangle\. Then draw another triangle\./s)
   // Closing the dialog lands on the match.
-  await page.locator('#modalCancel').click()
+  await page.getByRole('button',{name:'Done',exact:true}).click()
   assert.equal(await editor.textContent(),'Colour the triangle. Then draw another triangle.')
   assert.equal(await page.evaluate(()=>getSelection().toString()),'triangle')
   assert.equal(await editor.evaluate(node=>node.contains(document.activeElement)),true)
@@ -53,7 +53,8 @@ try {
   await page.locator('[name=replace]').fill('square')
   await apply.click()
   assert.equal(await status.textContent(),'Replaced 3 matches in 2 places. Undo reverses them together.')
-  await page.locator('#modalCancel').click()
+  assert.equal(await page.evaluate(()=>document.activeElement.name),'find')
+  await page.getByRole('button',{name:'Done',exact:true}).click()
   assert.match(await printed(),/Draw a square\..*Measure one side\..*Colour the squares\. Then draw another square\./s)
   assert.equal(await editor.textContent(),'Colour the squares. Then draw another square.')
   await editor.click()

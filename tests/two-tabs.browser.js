@@ -133,7 +133,7 @@ try {
       assert.equal(await editor(page).textContent(),'Start')
       await act(page,'open')
       const download=page.waitForEvent('download')
-      await page.getByRole('button',{name:'Download unreadable test'}).click()
+      await page.getByRole('button',{name:'Save the unread test to a file'}).click()
       assert.equal((await download).suggestedFilename(),'qedraft-unreadable-tests.json')
       await page.locator('#modalApply').click()
       await editor(page).fill('Still saving')

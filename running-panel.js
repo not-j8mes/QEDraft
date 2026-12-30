@@ -1,4 +1,4 @@
-import {$,element,option,control,explainInvalid,onListChange,showOption} from './dom.js'
+import {$,element,option,control,explainInvalid,onListChange,plainMessage,showOption} from './dom.js'
 import {fonts} from './model.js'
 import {cleanRunning,createRunningEditor,customRunningCells,runningKeys,runningPositions,runningRegion,runningSettings,withNumbers} from './running.js'
 
@@ -21,7 +21,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       return box
     }
     const top=element('div','running-top-controls')
-    const pageOverride=element('select'); pageOverride.setAttribute('aria-label','Page override'); pageOverride.name='overridePage'
+    const pageOverride=element('select'); pageOverride.setAttribute('aria-label','Pages to change'); pageOverride.name='overridePage'
     pageOverride.dataset.pageOverride=''
     pageOverride.append(option('All pages','all'))
     // Every page that exists can be chosen, and so can one that has its own settings already.
@@ -39,13 +39,13 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     for (const region of ['header','footer']) {
       const select=element('select'); select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} on selected page`); select.name=`override${region[0].toUpperCase()+region.slice(1)}`
       select.dataset.pageRegion=region
-      select.append(option(`Same ${region} as other pages`,'inherit'),option(`Hide ${region}`,'hidden'),option(`Custom ${region}`,'custom'))
+      select.append(option(`Same ${region} as other pages`,'inherit'),option(`No ${region}`,'hidden'),option(`Its own ${region}`,'custom'))
       overrideModes[region]=select
     }
     const dividerModes={}
     for(const region of ['header','footer']) {
-      const select=element('select');select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} divider on selected page`);select.name=`override${region[0].toUpperCase()+region.slice(1)}Divider`;select.dataset.pageDivider=region
-      select.append(option(`Same ${region} divider as other pages`,'inherit'),option(`Hide ${region} divider`,'hidden'),option(`Show ${region} divider`,'custom'))
+      const select=element('select');select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} line on selected page`);select.name=`override${region[0].toUpperCase()+region.slice(1)}Divider`;select.dataset.pageDivider=region
+      select.append(option(`Same line as other pages`,'inherit'),option(`No line`,'hidden'),option(region==='header'?'Line under the header':'Line above the footer','custom'))
       dividerModes[region]=select
     }
     // These only do something once a page is chosen.
@@ -59,14 +59,14 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     for(const region of ['header','footer']) for(let index=0;index<3;index++) {
       const input=element('input'); input.type='text'; input.name=`custom-${region}-${index}`
       input.setAttribute('aria-label',`Custom ${region} ${runningPositions[index].toLowerCase()} text`)
-      input.placeholder=`${runningPositions[index]} slot · tokens: {{page}}, {{pages}}, {{course}}, {{title}}, {{date}}`
+      input.placeholder=`${runningPositions[index]}. You can use {{page}}, {{pages}}, {{course}}, {{title}} and {{date}}`
       customInputs[`${region}${index}`]=input
       customFields.append(input)
     }
     const different=switchControl('differentFirst','Different first page',config.differentFirst)
     const tabs=element('div','running-page-tabs')
     tabs.setAttribute('role','tablist')
-    tabs.setAttribute('aria-label','Pages to customize')
+    tabs.setAttribute('aria-label','First page or other pages')
     for (const [value,label] of [[true,'First page'],[false,'Other pages']]) {
       const button=element('button','',label)
       button.type='button'
@@ -83,7 +83,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     }
     const editing=element('span','running-editing')
     editing.setAttribute('role','status')
-    top.append(different,editing)
+    top.append(different)
     content.append(top,pageChoices,tabs)
 
     const tools=element('div','running-formatting')
@@ -130,18 +130,17 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
 
     const variables=element('div','running-variables')
     variables.setAttribute('role','group')
-    variables.setAttribute('aria-label','Insert variable')
-    variables.append(element('span','running-variables-label','Insert variable:'))
-    for (const [label,name,node] of [
-      ['+ Page #','Insert page number',{type:'pageNumber'}],
-      ['+ Page X of Y','Insert page X of Y',{type:'pageNumber',attrs:{format:'total'}}],
-      ['+ Course code','Course code',{type:'runningField',attrs:{kind:'course'}}],
-      ['+ Test title','Test title',{type:'runningField',attrs:{kind:'title'}}],
-      ['+ Date','Insert date',{type:'runningField',attrs:{kind:'date'}}],
+    variables.setAttribute('aria-label','Add where you are writing')
+    variables.append(editing)
+    for (const [label,node] of [
+      ['Page number',{type:'pageNumber'}],
+      ['Page 1 of 4',{type:'pageNumber',attrs:{format:'total'}}],
+      ['Course code',{type:'runningField',attrs:{kind:'course'}}],
+      ['Test title',{type:'runningField',attrs:{kind:'title'}}],
+      ['Today’s date',{type:'runningField',attrs:{kind:'date'}}],
     ]) {
       const button=element('button','running-variable',label)
       button.type='button'
-      button.setAttribute('aria-label',name)
       button.onpointerdown=event=>event.preventDefault()
       button.onclick=()=>activeEditor()?.chain().focus().insertContent(node).run()
       variables.append(button)
@@ -161,7 +160,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       if (/^#[\da-f]{6}$/i.test(attrs.color||'')) colourInput.value=attrs.color
       else colourInput.value='#222222'
       const region=focusedKey.toLowerCase().includes('footer')?'Footer':'Header'
-      editing.textContent=`Editing: ${first?'First page ':''}${region} — ${runningPositions[focusedIndex]}`
+      editing.textContent=`Add to the ${first?'first page ':''}${region.toLowerCase()}, ${runningPositions[focusedIndex].toLowerCase()}:`
       for (const [zoneKey,zonesElement] of zones) {
         zonesElement.querySelectorAll('.running-zone').forEach((slot,index)=>slot.classList.toggle('is-active',zoneKey===focusedKey&&index===focusedIndex))
       }
@@ -226,13 +225,12 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
         format.onchange=()=>changeNumbers(true,format.value)
         options.append(numbers,format)
       }
-      const divider=switchControl(region+'Divider','Show divider line',config[region+'Divider'])
-      divider.querySelector('input').setAttribute('aria-label',title+' divider line')
+      const divider=switchControl(region+'Divider',region==='header'?'Line under the header':'Line above the footer',config[region+'Divider'])
       options.append(divider)
       section.append(head,zoneRow(region,title),zoneRow(region==='header'?'firstHeader':'firstFooter',`First page ${title.toLowerCase()}`),options)
       return section
     }
-    content.append(runningSection('header','Header','headerDistance','Top margin'),runningSection('footer','Footer','footerDistance','Bottom margin'))
+    content.append(runningSection('header','Header','headerDistance','From the top edge'),runningSection('footer','Footer','footerDistance','From the bottom edge'))
     const mini=element('section','running-mini-preview')
     mini.setAttribute('aria-label','Header and footer mini preview')
     mini.append(element('div','running-mini-heading','On the page'))
@@ -319,7 +317,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       } catch (error) {
         let status=content.querySelector('.setup-error')
         if (!status) {status=element('p','setup-error');status.setAttribute('role','status');content.append(status)}
-        status.textContent=error.message
+        status.textContent=plainMessage(error)
       }
     }
     function customCellText(cell) {

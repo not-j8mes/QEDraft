@@ -68,7 +68,7 @@ try {
     await check('My tests menu')
     await page.keyboard.press('Escape')
     await press('.more-properties summary')
-    await check('Question options')
+    await check('More options')
     for (const panel of ['title','running','typography','markDisplay']) {
       await press(`[data-assessment-editor=${panel}]`)
       await check(`${panel} settings`)

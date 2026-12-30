@@ -27,16 +27,19 @@
      sm   controls, lists and labels      xl   dialog titles
      base fields and reading text         2xl  the title of a whole screen
      md   titles of a group of settings
-     Strong is for titles, medium for things to press, regular for everything else. */
+     Strong is for titles, medium for things to press, regular for everything else.
+     Nothing is smaller than 14 pixels, because many teachers read this at arm's length.
+     All of it is in rem, and so are the controls and the widths at which a panel changes its layout. That way Text size
+     in Settings, or a larger size chosen in the browser, makes everything larger together. */
   --font-ui: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-math: "STIX Two Math", "Cambria Math", Georgia, serif;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --text-2xl: 22px;
+  --text-xs: .875rem;
+  --text-sm: .9375rem;
+  --text-base: 1rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-strong: 600;
@@ -141,16 +144,20 @@
   --dur-panel: 220ms;
 
   /* The height of an ordinary control, and of the lighter ones beside a title or in a list */
-  --control-h: 32px;
-  --control-sm: 28px;
+  --control-h: 2.25rem;
+  --control-sm: 2rem;
 
   color-scheme: light;
 }
 
 /* Fingers need larger targets than a mouse pointer. */
 @media screen and (pointer: coarse) {
-  :root { --control-h: 44px; --control-sm: 44px; }
+  :root { --control-h: 2.75rem; --control-sm: 2.75rem; }
 }
+
+/* Text size in Settings. */
+:root[data-text-size="large"] { font-size: 112.5%; }
+:root[data-text-size="largest"] { font-size: 125%; }
 
 /* The page and app always set data-theme, following the system unless a theme was chosen. */
 :root[data-theme="dark"] {

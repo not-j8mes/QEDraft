@@ -36,7 +36,7 @@ try {
       await run(page,'sample')
       await run(page,'sample')
       assert.equal(await name.inputValue(),'Functions and trigonometry')
-      assert.match(await page.locator('#saveState').textContent(),/Sample, not saved/)
+      assert.match(await page.locator('#saveState').textContent(),/Example, not saved/)
       // The printed pages are drawn in the frame after a change.
       await page.waitForFunction(()=>document.querySelector('#sheets').textContent.includes('Functions and trigonometry'))
       // Part b) has lines in its text, so its answer space is not described as empty.
@@ -106,7 +106,7 @@ try {
       await page.locator('#reviewPrint:enabled').waitFor()
       const review=await said()
       assert.match(review,/Preparing the printed pages…/)
-      assert.match(review,/Marks and layout checks · Checking…/)
+      assert.match(review,/Checks before printing · Checking…/)
       assert.equal(await page.locator('#reviewPrint').textContent(),'Print')
       assert.doesNotMatch(await page.locator('#reviewSummaryHeading').textContent(),/Checking/)
       await page.locator('#backToWriting').click()
@@ -116,13 +116,13 @@ try {
       const held=new Promise(resolve=>{release=resolve})
       await page.route(/word-export/,async route=>{await held;await route.continue()})
       await run(page,'exportWord')
-      await notice.getByText('Preparing Word file…').waitFor()
+      await notice.getByText('Making the Word document…').waitFor()
       await page.waitForTimeout(5500)
-      assert.equal(await notice.textContent(),'Preparing Word file…')
+      assert.equal(await notice.textContent(),'Making the Word document…')
       const download=page.waitForEvent('download')
       release()
       await download
-      await notice.getByText('Word file ready').waitFor()
+      await notice.getByText('Word document saved').waitFor()
       await page.close()
     },
   ].map(check=>check()))

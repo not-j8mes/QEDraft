@@ -12,13 +12,15 @@ export function sectionNames(assessment) {
   return new Map(assessment.sections.map((section,index)=>[section,
     names.filter(name=>name===names[index]).length>1 ? `${names[index]} (section ${index+1})` : names[index]]))
 }
+// One section without a name is not worth mentioning.
+export const hasSections=assessment=>assessment.sections.length>1 || Boolean(assessment.sections[0]?.title?.trim())
 /**
  * One row for each question in reading order.
  * `heading` names it within its section, `path` within the test, and `description` is never the same for two.
  */
 export function indexQuestions(assessment) {
   const sections=sectionNames(assessment)
-  const simple=assessment.sections.length===1 && !assessment.sections[0].title?.trim()
+  const simple=!hasSections(assessment)
   const byQuestion=new Map(),byId=new Map()
   const rows=entries(assessment).map(entry=>{
     const above=byQuestion.get(entry.parent)

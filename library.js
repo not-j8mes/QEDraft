@@ -2,10 +2,10 @@ import {downloadFile,element,fileName} from './dom.js'
 import {migrateAssessment,totals} from './authoring.js'
 import {nativeFile} from './storage.js'
 
-// My tests, templates, recently deleted tests and backups.
+// My tests, templates, recently deleted tests and saved copies.
 export function createLibrary({
   library,getDocument,openDialog,closeDialog,finishEditing,offerCommitted,addDocument,switchDocument,copyDocument,run,
-  saveLibraryChange,questionText,marksText,
+  saveLibraryChange,questionText,marksText,notify,
 }) {
   // An empty list says why it is empty and offers what to do next.
   function emptyState(message,...actions) {
@@ -37,10 +37,11 @@ export function createLibrary({
         const questions=assessment.sections.flatMap(section=>section.questions)
         const row=element('button','test-library-row')
         row.type='button'
-        const verb=item.template?'Copy ':item===getDocument()?'Continue ':'Open '
-        row.append(element('strong','',verb+item.title),element('span','',
+        const name=element('strong','',item.title)
+        if (item===getDocument()) name.append(' ',element('em','test-open-now','Open now'))
+        row.append(name,element('span','',
           new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.updated||0))+
-          ' · '+questions.length+' questions · '+marksText(totals(assessment).total)))
+          ' · '+questions.length+(questions.length===1?' question · ':' questions · ')+marksText(totals(assessment).total)))
         if (questions.length) row.append(element('span','',questionText(questions[0])))
         row.onclick=()=>{
           if (item.template ? addDocument(copyDocument(item,item.title)) : item===getDocument()||switchDocument(item)) closeDialog()
@@ -53,7 +54,7 @@ export function createLibrary({
       else if (templatesOnly) list.append(emptyState('No templates yet. Save a test as a template to start new tests from it.',
         ['Save this test as a template…',leaveFor('saveTemplate')]))
       else list.append(emptyState('No saved tests yet. A test is saved here as soon as you change it.',
-        ['Start writing',()=>closeDialog()],['Open the sample test',leaveFor('sample')],['Open a backup…',leaveFor('import')]))
+        ['Start writing',()=>closeDialog()],['See an example test',leaveFor('sample')],['Open a saved copy…',leaveFor('import')]))
     }
     search.oninput=render
     search.hidden=!current.length
@@ -61,7 +62,7 @@ export function createLibrary({
     if (library.damaged?.length) {
       const count=library.damaged.length
       const note=element('div','test-library-damaged')
-      const download=element('button','secondary','Download unreadable '+(count===1?'test':'tests'))
+      const download=element('button','secondary','Save the unread '+(count===1?'test':'tests')+' to a file')
       download.type='button'
       download.onclick=()=>downloadFile(JSON.stringify(library.damaged,null,2),'qedraft-unreadable-tests.json')
       note.append(element('p','',count===1
@@ -72,14 +73,18 @@ export function createLibrary({
     render()
     openDialog(templatesOnly?'Start from a template':'My tests',content,()=>{},'Done')
   }
-  function downloadEditable() {
-    const save=()=>downloadFile(nativeFile(getDocument()),fileName(getDocument().title,'.qedraft'))
+  // The browser decides where the file goes, and that is nearly always Downloads. `say` is for an open dialog, which would cover the notice.
+  function downloadEditable(say=message=>notify(message,null,10000)) {
+    const save=()=>{
+      downloadFile(nativeFile(getDocument()),fileName(getDocument().title,'.qedraft'))
+      say('QEDraft file saved. Look in your Downloads folder. To open it again, choose My tests, then Open a saved copy.')
+    }
     if (finishEditing()) save()
     else offerCommitted(save)
   }
   function recentlyDeleted() {
     const host=element('div','test-library-list')
-    const note=element('p','','Recently deleted tests still use browser storage.')
+    const note=element('p','','Tests you delete stay here until you remove them. They still take up room in this browser.')
     const showEmpty=()=>{
       if (!library.deleted?.length) note.textContent='Nothing here. Tests you delete stay here until you permanently remove them.'
     }

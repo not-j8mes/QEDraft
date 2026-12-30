@@ -72,18 +72,18 @@ export function assessment(doc) {
 
 /** @type {[string,string,number,number,number][]} */
 export const printStyleFields = [
-  ['mathScale','Math size (% of body text)',112,80,180],
-  ['labelWidth','Main number gutter (em)',2.35,1.5,8],
-  ['partLabelWidth','Part number gutter (em)',1.85,1.25,8],
-  ['levelIndent','Extra indent per level (em)',.45,0,4],
-  ['titleLineGap','Space between title fields (pt)',2.25,0,36],
-  ['runningGap','Minimum space between page body and header or footer (pt)',9,4,48],
+  ['mathScale','Size of equations (% of the text)',112,80,180],
+  ['labelWidth','Room for question numbers (em)',2.35,1.5,8],
+  ['partLabelWidth','Room for part letters (em)',1.85,1.25,8],
+  ['levelIndent','Extra indent for smaller parts (em)',.45,0,4],
+  ['titleLineGap','Space between title lines (pt)',2.25,0,36],
+  ['runningGap','Space kept free beside headers and footers (pt)',9,4,48],
   ['titleGap','Space after title (pt)',7.5,0,72],
   ['instructionsGap','Space after instructions (pt)',10.5,0,72],
   ['questionGap','Space between questions (pt)',10.5,0,72],
-  ['subquestionGap','Space between stacked parts (pt)',6,0,72],
-  ['mathGap','Space around display math (pt)',3.75,0,48],
-  ['graphicGap','Space around graphics (pt)',5.25,0,48],
+  ['subquestionGap','Space between parts (pt)',6,0,72],
+  ['mathGap','Space around equations on their own line (pt)',3.75,0,48],
+  ['graphicGap','Space around graphs and diagrams (pt)',5.25,0,48],
 ]
 export function cleanPrintStyle(style) {
   return Object.fromEntries(printStyleFields.map(([key,,fallback,min,max])=>[

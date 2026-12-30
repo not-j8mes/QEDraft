@@ -65,8 +65,9 @@ export function mountEditorCommands({icons,setFont,setSize,setColor,setHighlight
 
   for (const [selector,icon] of Object.entries(icons)) {
     const button=bar.querySelector('.toolbar '+selector)
+    const label=button.querySelector('.insert-label')
     button.setAttribute('aria-label',button.title)
-    button.replaceChildren(icon)
+    button.replaceChildren(icon,...(label?[label]:[]))
   }
   const format=bindDisclosure($('formatToggle'),$('formatTools'),{onChange:open=>bar.classList.toggle('show-format',open)})
 

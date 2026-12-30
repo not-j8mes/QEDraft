@@ -63,7 +63,7 @@ try {
       await run(page,'choices')
       await page.locator('[name=option]').first().fill('One')
       await apply.click()
-      assert.deepEqual(await marked(page),[{name:'option',focused:true,reason:'Enter at least two options.'}])
+      assert.deepEqual(await marked(page),[{name:'option',focused:true,reason:'Enter at least two choices.'}])
       assert(await page.locator('[name=option]').nth(1).evaluate(node=>node===document.activeElement))
       await page.locator('#modalClose').click()
       await run(page,'graph')
