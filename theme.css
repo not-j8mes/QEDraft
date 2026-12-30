@@ -10,7 +10,7 @@
    ========================================================================== */
 
 /* Only the upright face is loaded. It ships with the app, so it also works offline. */
-@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/source-sans-3/wght.css";
 
 :root {
   /* Page size, margins and zoom. JavaScript sets these from the test's own settings. */
@@ -28,68 +28,68 @@
      base fields and reading text         2xl  the title of a whole screen
      md   titles of a group of settings
      Strong is for titles, medium for things to press, regular for everything else.
-     Nothing is smaller than 14 pixels, because many teachers read this at arm's length.
+     Nothing is smaller than 15 pixels, because many teachers read this at arm's length, and the letters of
+     Source Sans are a little smaller than their size suggests.
      All of it is in rem, and so are the controls and the widths at which a panel changes its layout. That way Text size
      in Settings, or a larger size chosen in the browser, makes everything larger together. */
-  --font-ui: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ui: "Source Sans 3 Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-math: "STIX Two Math", "Cambria Math", Georgia, serif;
-  --text-xs: .875rem;
-  --text-sm: .9375rem;
-  --text-base: 1rem;
-  --text-md: 1.0625rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.25rem;
-  --text-2xl: 1.5rem;
+  --text-xs: .9375rem;
+  --text-sm: 1rem;
+  --text-base: 1.0625rem;
+  --text-md: 1.125rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.3125rem;
+  --text-2xl: 1.5625rem;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-strong: 600;
-  --tracking-tight: -.018em;
+  --tracking-tight: -.008em;
 
-  /* Surfaces, from the backdrop up */
-  --backdrop: linear-gradient(163deg, #d8dadc 0%, #dedddc 36%, #e6ddd8 68%, #ecd7cd 90%, #eecfc2 100%);
-  --bg-canvas: #dcdad9;
-  --bg-panel: #f8f6f5;
+  /* Surfaces, from the backdrop up. All cool greys, so that the white sheet is the brightest thing on the screen. */
+  --backdrop: #dfe4eb;
+  --bg-canvas: #dfe4eb;
+  --bg-panel: #f6f8fa;
   --bg-surface: #ffffff;
-  --bg-controls: #f4f2f0;
-  --bg-subtle: #ebe8e6;
-  --bg-menu: #fffefd;
-  --bg-preview-canvas: #ebe8e6;
-  --bg-hover: rgba(48, 34, 26, .055);
-  --bg-active: rgba(48, 34, 26, .1);
-  --selection-fill: rgba(48, 34, 26, .14);
+  --bg-controls: #f0f3f6;
+  --bg-subtle: #e5e9ef;
+  --bg-menu: #ffffff;
+  --bg-preview-canvas: #e5e9ef;
+  --bg-hover: rgba(24, 45, 77, .06);
+  --bg-active: rgba(24, 45, 77, .11);
+  --selection-fill: rgba(31, 86, 153, .18);
 
   /* Ink */
-  --text-primary: #17191c;
-  --text-secondary: #595a5e;
-  --text-tertiary: #66676b;
+  --text-primary: #18212e;
+  --text-secondary: #4b5768;
+  --text-tertiary: #5c687a;
 
   /* Lines */
-  --border: #d9d5d2;
-  --border-subtle: #e8e4e1;
-  --border-hover: #b5b0ac;
+  --border: #cbd2dc;
+  --border-subtle: #e0e5eb;
+  --border-hover: #97a3b4;
 
-  /* Charcoal is for the main action on a screen and for controls that are on. */
-  --accent: #1b2127;
-  --accent-hover: #2b333b;
-  --accent-active: #0f1317;
-  --accent-sheen: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, 0) 55%);
+  /* Navy is for the main action on a screen and for controls that are on. */
+  --accent: #1d3962;
+  --accent-hover: #284b7d;
+  --accent-active: #142a4a;
   --on-accent: #ffffff;
 
-  /* Peach says "this is the one you are working on" and nothing else. */
-  --accent-soft: #fbe6e0;
-  --accent-soft-hover: #f7d8cf;
-  --accent-faint: #fdf4f1;
-  --accent-ink: #7a3320;
-  --accent-line: #e9b5a4;
+  /* Pale blue says "this is the one you are working on" and nothing else. */
+  --accent-soft: #e0e9f4;
+  --accent-soft-hover: #cfdded;
+  --accent-faint: #f3f7fb;
+  --accent-ink: #1d3962;
+  --accent-line: #7f9cc0;
 
-  /* Focus is the ink itself, so it is never mistaken for an error. */
-  --focus-color: #17191c;
-  --focus-halo: 0 0 0 4px rgba(233, 158, 134, .34);
+  /* Brighter than the navy, so focus stands out on a navy button as well as on white. */
+  --focus-color: #1f63b5;
+  --focus-halo: 0 0 0 3px rgba(31, 99, 181, .2);
 
   /* Tools drawn over the white sheet. They are the same in both themes, because the sheet is. */
-  --page-tool: #1b2127;
-  --page-line: #c9583a;
-  --page-fill: rgba(201, 88, 58, .08);
+  --page-tool: #1d3962;
+  --page-line: #2566b0;
+  --page-fill: rgba(37, 102, 176, .08);
 
   /* Status */
   --danger: #b91f2b;
@@ -111,28 +111,28 @@
 
   /* Shape: the larger the thing, the rounder its corners.
      sm tools in a bar   md buttons, fields and rows   lg cards and menus   xl panels and dialogs
-     A pill is only for a screen's main action, the chosen segment, and switches. */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 18px;
+     A pill is only for switches and for the small handles over the page. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
   --radius-pill: 999px;
 
-  /* Depth */
-  --shadow-xs: 0 1px 2px rgba(58, 40, 30, .07);
-  --shadow-control: inset 0 0 0 1px rgba(58, 40, 30, .11);
-  --shadow-selected: 0 0 0 1px rgba(58, 40, 30, .06), 0 1px 2px rgba(58, 40, 30, .1);
-  --shadow-card: 0 0 0 1px rgba(58, 40, 30, .06);
-  --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, .6), 0 1px 2px rgba(58, 40, 30, .05), 0 6px 16px -10px rgba(58, 40, 30, .16);
-  --shadow-accent: inset 0 1px 0 rgba(255, 255, 255, .14), 0 1px 2px rgba(20, 22, 26, .24);
-  --shadow-popover: 0 0 0 1px rgba(58, 40, 30, .08), 0 14px 36px -8px rgba(58, 40, 30, .26), 0 3px 8px rgba(58, 40, 30, .07);
-  --shadow-modal: 0 0 0 1px rgba(58, 40, 30, .06), 0 32px 80px -16px rgba(40, 28, 22, .42);
-  --shadow-page: 0 0 0 1px rgba(58, 40, 30, .08), 0 3px 12px -4px rgba(58, 40, 30, .16);
-  --scrim: rgba(52, 44, 40, .34);
+  /* Depth. A thin line does most of the work, and only what floats has a shadow to notice. */
+  --shadow-xs: 0 1px 2px rgba(20, 35, 58, .08);
+  --shadow-control: inset 0 0 0 1px #cbd2dc;
+  --shadow-selected: 0 0 0 1px rgba(20, 35, 58, .1), 0 1px 2px rgba(20, 35, 58, .1);
+  --shadow-card: 0 0 0 1px #e0e5eb;
+  --shadow-panel: 0 0 0 1px rgba(20, 35, 58, .08), 0 1px 3px rgba(20, 35, 58, .06);
+  --shadow-accent: 0 1px 2px rgba(20, 35, 58, .2);
+  --shadow-popover: 0 0 0 1px rgba(20, 35, 58, .12), 0 10px 28px -6px rgba(20, 35, 58, .24), 0 2px 6px rgba(20, 35, 58, .07);
+  --shadow-modal: 0 0 0 1px rgba(20, 35, 58, .1), 0 24px 64px -12px rgba(20, 35, 58, .38);
+  --shadow-page: 0 0 0 1px rgba(20, 35, 58, .12), 0 2px 8px -2px rgba(20, 35, 58, .16);
+  --scrim: rgba(24, 34, 50, .42);
 
   /* Icons */
   --icon-stroke: 1.65;
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23595a5e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%234b5768' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
   --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.4 3 3 6-6.6'/%3E%3C/svg%3E");
   --icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.6'/%3E%3Cpath d='m10.5 10.5 3.3 3.3'/%3E%3C/svg%3E");
   --icon-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 4.5 3.5 3.5-3.5 3.5'/%3E%3C/svg%3E");
@@ -162,35 +162,34 @@
 /* The page and app always set data-theme, following the system unless a theme was chosen. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --backdrop: linear-gradient(163deg, #17191b 0%, #191919 42%, #211c1a 76%, #35271f 100%);
-  --bg-canvas: #18191a;
-  --bg-panel: #222325;
-  --bg-surface: #2b2c2f;
-  --bg-controls: #27282b;
-  --bg-subtle: #37383b;
-  --bg-menu: #313235;
-  --bg-preview-canvas: #18191a;
-  --bg-hover: rgba(255, 246, 240, .075);
-  --bg-active: rgba(255, 246, 240, .14);
-  --selection-fill: rgba(255, 246, 240, .2);
-  --text-primary: #f4f1ee;
-  --text-secondary: #bcb8b4;
-  --text-tertiary: #aaa6a2;
-  --border: #4d4d51;
-  --border-subtle: #3b3c3f;
-  --border-hover: #707075;
-  --accent: #f1ede9;
-  --accent-hover: #ffffff;
-  --accent-active: #d9d4cf;
-  --accent-sheen: none;
-  --on-accent: #17191c;
-  --accent-soft: #4b3028;
-  --accent-soft-hover: #5b3b31;
-  --accent-faint: #33292a;
-  --accent-ink: #ffcab9;
-  --accent-line: #80513f;
-  --focus-color: #f4f1ee;
-  --focus-halo: 0 0 0 4px rgba(233, 158, 134, .3);
+  --backdrop: #12161d;
+  --bg-canvas: #12161d;
+  --bg-panel: #1c222c;
+  --bg-surface: #252d39;
+  --bg-controls: #212833;
+  --bg-subtle: #303a48;
+  --bg-menu: #2a3340;
+  --bg-preview-canvas: #151a22;
+  --bg-hover: rgba(214, 228, 247, .075);
+  --bg-active: rgba(214, 228, 247, .14);
+  --selection-fill: rgba(140, 180, 232, .28);
+  --text-primary: #edf1f6;
+  --text-secondary: #b3bdcb;
+  --text-tertiary: #a3aebd;
+  --border: #465263;
+  --border-subtle: #343e4c;
+  --border-hover: #6b7a8f;
+  --accent: #b4cbe9;
+  --accent-hover: #cbdcf2;
+  --accent-active: #9bb8de;
+  --on-accent: #13233b;
+  --accent-soft: #2c405c;
+  --accent-soft-hover: #385072;
+  --accent-faint: #232e3d;
+  --accent-ink: #c9dcf5;
+  --accent-line: #6485b0;
+  --focus-color: #8fbcf5;
+  --focus-halo: 0 0 0 3px rgba(143, 188, 245, .28);
   --danger: #ff9f9f;
   --danger-soft: #4a2729;
   --warning: #ffbf78;
@@ -198,13 +197,13 @@
   --shadow-control: inset 0 0 0 1px rgba(255, 255, 255, .13);
   --shadow-selected: 0 0 0 1px rgba(255, 255, 255, .08), 0 1px 2px rgba(0, 0, 0, .3);
   --shadow-card: 0 0 0 1px rgba(255, 255, 255, .06);
-  --shadow-panel: inset 0 0 0 1px rgba(255, 255, 255, .055), 0 6px 14px -8px rgba(0, 0, 0, .6);
+  --shadow-panel: 0 0 0 1px rgba(214, 228, 247, .08);
   --shadow-accent: 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-popover: 0 0 0 1px rgba(255, 255, 255, .1), 0 14px 36px -8px rgba(0, 0, 0, .7);
   --shadow-modal: 0 0 0 1px rgba(255, 255, 255, .09), 0 32px 80px -16px rgba(0, 0, 0, .8);
   --shadow-page: 0 0 0 1px rgba(0, 0, 0, .4), 0 4px 14px -4px rgba(0, 0, 0, .5);
-  --scrim: rgba(8, 8, 9, .6);
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23bcb8b4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --scrim: rgba(6, 9, 14, .62);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23b3bdcb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
 }
 
 @media print {

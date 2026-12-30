@@ -94,17 +94,17 @@ const checks=[
   async()=>{ // A choice works at once, stays after a reload, and is there before anything is drawn
     const page=await start()
     const size=()=>page.evaluate(()=>[getComputedStyle(document.documentElement).fontSize,getComputedStyle(document.querySelector('#addQuestion')).fontSize])
-    assert.deepEqual(await size(),['16px','15px'])
+    assert.deepEqual(await size(),['16px','16px'])
     await choose(page,'Largest')
-    assert.deepEqual(await size(),['20px','18.75px'])
+    assert.deepEqual(await size(),['20px','20px'])
     await page.context().addInitScript(()=>addEventListener('DOMContentLoaded',()=>{window.early=document.documentElement.dataset.textSize}))
     await page.reload()
     await page.locator('#editor .ProseMirror').waitFor()
     assert.equal(await page.evaluate(()=>window.early),'largest')
-    assert.deepEqual(await size(),['20px','18.75px'])
+    assert.deepEqual(await size(),['20px','20px'])
     assert.equal(await page.locator('.text-size [aria-pressed=true]').textContent(),'Largest')
     await choose(page,'Standard')
-    assert.deepEqual(await size(),['16px','15px'])
+    assert.deepEqual(await size(),['16px','16px'])
     await page.context().close()
   },
   async()=>{ // Paper is the same at every size, to the pixel
