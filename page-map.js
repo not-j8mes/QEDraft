@@ -7,6 +7,7 @@ function nodesOf(content,type,found=[]) {
   }
   return found
 }
+export const blocksOf=(doc,type)=>nodesOf(doc.content,type)
 /** The settings of the numbered picture, diagram or working space in a prompt. */
 export const blockAt=(doc,type,index)=>nodesOf(doc.content,type)[index]?.attrs||null
 /** The same prompt with that one changed. The original is left alone. */
@@ -14,6 +15,18 @@ export function changeBlock(doc,type,index,attrs) {
   const next=structuredClone(doc)
   const node=nodesOf(next.content,type)[index]
   if (node) node.attrs={...node.attrs,...attrs}
+  return next
+}
+/** The same prompt without that one. Wherever it stood alone, an empty line takes its place, so there is still
+ * somewhere to write. */
+export function removeBlock(doc,type,index) {
+  const next=structuredClone(doc),gone=nodesOf(next.content,type)[index]
+  const visit=parent=>{
+    if (!parent.content) return
+    if (parent.content.includes(gone)) parent.content=parent.content.length>1 ? parent.content.filter(node=>node!==gone) : [{type:'paragraph'}]
+    else parent.content.forEach(visit)
+  }
+  visit(next)
   return next
 }
 /**

@@ -390,13 +390,14 @@ function validateAssessment(value,schema) {
     preface:value.preface.length ? validateDocument({type:'doc',content:value.preface},schema).content : [],
     font:choose(value.font,fonts,'Arial'),
     size:numeric(value.size,6,36,12),numbering:choose(value.numbering,['%1.','%1)','%A.','%I.'],'%1.'),
+    ...(value.boldNumbers===true?{boldNumbers:true}:{}),...(value.boldMarks===true?{boldMarks:true}:{}),
     titleDesign:Array.isArray(value.titleDesign?.items) ? {
       courseWithTitle:value.titleDesign.courseWithTitle===true,
       totalPattern:text(value.titleDesign.totalPattern,80),
       studentDateSameRow:value.titleDesign.studentDateSameRow!==false,
       layout:choose(value.titleDesign.layout,['Classic','Stacked','Compact'],'Classic'),
       items:value.titleDesign.items.filter(item=>item&&titleSpecs.some(([key])=>key===item.key)).slice(0,titleSpecs.length).map(item=>({
-        key:item.key,value:text(item.value,3500),enabled:item.enabled===true,bold:item.bold===true,linked:item.linked===true,
+        key:item.key,value:text(item.value,3500),enabled:item.enabled===true,bold:item.bold===true,...(item.underline===true?{underline:true}:{}),linked:item.linked===true,
         alignment:choose(item.alignment,['auto','left','center','right'],'auto'),size:text(item.size,3),
       })),
     } : undefined,

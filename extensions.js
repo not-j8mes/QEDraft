@@ -1,5 +1,6 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import {Table,TableRow} from '@tiptap/extension-table'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import {renderMath} from './math-runtime.js'
 import { stripMathPlaceholders } from './math-notation.js'
@@ -58,10 +59,11 @@ export const AssessmentMark=atom('assessmentMark','mark',{value:1,format:0,align
   dom.textContent=markText(attrs)
   dom.title=attrs.category
 },markText)
-export const TotalMarks=atom('totalMarks','total',{value:null,size:0,bold:false},true,(dom,attrs)=>{
+export const TotalMarks=atom('totalMarks','total',{value:null,size:0,bold:false,underline:false},true,(dom,attrs)=>{
   dom.textContent=attrs.value??0
   dom.style.fontSize=attrs.size>0?attrs.size+'pt':''
   dom.style.fontWeight=attrs.bold?'bold':''
+  dom.style.textDecoration=attrs.underline?'underline':''
 })
 export const Diagram=atom('diagram','diagram',{...graphicDefaults,qeId:'',position:'Left'},false,(dom,attrs)=>{
   dom.dataset.graphicAlignment=attrs.position
@@ -90,6 +92,47 @@ export const WorkingSpace=atom('workingSpace','working-space',{kind:'Blank',heig
   const height=Math.min(800,Math.max(12,Number(attrs.height)||96))
   dom.style.height=height+'px'
   dom.replaceChildren(drawWork(attrs.kind,height))
+})
+// A line to write on inside a sentence. After the last word it goes on to the edge of the page.
+export const AnswerBlank=atom('answerBlank','answer-blank',{},true,dom=>{dom.setAttribute('aria-label','Line to write on')},()=>'____')
+const nothingAfter=(parent,index)=>{
+  for (let i=index+1;i<parent.childCount;i++) {
+    const node=parent.child(i)
+    if (node.type.name==='hardBreak') return true
+    if (!node.isText || node.text.trim()) return false
+  }
+  return true
+}
+function longBlanks(doc) {
+  const found=[]
+  doc.descendants((node,pos,parent,index)=>{
+    if (node.type.name==='answerBlank' && nothingAfter(parent,index)) found.push(Decoration.node(pos,pos+node.nodeSize,{'data-to-edge':''}))
+  })
+  return DecorationSet.create(doc,found)
+}
+export const AnswerBlanks=Extension.create({
+  name:'answerBlanks',
+  addProseMirrorPlugins() {
+    const key=new PluginKey('answerBlanks')
+    return [new Plugin({
+      key,
+      state:{init:(_,{doc})=>longBlanks(doc),apply:(tr,old)=>tr.docChanged ? longBlanks(tr.doc) : old},
+      props:{decorations:state=>key.getState(state)},
+    })]
+  },
+})
+// Tables made before December 2026 keep the width they had.
+export const TestTable=Table.extend({
+  addAttributes() {
+    return {...this.parent?.(),fullWidth:{default:false,parseHTML:element=>element.hasAttribute('data-full-width'),
+      renderHTML:({fullWidth})=>fullWidth?{'data-full-width':''}:{}}}
+  },
+})
+export const TestTableRow=TableRow.extend({
+  addAttributes() {
+    return {...this.parent?.(),height:{default:null,parseHTML:element=>parseFloat(element.style.height)||null,
+      renderHTML:({height})=>Number.isFinite(height)&&height>0?{style:`height:${Math.min(600,height)}px`}:{}}}
+  },
 })
 export const PageBreak=atom('pageBreak','page-break',{},false,dom=>{
   dom.setAttribute('role','separator')

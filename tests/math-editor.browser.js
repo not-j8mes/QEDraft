@@ -269,14 +269,14 @@ try {
   await page.locator('#moreMath').click()
   await button('Greek letters',palette).click()
   await button('Pi',palette).click()
-  await focused()
-  await finish()
+  // It is finished at once, so what is typed next is part of the sentence.
+  assert.equal(await math.count(),0)
   assert((await stored()).includes(String.raw`\pi`))
   await page.locator('#moreMath').click()
   await button('Operators',palette).click()
   await button('Plus or minus',palette).click()
-  await focused()
-  await finish()
+  // It is finished at once, so what is typed next is part of the sentence.
+  assert.equal(await math.count(),0)
   assert((await stored()).includes(String.raw`\pm`))
   await page.locator('#moreMath').click()
   await button('Greek letters',palette).click()

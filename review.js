@@ -1,4 +1,4 @@
-import {entries,markIssue} from './authoring.js'
+import {coveredParts,entries,markIssue} from './authoring.js'
 import {coverTotal} from './cover-total.js'
 import {equationIssue} from './math-notation.js'
 import {indexQuestions,numberIssues} from './question-order.js'
@@ -36,12 +36,13 @@ export function testIssues(assessment,index=indexQuestions(assessment)) {
     message:`It says ${cover.stated} marks, but the questions add up to ${cover.total}.`})
   const positions=index.rows
   if (!positions.length) issues.push({reference:'Test',kind:'empty',message:'Add a question before printing.'})
+  const covered=coveredParts(assessment)
   const repeated=new Map(numberIssues(assessment,positions).map(item=>[item.question,item]))
   for (const {question,path:reference} of positions) {
     const add=(kind,message)=>issues.push({question,reference,kind,message})
     if (emptyPrompt(question)) add('prompt','Nothing is written yet.')
     else {
-      const issue=markIssue(question)
+      const issue=markIssue(question,covered.has(question))
       if (issue) add('marks',issue)
     }
     for (const {message,occurrence} of equationIssues(question.content)) issues.push({question,reference,kind:'equation',message,occurrence})

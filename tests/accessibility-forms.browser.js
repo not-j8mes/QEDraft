@@ -1,9 +1,8 @@
 import {checkScreens,click} from './accessible-screens.js'
 
-// Errors, private answers, Help and the screens that ask before replacing something. Split from accessibility to stay within the time limit.
+// Errors, Help and the screens that ask before replacing something. Split from accessibility to stay within the time limit.
 const screens={
   'marks error':async page=>{await page.locator('#questionMarks').fill('10000');await page.locator('#questionMarks').blur();await page.locator('.mark-problem').waitFor()},
-  'teacher answer':async page=>{await click(page,'#answerToggle');await page.locator('#answerEditor .ProseMirror').waitFor()},
   'formatting tools':async page=>{await click(page,'#formatToggle');await page.locator('#fontFamily').waitFor()},
   help:async page=>{await click(page,'#guideButton');await page.locator('.guide-shortcuts').waitFor()},
   'saved heading':async page=>{

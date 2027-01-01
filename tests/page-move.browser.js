@@ -1,6 +1,6 @@
 // The grip beside a question on the printed page moves it, and opens its actions.
 import assert from 'node:assert/strict'
-import {blank,choose,find,focused,frames,mod,open,question,run,stored,words} from './page-tools.js'
+import {blank,choose,example,find,focused,frames,mod,open,overlaps,phone,question,run,stored,tools,words} from './page-tools.js'
 
 const order=async page=>(await stored(page)).map(item=>words(item)+(item.children.length?`(${item.children.map(words)})`:'')).join(' ')
 const text=(level,index)=>[`.question[data-level="${level}"] > .question-label`,index]
@@ -48,6 +48,33 @@ const checks={
     assert.match(await page.locator('.move-name').textContent(),/^Becomes Question 2 part [ab]$/)
     await page.mouse.up()
     assert.match(await order(page),/^One Two\(a,d,b,c\) Three$/)
+  },
+  async 'the selected question has a mark, and the grip never covers the page'() {
+    const page=await open(example())
+    await page.locator('#outlineItems [data-question]').nth(1).click()
+    assert.equal(await page.locator('.question-chosen').isVisible(),true)
+    for (const [level,index] of [[1,0],[2,0],[2,1],[1,1],[2,2],[2,3]]) {
+      await grip(page,level,index)
+      const {grip:[box]}=await tools(page)
+      const taken=await page.locator('#printEditor :is(.mark, .question-label, .question-content > p)').evaluateAll(nodes=>nodes.map(node=>{
+        const {left,right,top,bottom}=node.getBoundingClientRect()
+        return {left,right,top,bottom}
+      }))
+      if (box) for (const other of taken) assert(!overlaps(box,other),`level ${level}, ${index}`)
+    }
+    const space=await find(page,'.working-space',1)
+    await page.mouse.move(space.middle,space.y+20)
+    assert.equal((await tools(page)).chosen.length,0,'one mark at a time')
+    assert.equal((await tools(page)).grip.length,0)
+    await page.locator('#questionGrip').focus()
+    assert.equal((await tools(page)).question,'Move or change Question 1 part a','the keyboard gets the selected one')
+  },
+  async 'a page with no margin to spare leaves the actions to the menu'() {
+    const page=await open(example(),phone)
+    const number=await find(page,'.question-label'),{grip:boxes}=await tools(page)
+    for (const box of boxes) assert(!overlaps(box,{left:number.x,right:number.right,top:number.y,bottom:number.bottom}))
+    await page.locator('#questionGrip').focus()
+    assert.equal((await tools(page)).grip.length,1)
   },
   async 'Escape leaves the order alone'() {
     const page=await open([question('One'),question('Two'),question('Three')]),before=await order(page)

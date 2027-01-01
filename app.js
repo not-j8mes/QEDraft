@@ -1,10 +1,10 @@
-import {createSetupPanels,markPositions,markStyles} from './setup-panels.js'
-import {$,actionButton,element,option,control,downloadFile,explainInvalid,fields,field,fieldError,fileName,markField,num,bindDisclosure,plainMessage,showOption} from './dom.js'
+import {createSetupPanels} from './setup-panels.js'
+import {$,actionButton,element,option,control,downloadFile,fields,field,fieldError,fileName,num,bindDisclosure,plainMessage,showOption} from './dom.js'
 import {createDialogs} from './dialogs.js'
 import {renderOutline,updateOutlineLabel,questionText as outlineQuestionText,presentQuestion} from './outline.js'
 import {cleanSubquestionCell,cleanSubquestionLayout,layoutPresets,planSubquestions} from './subquestion-layout.js'
 import {Fragment,Slice} from '@tiptap/pm/model'
-import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,entries,formatMarks,freshQuestion,freshSection,isPristineQuestion,migrateAssessment,markSignature,markIssue,questionMarks,startsWithParts,totals} from './authoring.js'
+import {normalizeAssessmentMarks,cloneQuestion,composeAssessment,coveredParts,entries,formatMarks,freshQuestion,freshSection,isPristineQuestion,migrateAssessment,markSignature,markIssue,questionMarks,startsWithParts,totals} from './authoring.js'
 import {runningSettings} from './running.js'
 import {breakAfterNumberedParagraph,enterNumberedParagraph,ListContinuations,numberingTarget,setNumbering} from './numbering.js'
 import { Editor, Extension } from '@tiptap/core'
@@ -16,7 +16,7 @@ import Superscript from '@tiptap/extension-superscript'
 import Subscript from '@tiptap/extension-subscript'
 import {TableKit} from '@tiptap/extension-table'
 import Image from '@tiptap/extension-image'
-import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state'
+import { NodeSelection, Selection } from '@tiptap/pm/state'
 import {GapCursor} from '@tiptap/pm/gapcursor'
 
 import {createMathEditor,InlineEquationEditor} from './math-editor.js'
@@ -25,20 +25,16 @@ import {
   IndentIncrease, IndentDecrease, Printer, Heading, PanelTop, PanelsTopLeft, ListChecks, CheckSquare, Calculator, Image as ImageIcon, Table2, Triangle, MoveVertical,
   FileText, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Maximize2, Minimize2, Settings, CircleHelp, Layers, CirclePlus, MoveHorizontal, Scan, Eye, Download, Plus, X, Type, LayoutGrid, FolderOpen, LocateFixed,
   Bold, Italic, Underline, Strikethrough, Superscript as SuperscriptIcon, Subscript as SubscriptIcon,
-  ChevronDown, ChevronLeft, ChevronRight, Minus, MoreHorizontal, ArrowUp, ArrowDown,
+  ChevronDown, ChevronLeft, ChevronRight, Minus, MoreHorizontal, ArrowUp, ArrowDown, SlidersHorizontal,
 } from 'lucide'
-import 'mathlive/fonts.css'
-import 'mathlive/static.css'
-import {AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TotalMarks,WorkingSpace} from './extensions.js'
-import {categories,cleanPrintStyle,fonts,pageSizes,titleSpecs} from './model.js'
+import {AnswerBlank,AnswerBlanks,AssessmentDisplay,AssessmentGroup,AssessmentMark,Columns,Diagram,EquationBlock,EquationInline,PageBreak,PageLayout,ParagraphFormatting,Question,SubquestionCell,SubquestionRow,TabCharacter,TestTable,TestTableRow,TotalMarks,WorkingSpace} from './extensions.js'
+import {cleanPrintStyle,fonts,pageSizes,titleSpecs} from './model.js'
 import {drawGraphic,drawWork,graphicDefaults,graphicKinds,prepareGraphic,validateGraphic} from './graphics.js'
 import {hiddenPicture,pictureSource,shrinkSource} from './images.js'
 import {cleanPage,createDocument,hasRemotePictures,hasRoom,isFull,isRemote,loadLibrary,loadPreferences,libraryRecovery,markLibraryCleared,nativeLimit,savedDocument,storageKey,withLibraryLock,readNative,safeImage,saveLibrary,savePreferences,syncLibrary} from './storage.js'
 import {createPaginator} from './pagination.js'
-import {createAnswerPanel} from './answer-panel.js'
-import {answerDoc,canWriteAnswer} from './answer-key.js'
 import {createLibrary} from './library.js'
-import {bindMarkInput,explainMarks,marksHidden,marksText,noMarksAdvice} from './mark-controls.js'
+import {bindMarkInput,explainMarks,marksHidden,marksText} from './mark-controls.js'
 import {coverTotal,linkedPattern} from './cover-total.js'
 import {createReviewPanel} from './review-panel.js'
 import {createRunningPanel} from './running-panel.js'
@@ -48,11 +44,13 @@ import {createHistory,packTest,unpackTest} from './history.js'
 import {createFind} from './find.js'
 import {createTestName,printedTitle} from './test-name.js'
 import {compactWidth,paneBounds} from './workspace-layout.js'
-import {movePreview,previewSettled} from './preview-motion.js'
+import {moveWorkspace,previewSettled} from './preview-motion.js'
 import {bindRoving,mountEditorCommands} from './editor-commands.js'
 import {createFeedback,flash} from './feedback.js'
 import {createShortcuts,scopeNames} from './shortcuts.js'
-import {answerSpaces,inches,printedHeight,spaceLimits} from './answer-space.js'
+import {printedHeight,spaceOf,startingHeight,withSpace} from './answer-space.js'
+import {createSpaceControl,spaceMenu} from './space-control.js'
+import {createQuestionSettings,settingsSummary} from './question-settings.js'
 import {createPageOverlay} from './page-overlay.js'
 import {createPageSpace} from './page-space.js'
 import {createPageResize} from './page-resize.js'
@@ -88,47 +86,28 @@ const selectionByTest=new WeakMap()
 const history=createHistory(item=>({
   ...packTest({title:item.title,page:item.page,assessment:item.assessment}),
   selection:selectedId,
-  cursor:(answerFocus?answers.editor:[...questionEditors].find(([question])=>question?.id===selectedId)?.[1].editor)?.state.selection.toJSON()??null,
-  ...(answerFocus?{channel:'answer'}:{}),
+  cursor:[...questionEditors].find(([question])=>question?.id===selectedId)?.[1].editor.state.selection.toJSON()??null,
 }),snapshot=>{
   // Undo on the page stays on the page. When it fills the screen there is no writing panel to go to.
   const onPage=previewRequested && $('pdfPreview').contains(document.activeElement)
-  const inAnswer=answerFocus && !onPage,answersBefore=answerTexts()
   Object.assign(active,unpackTest(snapshot))
   selectedId=snapshot.selection
   const entry=currentEntry()||entries(active.assessment)[0]
   selectedId=entry?.question.id
   pendingSectionId=null
   testName.show()
-  $('propertyFields').dataset.question=''
   applyAssessmentStyle()
   paginator.settings()
   updateAssessment(null,false)
-  const samePlace=selectedId===snapshot.selection
-  if (snapshot.cursor && samePlace && snapshot.channel!=='answer') selectionByQuestion.set(selectedId,snapshot.cursor)
+  if (snapshot.cursor && selectedId===snapshot.selection) selectionByQuestion.set(selectedId,snapshot.cursor)
   else selectionByQuestion.delete(selectedId)
   selectQuestion(selectedId,!onPage)
-  if (inAnswer && answers.editor) {
-    if (samePlace && snapshot.channel==='answer') restoreCursor(answers.editor,snapshot.cursor)
-    answers.editor.view.focus()
-  } else if ([...answerTexts()].some(([id,text])=>answersBefore.has(id) && answersBefore.get(id)!==text)) notify('Teacher answer updated')
 })
-// Whether the teacher is writing in the private answer rather than the prompt. It is only ever the selected question's.
-let answerFocus=false
-const surfaceEditor=()=>answerFocus && answers.editor || editor
-const answerTexts=()=>new Map(entries(active.assessment).map(({question})=>[question.id,JSON.stringify(question.answer)]))
-function setAnswerFocus(value) {
-  if (answerFocus===value) return
-  answerFocus=value
-  editorCommands.limit(value)
-  refreshToolbar()
-}
 function restoreCursor(view,cursor) {
   if (!cursor) return
   try {view.view.dispatch(view.state.tr.setSelection(Selection.fromJSON(view.state.doc,cursor)))} catch {}
 }
 
-const numberingPresets=['','%1.','%a)','(%i)']
 let editor, paginator, zoom=100, saveTimer, fileMode
 let previewSizing='default', drawerPosition=null, expandedView=null
 // The size picked with the slider or its buttons. In a panel too narrow for it the page is shown smaller, unless it
@@ -150,7 +129,6 @@ function questionRoot(entry,positions) {
 let setupEditor=null,disposeSetup=()=>{},setupSnapshot=null,setupSession=0
 const collapsedQuestions=new Set()
 const collapsedSections=new Set()
-let advancedPropertiesOpen=false
 const runningFields=()=>({course:active.assessment.titleFields?.courseCode||'',title:active.assessment.titleFields?.assessmentTitle||active.title,date:new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(new Date())})
 // Everything that leaves the open equation asks here first, before it changes anything.
 const finishEditing=reason=>{
@@ -162,7 +140,7 @@ const finishEditing=reason=>{
   return mathEditor.finish({reason})
 }
 const focusWriting=()=>currentEntry() ? editor.view.focus() : $('addQuestion').focus()
-const dialogs=createDialogs({getEditor:surfaceEditor,finishEditing:()=>finishEditing('dialog')})
+const dialogs=createDialogs({getEditor:()=>editor,finishEditing:()=>finishEditing('dialog')})
 const {dialog,open:openDialog,close:closeDialog,value:dialogValue}=dialogs
 const feedback=createFeedback({
   getSaveState:()=>({
@@ -202,7 +180,7 @@ function applyMerge({updated,removed,copies}) {
       showDocument(library.documents.find(item=>!item.template)||newDraft(),false)
       notify(`“${test.title}” was deleted in another tab.`,null,12000)
     } else {
-      const writing=$('questionEditors').contains(document.activeElement) || $('teacherAnswer').contains(document.activeElement)
+      const writing=$('questionEditors').contains(document.activeElement)
       showDocument(test,false)
       if (writing) editor.view.focus()
       notify('Updated with changes from another tab.')
@@ -388,7 +366,7 @@ const SmartImage=Image.extend({
 }).configure({allowBase64:true})
 const onMac=/Mac|iPhone|iPad/.test(navigator.platform)
 const shortcuts=createShortcuts({
-  equation:()=>answerFocus ? mathEditor.open() : actions.equation(),
+  equation:()=>actions.equation(),
   marks:()=>{focusQuestionProperty('marks');return true},
   question:()=>{
     if (markInput()?.getAttribute('aria-invalid')) markInput().focus()
@@ -461,7 +439,7 @@ const blockedPictures=content=>active.picturesBlocked && hasRemotePictures(conte
 const keptHidden=new WeakSet()
 function refreshPictureWarning() {
   $('pictureWarning').hidden=!active.picturesBlocked || keptHidden.has(active) ||
-    !document.querySelector(':is(#questionEditors,#printEditor,#answerEditor) img[data-remote-src]')
+    !document.querySelector(':is(#questionEditors,#printEditor) img[data-remote-src]')
 }
 function showPictures() {
   delete active.picturesBlocked
@@ -508,30 +486,27 @@ function refreshStats() {
   const current=byId.get(selectedId)
   const root=current?.root
   renderQuestionEditors(byQuestion,root)
-  answers.sync(current)
-  $('selectedQuestion').textContent=current ? current.heading : 'Select a question'
+  // The heading is always about the whole question. What is about one part is on that part.
+  $('selectedQuestion').textContent=root ? root.heading : 'Select a question'
   const index=questions.indexOf(root)
   $('questionTrail').textContent=root && hasSections(active.assessment) ? root.sectionName : ''
   $('questionTrail').title=$('questionTrail').textContent
-  $('questionFooter').hidden=false
-  $('questionFooterScope').textContent=current ? (current.parent?'Part '+current.label:current.heading) : ''
   $('questionPosition').textContent=index>=0?`${index+1} of ${count}`:''
   $('previousQuestion').disabled=index<=0
   $('nextQuestion').disabled=index<0||index>=count-1
   $('locateQuestion').disabled=index<0
   // With one question there is nowhere to go, and it is at the top of the page.
   $('questionNavigation').hidden=$('locateQuestion').hidden=count<2
-  $('questionActions').disabled=!current
-  $('subquestionLayout').hidden=!current?.question.children.length
-  $('subquestionSpanField').hidden=!current?.parent
-  if (current?.parent) $('subquestionSpan').value=cleanSubquestionCell(current.question.subquestionCell).span
+  $('questionActions').disabled=!root
+  $('questionSettingsToggle').hidden=!root
+  $('questionSummary').textContent=root ? settingsSummary(root,active.assessment).join(' · ') : ''
   $('editorCommands').hidden=!current
-  $('subquestionQuick').hidden=!current||current.level>2
-  $('startTitle').hidden=!current
+  $('subquestionQuick').hidden=!current
+  $('subSubquestionQuick').hidden=!current?.parent
+  // The title that is there is changed under Test details, or by pressing it on the printed page.
+  $('startTitle').hidden=!current || printedTitle(active.assessment)!==''
   const pending=pendingSection()
   $('addingTo').textContent=pending?'Adding to '+sections.get(pending):''
-  $('subSubquestionQuick').hidden=current?.level!==2
-  $('questionStructure').hidden=!current || (current.level===1 && !current.question.children.length)
   const showWelcome=(!current || (editor.isEmpty && positions.length===1))
   $('editorEmpty').hidden=!showWelcome
   $('editorEmpty').querySelector('h2').textContent=current?'Write your first question':'This test has no questions'
@@ -539,8 +514,6 @@ function refreshStats() {
   $('addFirst').hidden=Boolean(current)
   showFirstSteps(positions)
   $('docName').title=active.title
-  $('startTitle').textContent=printedTitle(active.assessment)!==''?'Edit title':'Add a title'
-  $('startTitle').setAttribute('aria-label',$('startTitle').textContent)
   $('outlineSearch').hidden=positions.length<3 && !outlineFilter
   renderOutline({
     positions,summary,sections:active.assessment.sections,schema:editor.schema,selectedId,outlineFilter,
@@ -559,7 +532,8 @@ function refreshStats() {
       $('questionFilter').focus()
     },
   })
-  renderQuestionProperties(current)
+  renderHeaderMarks(root)
+  questionSettings.sync()
   renderNumberProblem(current,positions)
   $('openBank').title=library.questionBank?.length?'Insert a question you saved':'No saved questions yet'
   updateCheckStatus(questionIndex)
@@ -567,6 +541,53 @@ function refreshStats() {
 }
 const questionText=question=>outlineQuestionText(question,editor.schema)
 let contextCount=0
+/** Everything on the writing panel for one question or part: its words, and under them the space for the answer and, for
+ * a part, its settings. */
+function createItem(question) {
+  const row=element('div','question-editor-row')
+  const heading=element('div','part-heading')
+  const number=element('span','part-number')
+  const marks=element('span','part-marks')
+  const surface=element('article','question-document')
+  surface.spellcheck=true
+  heading.append(number,marks)
+  // The short names on screen repeat between questions, so each control also carries the full one.
+  const context=element('span','sr-only')
+  context.id='questionContext'+ ++contextCount
+  const markNote=element('p','part-mark-note mark-warning')
+  markNote.hidden=true
+  // Every control first makes this the selected one, and an equation that is not finished has to be settled.
+  const select=()=>(selectedId===question.id || selectQuestion(question.id)) && finishEditing('controls')
+  const block=element('div','item-block'),bar=element('div','item-bar')
+  row.append(heading,context,surface,markNote,block)
+  // The control under it does the same for the keyboard and screen readers.
+  const answer=element('div','answer-space')
+  answer.setAttribute('aria-hidden','true')
+  answer.title='Change the answer space'
+  const scope=element('span','item-scope','Whole question')
+  const space=createSpaceControl({
+    select,icon:interfaceIcon,describedBy:context.id,
+    openMenu:opener=>openMenuBelow(spaceMenuFor(currentEntry(),()=>pageSpace.fill(question.id)),opener),
+    resize:height=>changeSpace(question,{work:spaceOf(question).work,height},'space:'+question.id),
+  })
+  answer.onclick=()=>{if (select()) space.focus()}
+  const partTools=element('span','part-tools'),summary=element('span','settings-summary')
+  const settings=actionButton({label:'Settings',variant:'icon',icon:interfaceIcon(SlidersHorizontal,16),onClick:()=>{if (select()) questionSettings.toggle(question.id)}})
+  settings.classList.add('part-settings')
+  settings.setAttribute('aria-haspopup','dialog')
+  settings.setAttribute('aria-expanded','false')
+  settings.setAttribute('aria-controls','questionSettings')
+  const more=actionButton({label:'More actions',variant:'icon',icon:interfaceIcon(MoreHorizontal,16),onClick:()=>{if (select()) openItemMenu(currentEntry(),more)}})
+  more.classList.add('part-actions')
+  more.setAttribute('aria-haspopup','menu')
+  more.setAttribute('aria-expanded','false')
+  partTools.append(summary,settings,more)
+  bar.append(scope,space.host,partTools)
+  block.append(answer,bar)
+  number.onclick=()=>{if (select()) editor.view.focus()}
+  return {row,heading,number,marks,markNote,surface,block,answer,scope,space,partTools,summary,settings,more,context,
+    name:'',markControl:null,pageStart:element('div','page-start','Starts on a new page'),editor:createQuestionEditor(question,surface)}
+}
 function renderQuestionEditors(byQuestion,root) {
   const host=$('questionEditors')
   const family=[]
@@ -583,7 +604,7 @@ function renderQuestionEditors(byQuestion,root) {
   for (const [question,view] of questionEditors) {
     if (members.has(question)) continue
     view.editor.destroy()
-    for (const node of [view.row,view.answer,view.pageStart]) node.remove()
+    for (const node of [view.row,view.block,view.pageStart]) node.remove()
     questionEditors.delete(question)
   }
   // The rows in the order they print, with the answer space and page starts that belong to them.
@@ -592,54 +613,41 @@ function renderQuestionEditors(byQuestion,root) {
     const view=questionEditors.get(question)
     const last=question && startsWithParts(question)
     order.push(view.pageStart,view.row)
-    if (!last) view.row.append(view.answer)
+    // Moving it would take the focus out of its controls, so it moves only when it belongs somewhere else.
+    if (!last && view.block.parentElement!==view.row) view.row.append(view.block)
     question?.children.forEach(place)
-    if (last) order.push(view.answer)
+    if (last) order.push(view.block)
   }
-  family.forEach(({question,level,label,description},index)=>{
+  family.forEach((entry,index)=>{
+    const {question,level,label,description}=entry
     let view=questionEditors.get(question)
-    if (!view) {
-      const row=element('div','question-editor-row')
-      const heading=element('div','part-heading')
-      const number=element('span','part-number')
-      const marks=element('span','part-marks')
-      const surface=element('article','question-document')
-      surface.spellcheck=true
-      heading.append(number,marks)
-      // The short names on screen repeat between questions, so each control also carries the full one.
-      const context=element('span','sr-only')
-      context.id='questionContext'+ ++contextCount
-      row.append(heading,context,surface)
-      const space=element('button','part-answer-space')
-      space.type='button'
-      heading.append(space)
-      space.setAttribute('aria-describedby',context.id)
-      // The button beside it does the same for the keyboard and screen readers.
-      const answer=element('div','answer-space')
-      answer.setAttribute('aria-hidden','true')
-      answer.title='Change the answer space'
-      const pageStart=element('div','page-start','Starts on a new page')
-      view={row,heading,number,marks,surface,space,answer,pageStart,context,editor:createQuestionEditor(question,surface)}
-      questionEditors.set(question,view)
-    }
-    const {row,heading,number,marks,surface}=view
+    if (!view) questionEditors.set(question,view=createItem(question))
+    const {row,heading,number,marks,surface,block}=view
     const selected=question ? question.id===selectedId : !selectedId
     const part=level>1
-    row.hidden=!question
+    row.hidden=block.hidden=!question
     row.classList.toggle('question-part',part)
     row.classList.toggle('active-part',part&&selected)
+    // A question without parts has nothing to be told apart from.
+    for (const node of [row,block]) node.classList.toggle('active-item',selected && family.length>1)
     row.style.setProperty('--part-indent',level-1)
     heading.hidden=!part
     view.pageStart.hidden=!question?.breakBefore
-    showAnswerSpace(view.answer,question)
-    view.answer.onclick=view.space.onclick=()=>{
-      if (selectQuestion(question.id)) focusQuestionProperty('work')
-    }
     view.context.textContent=description||''
+    if (question) {
+      view.name=part ? 'part '+label : entry.heading.toLowerCase()
+      showAnswerSpace(view.answer,question)
+      view.space.show(spaceOf(question))
+      view.scope.hidden=part || !question.children.length
+      view.partTools.hidden=!part
+    }
     if (part) {
-      number.textContent='Part '+label
-      const answer=question.work==='None'&&!hasSpaceInText(question)?'Add answer space':'Answer space · '+answerSpaceName(question)
-      view.space.textContent=answer
+      number.textContent=label
+      // The line over the part already says that it starts a page.
+      view.summary.textContent=settingsSummary(entry,active.assessment).filter(text=>text!=='New page').join(' · ')
+      view.settings.setAttribute('aria-label','Settings for part '+label)
+      view.more.setAttribute('aria-label','More actions for part '+label)
+      explainMarksIn(view.markNote,entry,true)
       const editing=marks.querySelector('input')
       if (!editing || document.activeElement!==editing && !view.markControl?.wrong) {
         showPartMarks(marks,question,label)
@@ -667,6 +675,15 @@ function renderQuestionEditors(byQuestion,root) {
   place(family[0].question)
   order.forEach((node,index)=>{if (host.children[index]!==node) host.insertBefore(node,host.children[index]??null)})
 }
+/** Where a question is written, while it is on the writing panel. */
+function placeOf(id) {
+  for (const [question,view] of questionEditors)
+    if (question && question.id===id) return {question,view,block:view.block,name:view.name,path:view.context.textContent}
+  return null
+}
+const currentRoot=()=>indexQuestions(active.assessment).byId.get(selectedId)?.root
+// Writing it is one press away here, and the page break is in the settings beside this menu.
+const openItemMenu=(entry,opener)=>openMenuBelow(questionActionsFor(entry).filter(([label])=>label!=='Edit question' && !label.endsWith('new page')),opener)
 function markLabel(question) {
   const marks=questionMarks(question)
   return marks.assigned?marksText(marks.total):question.unmarked?'No marks':question.children.length?'Total from parts':'Add marks'
@@ -686,7 +703,7 @@ function editPartMarks(question,label) {
     marks?.querySelector('input')?.focus()
     return
   }
-  const {row,context}=view
+  const {context}=view
   const input=document.createElement('input')
   input.type='number'
   input.min='0'
@@ -706,7 +723,7 @@ function editPartMarks(question,label) {
   const control=view.markControl=bindMarkInput(input,{
     getQuestion:()=>question,
     describedBy:context.id,
-    place:note=>row.append(note),
+    place:note=>view.markNote.before(note),
     change:(target,value,step)=>{setQuestionMarks(target,value,step);showUnit()},
     restore:restoreQuestionMarks,
     leave:keyboard=>{
@@ -769,7 +786,6 @@ function openIssue({target}) {
     const {field,occurrence}=target
     if (field==='equation') {if (selectNth(['equationInline','equationBlock'],occurrence)) mathEditor.open()}
     else if (field==='image'||field==='diagram') selectNth([field],occurrence)
-    else if (field==='layout') $('subquestionLayout').focus()
     else if (field && field!=='prompt') focusQuestionProperty(field)
     return
   }
@@ -877,10 +893,18 @@ function pictureSizes() {
   const [short,long]=pageSizes[paper]
   return [['Small',160],['Medium',320],['Large',480],['Full width',(orientation==='Landscape'?long:short)-left-right]].map(([name,width])=>[name,String(Math.round(+width))])
 }
+// Whether the space that is selected in the text is the one with its controls right under the text already.
+function ownSpaceSelected() {
+  const question=currentEntry()?.question,at=editor.state.selection.from
+  let index=0
+  editor.state.doc.nodesBetween(0,at,(node,pos)=>{if (node.type.name==='workingSpace' && pos<at) index++})
+  return Boolean(question) && spaceOf(question).index===index
+}
 function refreshSelectionTools() {
   const host=$('selectionTools')
-  const node=answerFocus?null:selectedAtom(['image','diagram','workingSpace'])
-  const type=answerFocus?'':node?.type.name||(editor.isActive('table')?'table':'')
+  const chosen=selectedAtom(['image','diagram','workingSpace'])
+  const node=chosen?.type.name==='workingSpace' && ownSpaceSelected() ? null : chosen
+  const type=node?.type.name||(editor.isActive('table')?'table':'')
   host.hidden=!type||!editor.isEditable
   if (!type) {host.dataset.kind='';return}
   const labels={image:'Picture',diagram:'Diagram',workingSpace:'Room for working',table:'Table'}
@@ -899,6 +923,11 @@ function refreshSelectionTools() {
     if (type==='table') {
       button('Row +',()=>focusedChain().addRowAfter().run(),'Add row below')
       button('Column +',()=>focusedChain().addColumnAfter().run(),'Add column right')
+      const height=control(field('rowHeight','Row height','',rowHeights)).querySelector('select')
+      height.onchange=()=>focusedChain().command(({tr})=>sizeTable(tr,{height:Number(height.value)||null})).run()
+      host.append(height.closest('label'))
+      const wide=button('Full width',()=>focusedChain().command(({tr})=>sizeTable(tr,{fullWidth:!editor.getAttributes('table').fullWidth})).run(),'Make the table as wide as the page')
+      wide.dataset.wide=''
       button('Table options',()=>actions.tableOptions()).setAttribute('aria-haspopup','menu')
     } else {
       if (['image','workingSpace'].includes(type)) {
@@ -918,6 +947,11 @@ function refreshSelectionTools() {
       button(type==='image'?'Picture options…':type==='diagram'?'Edit graph or diagram…':'Change this space…',()=>editableAtoms[type]())
     }
   }
+  if (type==='table') {
+    const height=host.querySelector('[name=rowHeight]'),own=editor.getAttributes('tableRow').height
+    if (height!==document.activeElement) showOption(height,own?String(own):'',own?+(own/96).toFixed(2)+' inches':'')
+    host.querySelector('[data-wide]').setAttribute('aria-pressed',String(editor.getAttributes('table').fullWidth===true))
+  }
   if (node) for (const input of host.querySelectorAll('[name]')) {
     if (input===document.activeElement) continue
     const value=node.attrs[input.name]
@@ -931,12 +965,13 @@ function refreshSelectionTools() {
 function refreshToolbar() {
   if (!editor) return
   refreshSelectionTools()
-  const writing=surfaceEditor()
+  const writing=editor
   const styles=writing.getAttributes('textStyle')
   showOption($('fontFamily'),styles.fontFamily || active.assessment?.font || 'Arial')
   const fontSize=$('fontSize')
   const selectedSize=String(parseFloat(styles.fontSize)||active.assessment?.size||12)
-  fontSize.querySelector('[data-custom]')?.remove()
+  const previous=fontSize.querySelector('[data-custom]')
+  if (previous && previous.value!==selectedSize) previous.remove()
   if (![...fontSize.options].some(item=>item.value===selectedSize)) {
     const custom=option(selectedSize)
     custom.dataset.custom=''
@@ -950,14 +985,14 @@ function refreshToolbar() {
     if (align) button.setAttribute('aria-pressed',writing.isActive({textAlign:align}) || align==='left'&&!writing.getAttributes('paragraph').textAlign)
   }
 }
-function editorExtensions(editable,keys=Keybindings) {
+function editorExtensions(editable) {
   return [
     // The empty last line that helps while writing would print, and can take a page of its own.
     StarterKit.configure({link:false,...(editable?{undoRedo:false}:{trailingNode:false})}),TextStyleKit,Highlight.configure({multicolor:true}),
     TextAlign.configure({types:['heading','paragraph']}),Superscript,Subscript,
-    TableKit.configure({table:{resizable:editable}}),SmartImage,ParagraphFormatting,Question,AssessmentGroup,Columns,SubquestionCell,SubquestionRow,
+    TableKit.configure({table:false,tableRow:false}),TestTable.configure({resizable:editable}),TestTableRow,AnswerBlank,AnswerBlanks,SmartImage,ParagraphFormatting,Question,AssessmentGroup,Columns,SubquestionCell,SubquestionRow,
     AssessmentMark,TotalMarks,AssessmentDisplay,EquationBlock,EquationInline,PageBreak,WorkingSpace,Diagram,TabCharacter,
-    ListContinuations,...(editable?[keys,InlineEquationEditor]:[PageLayout]),
+    ListContinuations,...(editable?[Keybindings,InlineEquationEditor]:[PageLayout]),
   ]
 }
 // Replaces only the part of the printed test that changed, so the rest of the page keeps its elements.
@@ -1256,11 +1291,13 @@ function createQuestionEditor(question,surface) {
       refreshToolbar()
     },
     onFocus:()=>{
-      setAnswerFocus(false)
       if (question && selectedId!==question.id) selectQuestion(question.id)
     },
     onSelectionUpdate:({editor:changed,transaction})=>{
       if (changed!==editor) return
+      // Tiptap sends selectionUpdate before update for the same keystroke.
+      if (question && transaction.docChanged && !transaction.getMeta('preventUpdate') &&
+          !transaction.before.eq(changed.state.doc)) return
       if (question && !transaction.docChanged) history.cursor(active,question.id,changed.state.selection.toJSON())
       refreshToolbar()
     },
@@ -1270,106 +1307,10 @@ function createQuestionEditor(question,surface) {
   })
   return promptEditor
 }
-// Turns whatever was copied into paragraphs of text and equations, which is all a teacher answer holds.
-function plainSlice(slice) {
-  let left=false
-  const {schema}=editor
-  const plain=node=>['text','hardBreak','equationInline'].includes(node.type.name)
-  const inline=node=>{
-    const items=[]
-    node.forEach(child=>{
-      if (plain(child)) items.push(child)
-      else if (child.type.name==='tabCharacter') items.push(schema.text(' '))
-      else if (child.type.name!=='assessmentMark') left=true
-    })
-    return items
-  }
-  const blocks=[]
-  const visit=fragment=>fragment.forEach(node=>{
-    if (node.type.name==='equationBlock' || node.type.name==='paragraph' && node.content.content.every(plain)) blocks.push(node)
-    else if (node.isTextblock) blocks.push(schema.nodes.paragraph.create(null,inline(node)))
-    else if (node.isLeaf) left=true
-    else visit(node.content)
-  })
-  // Text copied from inside one paragraph has no block around it.
-  if (slice.content.firstChild?.isInline) return {slice:new Slice(Fragment.fromArray(inline(slice.content)),0,0),left}
-  visit(slice.content)
-  const content=Fragment.fromArray(blocks)
-  const max=Slice.maxOpen(content)
-  return {slice:new Slice(content,Math.min(slice.openStart,max.openStart),Math.min(slice.openEnd,max.openEnd)),left}
-}
-const AnswerKeys=Extension.create({
-  name:'qeAnswerKeys',
-  priority:1000,
-  addKeyboardShortcuts() {
-    return {
-      ...shortcuts.keymap(['undo','redo','equation','marks','question']),
-      'Mod-Enter':()=>true,
-      Escape:()=>{queueMicrotask(answers.leave);return true},
-      Enter:()=>{
-        const {selection}=this.editor.state
-        return selection instanceof NodeSelection && mathEditor.open()
-      },
-    }
-  },
-  // Shortcuts for lists and headings, or a dropped picture, would put in something that cannot be edited here.
-  addProseMirrorPlugins() {
-    return [new Plugin({filterTransaction:tr=>!tr.docChanged || canWriteAnswer(tr.doc.toJSON())})]
-  },
-})
-// The private answer to one question. It changes only that answer, so the printed page is never composed from it.
-function createAnswerEditor(surface,question) {
-  return new Editor({
-    element:surface,extensions:editorExtensions(true,AnswerKeys),content:answerDoc(question),
-    enableInputRules:false,enablePasteRules:false,
-    editorProps:{
-      attributes:{role:'textbox','aria-multiline':'true','aria-label':'Teacher answer','aria-describedby':'answerContext answerNote'},
-      transformPasted(copied) {
-        const {slice,left}=plainSlice(copied)
-        if (left) notify('Only text and equations can be pasted into a teacher answer.')
-        return slice
-      },
-      handleDOMEvents:{
-        click(view,event) {
-          const equation=event.target.closest('.equation-inline,.equation-block')
-          if (!equation || !view.dom.contains(equation)) return false
-          const point={x:event.clientX,y:event.clientY}
-          requestAnimationFrame(()=>{
-            if (!equation.isConnected || answers.editor?.view!==view) return
-            setAnswerFocus(true)
-            mathEditor.open(null,equation,point)
-          })
-          return true
-        },
-      },
-    },
-    onUpdate:({editor:changed,transaction})=>{
-      question.answer=changed.getJSON()
-      saveSoon(transaction.getMeta('qedraftEquation')||transaction.getMeta('paste')||
-        transaction.steps.some(step=>step.toJSON().stepType!=='replace')?null:'answer:'+question.id)
-      answers.label()
-      refreshToolbar()
-    },
-    onFocus:()=>setAnswerFocus(true),
-    onSelectionUpdate:({editor:changed,transaction})=>{
-      if (!transaction.docChanged) history.cursor(active,question.id,changed.state.selection.toJSON(),'answer')
-      refreshToolbar()
-    },
-  })
-}
-function createAnswerViewer(element,content) {
+/** Shows saved content without letting it be changed. */
+function createViewer(element,content) {
   return new Editor({element,extensions:editorExtensions(false),content,editable:false,editorProps:{attributes:{role:'document'}}})
 }
-const answers=createAnswerPanel({
-  createEditor:createAnswerEditor,createViewer:createAnswerViewer,canLeave:()=>finishEditing('answer'),
-  closed:()=>setAnswerFocus(false),getAssessment:()=>active.assessment,
-  getPrintDetails:()=>({title:printedTitle(active.assessment)||active.title,paper:active.page.paper,orientation:active.page.orientation,font:active.assessment.font}),
-  openQuestion:id=>{
-    if (!selectQuestion(id,true)) return false
-    showWorkspacePanel('editor')
-    return true
-  },openDialog,closeDialog,dialog,
-})
 // Most spacing only changes how the page is drawn. `recompose` is for the sizes that are part of its rows.
 function styleChanged(recompose) {
   applyAssessmentStyle()
@@ -1378,8 +1319,12 @@ function styleChanged(recompose) {
   else saveSoon()
 }
 function applyAssessmentStyle() {
-  const {font,size,printStyle}=active.assessment
+  const {font,size,printStyle,boldNumbers,boldMarks}=active.assessment
   const style=document.documentElement.style
+  for (const [name,bold] of Object.entries({number:boldNumbers,mark:boldMarks})) {
+    if (bold) style.setProperty(`--${name}-weight`,'bold')
+    else style.removeProperty(`--${name}-weight`)
+  }
   style.setProperty('--assessment-font',font)
   style.setProperty('--assessment-size',size+'pt')
   for (const [key,value] of Object.entries(cleanPrintStyle(printStyle))) {
@@ -1394,7 +1339,6 @@ async function switchDocument(next) {
   return showDocument(next)
 }
 function showDocument(next,saveSelection=true) {
-  answers.close()
   review.leave()
   editRevision++
   dismissExpandedPreview()
@@ -1419,7 +1363,6 @@ function showDocument(next,saveSelection=true) {
   if (!active.assessment) active.assessment=migrateAssessment(active.doc)
   else normalizeAssessmentMarks(active.assessment)
   library.active=transientDrafts.has(active)?null:active.id
-  $('propertyFields').dataset.question=''
   testName.show()
   if (transientDrafts.has(active) && !samples.has(active) && !active.assessment.titleDesign) {
     const items=titleSpecs.map(([key,,value])=>({
@@ -1500,7 +1443,7 @@ function selectedAtom(types) {
 // Phones and tablets focus the page in the middle of a command. That adds the empty line below a
 // picture at the end of a question, and the command no longer fits. Focus before it starts.
 function focusedChain() {
-  const writing=surfaceEditor()
+  const writing=editor
   writing.view.focus()
   return writing.chain().focus()
 }
@@ -1590,7 +1533,7 @@ function openContextMenu(items,x,y,opener) {
   numberingMenu.hidden=false
   numberingMenu.style.left=Math.max(8,Math.min(x,innerWidth-numberingMenu.offsetWidth-8))+'px'
   numberingMenu.style.top=Math.max(8,Math.min(y,innerHeight-numberingMenu.offsetHeight-8))+'px'
-  numberingMenu.querySelector('button:not(:disabled)')?.focus()
+  ;(numberingMenu.querySelector('[aria-checked=true]')||numberingMenu.querySelector('button:not(:disabled)'))?.focus()
 }
 function openMenuBelow(items,opener) {
   const box=opener.getBoundingClientRect()
@@ -1659,12 +1602,8 @@ function setZoom(value,manual=true) {
 
 const review=createReviewPanel({
   getDocument:()=>active,getRevision:()=>editRevision,getPreview:()=>preview,getPaginator:()=>paginator,captureView,restoreView,
-  finishEditing:()=>{
-    if (!finishEditing('review')) return false
-    answers.close()
-    return true
-  },openDialog,closeDialog,openIssue,navigatePreviewPage,checksChanged:()=>{if (preview) renderCheckStatus(true)},
-  setPreviewVisibility,previewExpanded,setCleanPreview,fitPreview,syncOtherTabs,showPictures,linkTotal,
+  finishEditing:()=>finishEditing('review'),openDialog,closeDialog,openIssue,navigatePreviewPage,checksChanged:()=>{if (preview) renderCheckStatus(true)},
+  setPreviewVisibility,previewExpanded,setCleanPreview,fitPreview,syncOtherTabs,showPictures,linkTotal,fitOffer,makeItFit,
   continueNumbering:id=>{
     const entry=entries(active.assessment).find(({question})=>question.id===id)
     if (entry) continueNumbering(entry.question)
@@ -1706,7 +1645,7 @@ const testName=createTestName({
   getDocument:()=>active,titleDesign,applyTitleDesign,updateAssessment,openTitleSettings:()=>openSetupEditor('title'),saveSoon,notify,
 })
 const headerMarks=bindMarkInput($('questionMarks'),{
-  getQuestion:()=>currentEntry()?.question,describedBy:'propertyTotal',place:note=>$('propertyTotal').after(note),
+  getQuestion:()=>currentRoot()?.question,describedBy:'propertyTotal',place:note=>$('propertyTotal').after(note),
   change:setQuestionMarks,restore:restoreQuestionMarks,
 })
 $('questionMarks').addEventListener('keydown',event=>{if (event.key==='Enter' && !headerMarks.wrong) editor.view.focus()})
@@ -1714,7 +1653,7 @@ const mountRunningPanel=createRunningPanel({
   getDocument:()=>active,getPaginator:()=>paginator,runningFields,pageChanged,onLayout,
 })
 const mathEditor=createMathEditor({
-  getEditor:surfaceEditor,isPrivate:target=>target===answers.editor,
+  getEditor:()=>editor,
   getQuestionId:()=>selectedId,
   onPreviewChange:()=>{feedback.refresh();if (previewRequested) renderPreview()},
   showError,clearError,
@@ -1783,11 +1722,11 @@ function graphDialog(edit=false,kind) {
     const current=++revision
     const data=read()
     const coordinate=['Coordinate plane','Graph paper','Function graph','Number line'].includes(data.kind)
-    const axes=data.kind!=='Graph paper'
+    const axes=data.kind!=='Graph paper',blank=data.kind==='Blank axes'
     const visible={
       expression:data.kind==='Function graph',xmin:coordinate,xmax:coordinate,
       ymin:coordinate&&data.kind!=='Number line',ymax:coordinate&&data.kind!=='Number line',
-      step:coordinate,xLabel:coordinate&&axes,yLabel:coordinate&&axes&&data.kind!=='Number line',
+      step:coordinate,xLabel:blank||coordinate&&axes,yLabel:blank||coordinate&&axes&&data.kind!=='Number line',
       sides:data.kind==='Polygon',angle:data.kind==='Angle',
     }
     for (const [name,show] of Object.entries(visible)) group.querySelector(`[name="${name}"]`).closest('label').hidden=!show
@@ -1875,7 +1814,7 @@ async function downloadWord() {
   const test=active,title=active.title,revision=editRevision,limits=wordLimits()
   const ownsDialog=()=>active===test && editRevision===revision && !dialog.open
   const page=structuredClone(active.page)
-  const {font,size}=active.assessment
+  const {font,size,boldNumbers,boldMarks}=active.assessment
   const doc=editor.schema.nodeFromJSON(active.doc)
   const names=new Map(indexQuestions(active.assessment).rows.map(({id,path})=>[id,path]))
   const {picturesBlocked}=active
@@ -1900,7 +1839,7 @@ async function downloadWord() {
     const saveWord=async()=>{
       try {
         let leftOut=0
-        const blob=await exportWordFile({doc,title,page,font,size,margins,fields:metadata,picturesBlocked,leaveOut:()=>{leftOut++}})
+        const blob=await exportWordFile({doc,title,page,font,size,margins,boldNumbers,boldMarks,fields:metadata,picturesBlocked,leaveOut:()=>{leftOut++}})
         downloadFile(blob,fileName(title,'.docx'))
         task.done()
         persist()
@@ -2096,7 +2035,7 @@ function useHeading({chosen,done}={}) {
   })
 }
 const {mountLayoutPanel,mountTypographyPanel,mountNumberingPanel,mountDefaultsPanel,mountMarkDisplay,mountInstructionsPanel}
-  =createSetupPanels({getDocument:()=>active,createViewer:createAnswerViewer,updateAssessment,pageChanged,
+  =createSetupPanels({getDocument:()=>active,createViewer,updateAssessment,pageChanged,
     draftChanged:value=>{
       const settled=instructionsDraft && !value
       instructionsDraft=value
@@ -2126,7 +2065,6 @@ function openSetupEditor(kind,variant) {
     setupSnapshot={assessment:structuredClone(active.assessment),page:structuredClone(active.page),state:setupState()}
     setupSession++
   }
-  answers.close()
   lastSetupSection=kind==='totals'?'title':kind
   closeSetupEditor()
   setupEditor=kind
@@ -2241,13 +2179,14 @@ function titleNode(item,layout,totalPattern) {
   const auto=layout==='Compact'?'left':item.key==='date'||item.key==='marks'?'right':central?'center':'left'
   const marks=[]
   if (item.bold) marks.push({type:'bold'})
+  if (item.underline) marks.push({type:'underline'})
   if (+item.size>=6) marks.push({type:'textStyle',attrs:{fontSize:item.size+'pt'}})
   // Tests changed before December 2026 can hold an empty alignment, which means the usual place.
   const attrs={textAlign:!item.alignment||item.alignment==='auto'?auto:item.alignment,qePart:'title'}
   const pattern=totalPattern?.includes('{total}')?totalPattern:'Total marks: {total}'
   const content=item.key==='marks'
     ? item.linked?pattern.split(/(\{total\})/).filter(Boolean).map(part=>part==='{total}'
-      ? {type:'totalMarks',attrs:{size:Number(item.size)||0,bold:item.bold===true}} : textNode(part,marks)):[textNode(pattern.replaceAll('{total}',()=>value),marks)]
+      ? {type:'totalMarks',attrs:{size:Number(item.size)||0,bold:item.bold===true,...(item.underline?{underline:true}:{})}} : textNode(part,marks)):[textNode(pattern.replaceAll('{total}',()=>value),marks)]
     : [textNode((prefix[item.key]||'')+value,marks)]
   return {type:item.key==='assessmentTitle'?'heading':'paragraph',attrs:{...attrs,...(item.key==='assessmentTitle'?{level:1}:{})},content}
 }
@@ -2408,10 +2347,12 @@ function mountTitlePanel(panel) {
       }
       const bold=control({key:'bold',label:'Bold',type:'checkbox',value:item.bold})
       bold.querySelector('input').onchange=event=>{item.bold=event.target.checked;design.legacyPreface=false;applyTitleDesign(design)}
+      const underline=control({key:'underline',label:'Underline',type:'checkbox',value:item.underline===true})
+      underline.querySelector('input').onchange=event=>{item.underline=event.target.checked;design.legacyPreface=false;applyTitleDesign(design)}
       const formatting=element('div','title-field-format')
       // Where Name and Date go is chosen for the two together, below the list.
       if (!['student','date'].includes(item.key)) formatting.append(alignment)
-      formatting.append(size,bold)
+      formatting.append(size,bold,underline)
       formatting.hidden=true
       const style=element('button','title-field-style','Style')
       style.type='button'
@@ -2611,7 +2552,7 @@ function questionActionsFor(entry) {
     ['Move…',()=>moveDialog(entry)],
     [question.breakBefore?'Do not start on a new page':'Start on a new page',()=>{question.breakBefore=!question.breakBefore;updateAssessment()}],
     ['Save to question bank…',saveToBank],
-    ['Delete question…',()=>deleteQuestion(entry)],
+    [level===1?'Delete question…':'Delete part…',()=>deleteQuestion(entry)],
   ]
 }
 function showQuestionContext(entry,x,y,role='outline-select') {
@@ -2619,8 +2560,8 @@ function showQuestionContext(entry,x,y,role='outline-select') {
     $('outlineItems').querySelector(`[data-question="${CSS.escape(entry.question.id)}"] .${role}`))
 }
 function questionMenu() {
-  const entry=currentEntry()
-  if (entry) openMenuBelow(questionActionsFor(entry),$('questionActions'))
+  const root=currentRoot()
+  if (root) openItemMenu(root,$('questionActions'))
 }
 function customLayout(parent,minimum=1) {
   const previous=planSubquestions(parent,active.assessment.subquestionDefaults)
@@ -2852,7 +2793,7 @@ function subquestionLayoutDialog(parent) {
       grid.append(line)
     })
     const arrangement=element('section','layout-section layout-arrangement-section')
-    arrangement.append(element('h3','','Arrange parts'),element('p','field-hint','Drag parts to reorder, or use the arrow buttons.'),grid)
+    arrangement.append(element('h3','','Order of the parts'),element('p','field-hint','Drag parts to reorder, or use the arrow buttons.'),grid)
     detailed.append(arrangement)
     if (parent.subquestionLayout||parent.columns>1) {
       const reset=layoutButton('Use the usual layout of this test',()=>commit(null))
@@ -2860,7 +2801,7 @@ function subquestionLayoutDialog(parent) {
       detailed.append(reset)
     }
   }
-  openDialog('Part layout',content,()=>{},'Done')
+  openDialog('Arrange parts',content,()=>{},'Done')
   render()
 }
 const drawSpace=(work,height)=>work==='Coordinate plane'?drawGraphic({...graphicDefaults,height}):drawWork(work,height)
@@ -2877,47 +2818,125 @@ function showAnswerSpace(host,question) {
   host.style.height=work==='Coordinate plane'?'':height+'px'
   host.replaceChildren(...(host.hidden?[]:[drawSpace(work,height)]))
 }
-// Draws the space the way it prints, small enough for the panel.
-function drawSpaceSample(host,{work,height}) {
-  const scale=Math.min(.45,110/height)
-  const paper=element('div','answer-sample-paper')
-  const width=work==='Coordinate plane'?graphicDefaults.width:480
-  paper.style.cssText=`zoom:${scale};width:${width}px`
-  host.style.width=Math.ceil(width*scale)+2+'px'
-  paper.append(drawSpace(work,height))
-  host.style.height=Math.ceil(height*scale)+2+'px'
-  host.replaceChildren(paper)
+// Changes the words of a question from outside its editor, which keeps its cursor.
+function setPrompt(question,content) {
+  question.content=content
+  const writing=questionEditors.get(question)?.editor
+  if (!writing) return
+  const cursor=writing.state.selection.toJSON()
+  writing.commands.setContent(content,{emitUpdate:false})
+  restoreCursor(writing,cursor)
 }
-// Says what a page choice does when the page itself decides otherwise.
-function renderPageChoices() {
-  const entry=currentEntry(),hint=$('pageChoiceHint')
-  if (!entry || !hint) return
-  const {question,parent}=entry
-  const pages=paginator.getSnapshot().pages.filter(page=>page.questions.includes(question.id))
-  const lines=[]
-  if (question.breakBefore && parent) lines.push('Parts beside this one move to the new page too.')
-  if (question.keep && pages.length>1 && !parent && !holdsBreak(question))
-    lines.push(`This question is too tall for one page, so it continues on page ${pages[1].page}.`)
-  hint.textContent=lines.join(' ')
-  hint.hidden=!lines.length
+function giveSpace(question,space) {
+  const {content,...own}=withSpace(question,space)
+  Object.assign(question,own)
+  if (content) setPrompt(question,content)
 }
-const holdsNode=(node,type)=>node.type===type || Boolean(node.content?.some(child=>holdsNode(child,type)))
-const holdsBreak=question=>holdsNode(question.content,'pageBreak') || question.children.some(child=>child.breakBefore || holdsBreak(child))
-// Lines or graph paper can also be placed in the question itself, apart from the answer space below it.
-const holdsSpace=node=>node.type==='workingSpace' || Boolean(node.content?.some(holdsSpace))
-const hasSpaceInText=question=>holdsSpace(question.content)
-const answerSpaceName=question=>question.work==='None'&&hasSpaceInText(question)?'In the text':answerSpaces.find(([,key])=>key===question.work)?.[0]
-function renderQuestionProperties(entry) {
-  const properties=$('questionProperties')
-  properties.hidden=!entry
-  $('questionMarksField').hidden=!entry
-  if (!entry) {$('propertyTotal').hidden=true;headerMarks.dispose();return}
-  const {question}=entry
-  headerMarks.sync(question)
-  const {text,warning,differs,conflict}=explainMarks(question,marksHidden(active.assessment,question,entry.level))
-  $('propertyTotal').hidden=!text
-  $('propertyTotal').textContent=text
-  $('propertyTotal').classList.toggle('mark-warning',warning)
+function changeSpace(question,space,group=null) {
+  giveSpace(question,space)
+  updateAssessment(group)
+}
+// The menu of an answer space, for the writing panel and the printed page.
+const spaceMenuFor=(entry,fill)=>spaceMenu(entry,{
+  fill,
+  change(question,work) {
+    const now=spaceOf(question)
+    if (work===now.work) return
+    selectOnPage(question.id)
+    changeSpace(question,{work,height:startingHeight(now,work)})
+  },
+  share(from,parts) {
+    const {work,height}=spaceOf(from)
+    selectOnPage(from.id)
+    for (const part of parts) giveSpace(part,{work,height:height||startingHeight({work,height},work)})
+    updateAssessment()
+  },
+})
+// While a space is dragged on the page, the writing panel shows the same size. The test changes when it is let go.
+let draftSpace=null
+function showDraftSpace(draft) {
+  for (const id of new Set([draftSpace,draft?.questionId])) {
+    const at=id && placeOf(id)
+    if (!at) continue
+    const {questionId,...change}=draft||{}
+    const shown=questionId===id ? {...at.question,...change} : at.question
+    showAnswerSpace(at.view.answer,shown)
+    at.view.space.show(spaceOf(shown))
+  }
+  draftSpace=draft?.questionId||null
+}
+// Room that can be given up without a question losing what students need to answer it.
+const least=48
+const smaller=({work,height},scale)=>{
+  const step=work==='Lined'?24:work==='Graph paper'?16:6
+  return Math.max(Math.min(height,least),Math.min(height,Math.floor(height*scale/step)*step))
+}
+const roomIn=root=>{
+  const found=[]
+  const visit=question=>{
+    const space=spaceOf(question)
+    if (['Blank','Lined','Graph paper','Coordinate plane'].includes(space.work)) found.push({question,space})
+    question.children.forEach(visit)
+  }
+  visit(root)
+  return found
+}
+const mostGiven=.6
+/** How far a main question is from fitting, when smaller answer spaces would be enough. */
+function fitOffer(id) {
+  const found=paginator?.getSnapshot().shorts.find(item=>item.questionId===id)
+  const entry=found && entryOnPage(id)
+  if (!entry) return null
+  const spare=roomIn(entry.question).reduce((sum,{space})=>sum+space.height-smaller(space,mostGiven),0)
+  return spare>=found.short ? found : null
+}
+/** Makes the answer spaces of a question smaller, all by the same share and no more than needed, until it fits. */
+function makeItFit(id) {
+  if (!finishEditing('fit')) return
+  const offer=fitOffer(id),root=entryOnPage(id)?.question
+  if (!offer) return
+  const spaces=roomIn(root)
+  const at=scale=>spaces.map(({question,space})=>({question,space:{work:space.work,height:smaller(space,scale)}}))
+  const fits=scale=>{
+    showInPreview(composeAssessment(active.assessment,at(scale).map(({question,space})=>({questionId:question.id,...withSpace(question,space)}))))
+    paginator.layout()
+    const pages=paginator.getSnapshot().pages.filter(page=>page.questions.includes(id))
+    return pages.length===1 && (offer.tall || pages[0].page===offer.page)
+  }
+  let low=mostGiven*100,high=100
+  const possible=fits(mostGiven)
+  while (possible && high-low>1) {
+    const middle=(low+high)>>1
+    if (fits(middle/100)) low=middle
+    else high=middle
+  }
+  if (!possible) {
+    renderPreview()
+    notify('Smaller answer spaces are not enough here. Shorten the question, or let it start on the next page.')
+    return
+  }
+  for (const {question,space} of at(low/100)) giveSpace(question,space)
+  updateAssessment()
+  paginator.layout()
+  notify(`It fits now. ${spaces.length===1?'Its answer space is':'Its answer spaces are'} a little smaller.`,{label:'Undo',run:()=>changeHistory('undo')})
+}
+function renderPageFit() {
+  const host=$('pageFitNote'),root=currentRoot(),offer=root && fitOffer(root.question.id)
+  const amount=offer && Math.max(.01,Math.ceil(offer.short/.96)/100)
+  const text=!offer ? '' : offer.tall ? `This question is ${amount} in too tall for one page. ` : `This question needs ${amount} in more to fit on page ${offer.page}. `
+  if (host.dataset.shown===text+(root?.question.id||'')) return
+  host.dataset.shown=text+(root?.question.id||'')
+  host.hidden=!text
+  host.replaceChildren()
+  if (text) host.append(text,actionButton({label:'Make it fit',variant:'secondary',onClick:()=>makeItFit(root.question.id)}))
+}
+/** Says where the marks of a question come from, and offers the ways out when its parts say something else.
+ * @param {any} host @param {any} entry @param {boolean} [onlyProblems] */
+function explainMarksIn(host,{question,level},onlyProblems=false) {
+  const {text,warning,differs,conflict}=explainMarks(question,marksHidden(active.assessment,question,level))
+  host.hidden=!text || onlyProblems && !warning
+  host.textContent=host.hidden?'':text
+  host.classList.toggle('mark-warning',warning)
   /** @type {[string,()=>void][]} */
   const choices=conflict ? [['Turn off No marks',()=>{question.unmarked=false;updateAssessment()}]] : differs && warning ? [
     ['Use '+marksText(questionMarks(question).calculated),()=>setQuestionMarks(question,null)],
@@ -2927,154 +2946,52 @@ function renderQuestionProperties(entry) {
       updateAssessment()
     }],
   ] : []
-  for (const [label,onClick] of choices) $('propertyTotal').append(' ',actionButton({label,variant:'secondary',onClick}))
-  const host=$('propertyFields')
-  const values=()=>{
-    const result={format:'',...question,start:question.start||'',height:inches(printedHeight(question)),marks:question.marks??''}
-    return result
-  }
-  if (host.dataset.question!==question.id) {
-    host.dataset.question=question.id
-    delete host.dataset.customNumbering
-    const data=values()
-    const basics=fields([
-      field('work','Answer space',data.work,answerSpaces.map(([label,key])=>[label,key])),
-    ],true)
-    basics.classList.add('quick-properties')
-    const sample=element('div','answer-sample')
-    sample.setAttribute('aria-hidden','true')
-    const sizes=element('div','answer-sizes')
-    const caption=element('p','field-hint answer-caption')
-    caption.id='answerSpaceNote'
-    basics.querySelector('[name=work]').setAttribute('aria-describedby',caption.id)
-    for (const [label,delta] of [['Less space',-24],['More space',24]]) {
-      const button=element('button','secondary',label)
-      button.type='button'
-      button.onclick=()=>{
-        const height=printedHeight({work:question.work,height:Number(printedHeight(question))+Number(delta)})
-        if (height===question.height) return
-        question.height=height
-        updateAssessment()
-      }
-      sizes.append(button)
-    }
-    const custom=element('details')
-    custom.append(element('summary','','Custom size'),control(num('height','Height (inches)',data.height,16/96,8,'any')))
-    sizes.append(custom)
-    const placing=element('fieldset','page-choices')
-    const hint=element('p','field-hint')
-    hint.id='pageChoiceHint'
-    placing.append(element('legend','sr-only','Page breaks'),
-      ...[['keep','Keep on one page'],['breakBefore','Start on a new page']].map(([key,label])=>control({key,label,type:'checkbox',value:data[key]})),hint)
-    for (const input of placing.querySelectorAll('input')) input.setAttribute('aria-describedby',hint.id)
-    basics.append(sample,caption,sizes,placing)
-    host.replaceChildren(basics)
-    const additional=element('details','more-properties')
-    additional.open=advancedPropertiesOpen
-    additional.ontoggle=()=>{if (additional.isConnected) advancedPropertiesOpen=additional.open}
-    additional.append(element('summary','','More options'),fields([
-      {key:'unmarked',label:'No marks',type:'checkbox',value:question.unmarked},
-      field('category','Category',data.category,categories.map(name=>[name||'None',name])),
-      {...num('start','Start numbering at',data.start,1,9999),placeholder:'Automatic'},
-      field('numberingChoice','Numbering',numberingPresets.includes(question.format||'')?question.format||'':'custom',[
-        ['Same as the test',''],['1.','%1.'],['a)','%a)'],['(i)','(%i)'],['Your own…','custom'],
-      ]),
-      {...field('format','Your own numbering',question.format||''),placeholder:'%1. prints 1. and %a) prints a)'},
-      {key:'markOverride',label:'Show marks differently for this question',type:'checkbox',value:question.markOverride},
-      field('markFormat','How marks look',String(question.markFormat),markStyles),
-      field('markPlacement','Where marks print',question.markPlacement,markPositions),
-    ],true))
-    const advice=element('p','field-hint')
-    advice.id='noMarksAdvice'
-    const noMarks=additional.querySelector('[name=unmarked]')
-    noMarks.setAttribute('aria-describedby',advice.id)
-    noMarks.closest('label').after(advice)
-    const columns=element('button','secondary','Put selected text in columns…')
-    columns.type='button'
-    columns.onclick=()=>actions.columns()
-    additional.append(columns)
-    host.append(additional)
-    additional.querySelector('[name=format]').closest('label').hidden=numberingPresets.includes(question.format||'')
-    const commit=event=>{
-      const input=event.target
-      if (!input.name) return
-      input.setCustomValidity('')
-      if (!input.validity.valid) return
-      const {name,value}=input
-      if (name==='numberingChoice') {
-        const formatLabel=host.querySelector('[name=format]').closest('label')
-        host.dataset.customNumbering=value==='custom'?'true':''
-        formatLabel.hidden=value!=='custom'
-        if (value==='custom') host.querySelector('[name=format]').focus()
-        else {question.format=value;updateAssessment()}
-        return
-      }
-      if (name==='work') {question.work=value;question.height=answerSpaces.find(([,key])=>key===value)[2]}
-      else if (name==='height'&&value) {
-        // The size shown is rounded, so leaving it as it was keeps the exact one.
-        if (Number(value)===inches(printedHeight(question))) return
-        question.height=printedHeight({work:question.work,height:Math.round(Number(value)*96)})
-      }
-      else if (['start','markFormat'].includes(name)) question[name]=Number(value)
-      else if (name==='format') {
-        if (value&&!/%[1aAiI]/.test(value)) {
-          input.setCustomValidity('Use %1 for 1, 2, 3 or %a for a, b, c.')
-          markField(input,input.validationMessage)
-          return
-        }
-        question.format=value.trim().slice(0,40)
-      }
-      else if (input.type==='checkbox') question[name]=input.checked
-      else question[name]=value
-      updateAssessment()
-    }
-    explainInvalid(host)
-    host.oninput=event=>{if (event.target.type==='number') commit(event)}
-    host.onchange=event=>{if (event.target.type!=='number') commit(event)}
-  }
-  host.querySelector('[name=work] [value=None]').textContent=hasSpaceInText(question)?'In the text':'None'
-  const sample=host.querySelector('.answer-sample')
-  sample.hidden=question.work==='None'
-  const height=printedHeight(question)
-  if (sample.dataset.work!==question.work || sample.dataset.height!==String(height)) {
-    sample.dataset.work=question.work
-    sample.dataset.height=String(height)
-    if (sample.hidden) sample.replaceChildren()
-    else drawSpaceSample(sample,{work:question.work,height})
-  }
-  $('answerSpaceNote').textContent=!sample.hidden ? `Below the question · ${inches(height)} in tall`
-    : hasSpaceInText(question) ? 'In the text of the question. Click it there to change it.' : ''
-  $('answerSpaceNote').hidden=!$('answerSpaceNote').textContent
-  const [least,most]=spaceLimits(question.work)
-  Object.assign(host.querySelector('[name=height]'),{min:String(Math.ceil(least/96*100)/100),max:String(Math.floor(most/96*100)/100)})
-  renderPageChoices()
-  host.querySelector('.answer-sizes').hidden=sample.hidden
-  const data=values()
-  const advice=noMarksAdvice(question)
-  host.querySelector('[name=unmarked]').disabled=Boolean(advice) && !question.unmarked
-  $('noMarksAdvice').textContent=advice
-  $('noMarksAdvice').hidden=!advice
-  host.querySelectorAll('[name]').forEach(input=>{
-    if (input.name==='height') {input.disabled=question.work==='None';input.closest('label').hidden=input.disabled}
-    if (['markFormat','markPlacement'].includes(input.name)) input.disabled=!question.markOverride
-    if (input.name==='numberingChoice') {
-      const custom=host.dataset.customNumbering==='true' || !numberingPresets.includes(question.format||'')
-      input.value=custom?'custom':question.format||''
-      return
-    }
-    if (input.name==='format') input.closest('label').hidden=host.dataset.customNumbering!=='true' && numberingPresets.includes(question.format||'')
-    if (input===document.activeElement) return
-    if (input.type==='checkbox') input.checked=data[input.name]
-    else input.value=data[input.name]
-    if (input.getAttribute('aria-invalid')) {input.setCustomValidity('');markField(input)}
-  })
+  for (const [label,onClick] of choices) host.append(' ',actionButton({label,variant:'secondary',onClick}))
 }
+function renderHeaderMarks(root) {
+  $('questionMarksField').hidden=!root
+  if (!root) {
+    $('propertyTotal').hidden=true
+    headerMarks.dispose()
+    return
+  }
+  headerMarks.sync(root.question)
+  explainMarksIn($('propertyTotal'),root)
+}
+/** Goes to one control of the selected question, wherever that is: its marks, its answer space or its settings. */
 function focusQuestionProperty(key) {
-  const input=key==='marks'?$('questionMarks'):$('propertyFields').querySelector(`[name="${key}"]`)
-  const group=input?.closest('details')
-  if (group) group.open=true
-  input?.focus()
-  if (key==='marks') input?.select()
+  const row=indexQuestions(active.assessment).byId.get(selectedId),view=row && questionEditors.get(row.question)
+  if (!view) return
+  if (key==='marks') {
+    if (row.parent) return editPartMarks(row.question,row.label)
+    $('questionMarks').focus()
+    $('questionMarks').select()
+  } else if (['work','height'].includes(key)) view.space.focus()
+  else questionSettings.open(row.id,key)
+}
+const questionSettings=createQuestionSettings({
+  getRow:id=>indexQuestions(active.assessment).byId.get(id),
+  getOpener(id) {
+    const at=placeOf(id)
+    return at && (at.view.partTools.hidden ? $('questionSettingsToggle') : at.view.settings)
+  },
+  getAssessment:()=>active.assessment,getPages:()=>paginator.getSnapshot().pages,update:()=>updateAssessment(),
+  arrange:subquestionLayoutDialog,
+  setLayout(parent,preset) {
+    const layout=preset==='custom' ? customLayout(parent,2) : {...planSubquestions(parent,active.assessment.subquestionDefaults),preset}
+    parent.subquestionLayout=cleanSubquestionLayout(layout)
+    parent.columns=1
+    updateAssessment()
+  },
+  setSpan({question,parent},span) {
+    customLayout(parent,typeof span==='number'?span:1)
+    question.subquestionCell={...cleanSubquestionCell(question.subquestionCell),span}
+    updateAssessment()
+  },
+})
+$('questionSettingsToggle').onclick=()=>{
+  const root=currentRoot()
+  if (root && finishEditing('settings')) questionSettings.toggle(root.id)
 }
 /** @param {{heading:string,label:string,key:string,applyLabel:string,describe:(item:any)=>string,detail?:(item:any)=>Element,
  *   empty:[string,string?,(()=>void)?],chosen?:string,warning?:string,apply:(item:any)=>void}} options */
@@ -3200,8 +3117,9 @@ function markSummary() {
   const pairs=[['Whole test',summary.total],...active.assessment.sections.map(section=>[section.title||mainSection,summary.sections.get(section.id).total]),
     ...Object.entries(summary.categories),['No category',Math.max(0,summary.total-Object.values(summary.categories).reduce((a,b)=>a+b,0))]]
   for (const [label,value] of pairs) contents.append(element('div','',`${label} · ${formatMarks(value)} marks`))
+  const covered=coveredParts(active.assessment)
   for (const {question,label} of entries(active.assessment)) {
-    const issue=markIssue(question)
+    const issue=markIssue(question,covered.has(question))
     if (issue) contents.append(element('p','mark-warning',`${label} ${issue}`))
   }
   return contents
@@ -3305,10 +3223,31 @@ function multipleChoice() {
     }))})
   },'Add choices')
 }
+const rowHeights=[['Fits the words',''],['0.4 inches','38'],['0.6 inches','58'],['1 inch','96'],['1.5 inches','144']]
+// Sets the width of the table the cursor is in, or the height of all its rows.
+/** @param {any} tr @param {{fullWidth?:boolean,height?:number|null}} size */
+function sizeTable(tr,{fullWidth,height}) {
+  const {$from}=tr.selection
+  let depth=$from.depth
+  while (depth && $from.node(depth).type.name!=='table') depth--
+  if (!depth) return false
+  const table=$from.node(depth),at=$from.before(depth)
+  if (fullWidth!==undefined) tr.setNodeMarkup(at,null,{...table.attrs,fullWidth})
+  if (height!==undefined) table.forEach((row,offset)=>{tr.setNodeMarkup(at+1+offset,null,{...row.attrs,height})})
+  return true
+}
+// Where students fill in a word or a number, in the middle of a sentence or after it.
+function insertAnswerBlank() {
+  restoreSelection()
+  const {$from,empty}=editor.state.selection
+  const before=empty && $from.parent.isTextblock ? $from.parent.textBetween(0,$from.parentOffset,'','x') : ''
+  return focusedChain().insertContent([...(before && !/\s$/.test(before)?[{type:'text',text:' '}]:[]),{type:'answerBlank'}]).run()
+}
 function tableDialog() {
   const body=element('div','dialog-fields')
-  const settings=fields([num('rows','Rows',3,1,30),num('columns','Columns',3,1,12),
-    {key:'header',label:'Bold top row for headings',type:'checkbox',value:true}],true)
+  const settings=fields([num('rows','Rows',3,1,30),num('columns','Columns',3,1,12),field('rowHeight','Height of each row','',rowHeights),
+    {key:'header',label:'Bold top row for headings',type:'checkbox',value:true},
+    {key:'fullWidth',label:'As wide as the page',type:'checkbox',value:true}],true)
   const sample=element('div','table-choice-preview')
   sample.setAttribute('aria-hidden','true')
   function render() {
@@ -3322,7 +3261,8 @@ function tableDialog() {
   body.append(settings,sample)
   render()
   openDialog('Add a table',body,form=>{
-    focusedChain().insertTable({rows:Number(form.get('rows')),cols:Number(form.get('columns')),withHeaderRow:form.has('header')}).run()
+    focusedChain().insertTable({rows:Number(form.get('rows')),cols:Number(form.get('columns')),withHeaderRow:form.has('header')})
+      .command(({tr})=>sizeTable(tr,{fullWidth:form.has('fullWidth'),height:Number(form.get('rowHeight'))||null})).run()
   },'Add table')
 }
 const tableActions={
@@ -3376,7 +3316,6 @@ const actions={
   },
   export:downloadEditable,
   exportWord:downloadWord,
-  answerKey:()=>answers.list(),
   import:()=>chooseFile('import'),
   print:()=>{
     if (!finishEditing('review')) return false
@@ -3423,7 +3362,19 @@ const actions={
   find:findDialog,
   selectall:()=>focusedChain().selectAll().run(),
   zoomout:()=>setZoom(zoom-10),zoomin:()=>setZoom(zoom+10),zoomreset:()=>setZoom(100),
-  outline:()=>{const closed=$('assessmentWorkspace').classList.toggle('outline-closed');$('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed;rememberWorkspace({showOutline:!closed});applyPaneWidths();refitPreview()},
+  outline:()=>{
+    const workspace=$('assessmentWorkspace')
+    const closed=!workspace.classList.contains('outline-closed')
+    moveWorkspace(workspace,()=>{
+      workspace.classList.toggle('outline-closed',closed)
+      $('outlineToggle').hidden=$('setupOutlineToggle').hidden=!closed
+      applyPaneWidths()
+    })
+    rememberWorkspace({showOutline:!closed})
+    refitPreview()
+    const reopen=setupEditor?'setupOutlineToggle':'outlineToggle'
+    $(closed?reopen:'closeOutline').focus({preventScroll:true})
+  },
   equation:()=>mathEditor.open(),
   latex:()=>mathEditor.open(null,null,null,true),
   image:()=>chooseFile('image'),
@@ -3489,7 +3440,9 @@ const actions={
   choices:multipleChoice,working:()=>workingDialog(),workingEdit:()=>workingDialog(true),
   answerline:()=>insert({type:'workingSpace',attrs:{kind:'Answer line',height:28}}),
   graphpaper:()=>insert({type:'workingSpace',attrs:{kind:'Graph paper',height:144}}),
-  graph:()=>graphDialog(false,'Function graph'),plane:()=>graphDialog(false,'Coordinate plane'),geometry:()=>graphDialog(false,'Triangle'),graphicEdit:()=>graphDialog(true),
+  graph:()=>graphDialog(false,'Function graph'),plane:()=>graphDialog(false,'Coordinate plane'),
+  axes:()=>insert({type:'diagram',attrs:{...graphicDefaults,kind:'Blank axes',width:250,height:220,xLabel:'',yLabel:''}}),
+  answerblank:insertAnswerBlank,geometry:()=>graphDialog(false,'Triangle'),graphicEdit:()=>graphDialog(true),
 }
 const editableAtoms={
   equationInline:actions.equation,equationBlock:actions.equation,
@@ -3631,7 +3584,7 @@ for (const [action,icon] of Object.entries({image:ImageIcon,table:Table2})) {
 }
 $('diagramMenuToggle').prepend(interfaceIcon(Triangle))
 const toolbarIcon=icon=>lucide(icon,{width:16,height:16,'aria-hidden':'true'})
-const editorCommands=mountEditorCommands({
+mountEditorCommands({
   icons:Object.fromEntries(Object.entries({
     '[data-cmd=undo]':Undo2,'[data-cmd=redo]':Redo2,'[data-cmd=bold]':Bold,'[data-cmd=italic]':Italic,
     '[data-cmd=underline]':Underline,'[data-cmd=strikeThrough]':Strikethrough,'[data-cmd=superscript]':SuperscriptIcon,
@@ -3639,8 +3592,8 @@ const editorCommands=mountEditorCommands({
     '[data-cmd=justifyRight]':AlignRight,'[data-cmd=insertUnorderedList]':List,'[data-cmd=insertOrderedList]':ListOrdered,
     '[data-action=indent]':IndentIncrease,'[data-action=outdent]':IndentDecrease,'[data-action=line]':MoveVertical,
   }).map(([selector,icon])=>[selector,toolbarIcon(icon)])),
-  setFont:(font,stepping)=>(stepping?surfaceEditor().chain():focusedChain()).setFontFamily(font).run(),
-  setSize:(size,stepping)=>(stepping?surfaceEditor().chain():focusedChain()).setFontSize(size+'pt').run(),
+  setFont:(font,stepping)=>(stepping?editor.chain():focusedChain()).setFontFamily(font).run(),
+  setSize:(size,stepping)=>(stepping?editor.chain():focusedChain()).setFontSize(size+'pt').run(),
   setColor:color=>focusedChain().setColor(color).run(),
   setHighlight:color=>focusedChain().setHighlight({color}).run(),
 })
@@ -3656,7 +3609,7 @@ function interfaceIcon(icon,size=17) {
 }
 for (const [id,icon] of Object.entries({
   fileBtn:FileText,exportBtn:Download,printBtn:Printer,helpButton:CircleHelp,assessmentSettings:FileText,questionsHeading:Layers,openBank:Layers,
-  subquestionQuick:Plus,fitPreview:MoveHorizontal,fitPage:Scan,cleanPreview:Eye,
+  subquestionQuick:Plus,subSubquestionQuick:Plus,questionSettingsToggle:SlidersHorizontal,fitPreview:MoveHorizontal,fitPage:Scan,cleanPreview:Eye,
   addQuestion:Plus,locateQuestion:LocateFixed,expandQuestion:Maximize2,closeOutline:PanelLeftClose,outlineToggle:PanelLeftOpen,expandPreview:Maximize2,closePreview:X,
 })) {
   const button=$(id)
@@ -3673,7 +3626,7 @@ const appSettings=$('appSettings')
 appSettings.replaceChildren(interfaceIcon(Settings),element('span','settings-help-label','Settings'))
 /** @type {[string,any,number][]} */
 const smallIcons=[
-  ['modalClose',X,18],
+  ['modalClose',X,18],['closeQuestionSettings',X,16],
   ['previousQuestion',ChevronLeft,16],['nextQuestion',ChevronRight,16],
   ['previousPage',ChevronLeft,15],['nextPage',ChevronRight,15],
   ['zoomMinus',Minus,15],['zoomPlus',Plus,15],['previewUndo',Undo2,16],['previewRedo',Redo2,16],
@@ -3909,7 +3862,7 @@ $('expandQuestion').onclick=()=>{
   updateEditorExpansion($('assessmentWorkspace').classList.toggle('editor-expanded'))
   if (previewRequested) fitAutomaticPreview()
 }
-const slidePreview=open=>movePreview($('assessmentWorkspace'),()=>setPreviewVisibility(open))
+const slidePreview=open=>moveWorkspace($('assessmentWorkspace'),()=>setPreviewVisibility(open))
 // The same button opens and closes the page, and keeps the focus so that a second press undoes the first.
 // The label goes when the page opens, so until the pointer moves its place still belongs to the button.
 let heldAt=null
@@ -3936,15 +3889,6 @@ compactWorkspace.addEventListener('change',()=>{
   setWorkspaceMode($('assessmentWorkspace').dataset.mode||'build')
 })
 $('subquestionQuick').onclick=()=>addQuestion(2)
-$('subquestionLayout').onclick=()=>{const entry=currentEntry();if (entry?.question.children.length) subquestionLayoutDialog(entry.question)}
-$('subquestionSpan').onchange=event=>{
-  const entry=currentEntry()
-  if (!entry?.parent) return
-  const span=event.target.value==='full'?'full':Number(event.target.value)
-  customLayout(entry.parent,typeof span==='number'?span:1)
-  entry.question.subquestionCell={...cleanSubquestionCell(entry.question.subquestionCell),span}
-  updateAssessment()
-}
 $('subSubquestionQuick').onclick=()=>addQuestion(3)
 $('questionFilter').oninput=event=>{outlineFilter=event.target.value;refreshStats()}
 // Moves a question among its own neighbours. The row keeps the focus, and the notice says where it went.
@@ -3981,16 +3925,18 @@ $('guideButton').onclick=$('helpButton').onclick=()=>{
     ['How do I write a fraction?','Choose Fraction above the question. To write ½, type 1, press Tab, type 2, then choose Done. On a narrow screen, Fraction is in Symbols.',
       write(()=>($('quickMath').querySelector('[data-math=fraction]')?.checkVisibility()?$('quickMath').querySelector('[data-math=fraction]'):$('moreMath')).focus())],
     ['How do I add a part?','Choose Add part to put a), b) and c) under the question you are writing. Its marks are added for you.',write(()=>$('subquestionQuick').focus())],
-    ['How do I add answer lines?','Answer space is the room students get to write in. Choose One line or Lined space, and the sample shows what will print.',write(()=>focusQuestionProperty('work'))],
-    ['How do I give a question more room?','On the printed page, point at the bottom of a question and drag the arrow. The menu beside it has lines, graph paper and more.',()=>{
+    ['How do I add answer lines?','Choose Answer space under a question or part, then One line, Lined space or another kind. The number beside it sets how many lines there are, or how tall it is.',write(()=>focusQuestionProperty('work'))],
+    ['How do I give a question more room?','On the printed page, point at the bottom of a question and drag its bottom edge. Click the space for a small toolbar with lines, graph paper and more.',()=>{
       leaveSetup()
       locateQuestion()
-      // The arrow has a place only once the page has been laid out.
+      // The bar has a place only once the page has been laid out.
       paginator.layout()
       pageOverlay.place()
       ;($('spaceHandle').checkVisibility()?$('spaceHandle'):pageOverlay.viewport).focus({preventScroll:true})
     }],
-    ['Where do I keep my own answers?','Write them under Teacher answer, below the question. They are private and never print with the test. To print them, choose Save a copy, then Teacher answer key.',write(()=>$('answerToggle').focus())],
+    ['How do I bring a question back to the page before?','Select the question. When smaller answer spaces would be enough, Make it fit appears above it and does the rest.',write(()=>editor.commands.focus('end'))],
+    ['How do I type a symbol such as θ or °?','Choose Symbols, find it by name, and go on with your sentence. For a fraction or a whole equation, choose Equation and type words such as theta or sqrt, or 5/12.',write(()=>$('moreMath').focus())],
+    ['How do I add a line to write on, or empty axes?','Insert has a line that starts after your words and goes on to the edge of the page. Diagram has Blank axes.',write(()=>$('insertMenuToggle').focus())],
     ['How do I move a question?',`Drag it in the question list, or focus it there and press ${shortcuts.text('moveUp')} or ${shortcuts.text('moveDown')}. The ··· menu beside it can move it too.`,()=>{
       leaveSetup()
       showWorkspacePanel('outline')
@@ -4121,7 +4067,8 @@ function applyPaneWidths(panes=currentPanes()) {
   const workspace=$('assessmentWorkspace')
   if (!workspace.clientWidth) return panes
   const set=(name,value)=>panes.compact||!value ? workspace.style.removeProperty(name) : workspace.style.setProperty(name,value+'px')
-  set('--outline-width',panes.outline)
+  // Keep the last width while the sidebar slides out of the layout.
+  if (panes.outline||panes.compact) set('--outline-width',panes.outline)
   // A closed page keeps its width, so nothing in it is laid out again while it slides away or comes back.
   if (previewRequested||panes.compact) set('--drawer-size',panes.preview)
   const share=preferredShare(workspace.clientWidth,panes.outline>0)
@@ -4195,7 +4142,8 @@ function layoutChanged({currentPage,pageCount}) {
   $('previousPage').disabled=currentPage<=1
   $('nextPage').disabled=currentPage>=pageCount
   if (previewRequested) review.layoutChanged()
-  renderPageChoices()
+  questionSettings.refreshPages()
+  renderPageFit()
   layoutListeners.forEach(listener=>listener())
 }
 function navigatePreviewPage(value) {
@@ -4310,15 +4258,19 @@ function writeAt(id,point) {
   editor.view.dispatch(editor.state.tr.setSelection(Selection.near(editor.state.doc.resolve(at))).scrollIntoView())
 }
 const pageOverlay=createPageOverlay({
-  isEditing:()=>previewRequested && !review.active && cleanPreview.getAttribute('aria-pressed')!=='true',finishEditing,
+  isEditing:()=>previewRequested && !review.active && cleanPreview.getAttribute('aria-pressed')!=='true',finishEditing,getSelected:()=>selectedId,
 })
 const entryOnPage=id=>entries(active.assessment).find(({question})=>question.id===id)
 // Selecting starts a new undo step, so a held arrow key selects only once.
 const selectOnPage=id=>{if (selectedId!==id) selectQuestion(id)}
-createPageSpace({
+const pageSpace=createPageSpace({
   overlay:pageOverlay,getPaginator:()=>paginator,getZoom:()=>zoom/100,getSelected:()=>selectedId,
   getEntry:entryOnPage,getName:currentName,select:selectOnPage,
-  finishEditing,draw:drawOnPage,openMenu:openMenuBelow,notify,icon:interfaceIcon,
+  finishEditing,openMenu:openMenuBelow,menuFor:spaceMenuFor,notify,icon:interfaceIcon,
+  draw(draft) {
+    drawOnPage(draft)
+    showDraftSpace(draft)
+  },
   // The first question is the one the teacher used. The others get the same space.
   saveSpace(questions,space,group=null) {
     pageDraft=null
@@ -4331,17 +4283,11 @@ createPageSpace({
 function saveOnPage(question,content,group=null) {
   pageDraft=null
   selectOnPage(question.id)
-  question.content=content
-  const writing=questionEditors.get(question)?.editor
-  if (writing) {
-    const cursor=writing.state.selection.toJSON()
-    writing.commands.setContent(content,{emitUpdate:false})
-    restoreCursor(writing,cursor)
-  }
+  setPrompt(question,content)
   updateAssessment(group)
 }
 createPageResize({
-  overlay:pageOverlay,getPaginator:()=>paginator,getZoom:()=>zoom/100,getEntry:entryOnPage,draw:drawOnPage,saveContent:saveOnPage,icon:interfaceIcon,
+  overlay:pageOverlay,getPaginator:()=>paginator,getZoom:()=>zoom/100,getEntry:entryOnPage,draw:drawOnPage,saveContent:saveOnPage,
 })
 const pageMarks=createPageMarks({
   overlay:pageOverlay,getEntry:entryOnPage,getName:currentName,select:selectOnPage,change:setQuestionMarks,restore:restoreQuestionMarks,
@@ -4387,6 +4333,7 @@ for (const divider of document.querySelectorAll('.panel-resize')) {
     const start=event.clientX,before=width(),position=capturePreviewPosition()
     let value
     draggingPanel=true
+    divider.dataset.dragging=''
     const move=pointer=>{
       value=size(before+direction*(pointer.clientX-start))
       refitPreview(position)
@@ -4395,6 +4342,7 @@ for (const divider of document.querySelectorAll('.panel-resize')) {
     divider.addEventListener('lostpointercapture',()=>{
       divider.removeEventListener('pointermove',move)
       draggingPanel=false
+      delete divider.dataset.dragging
       finish(value,position)
       if (previewRequested) paginator.settings()
     },{once:true})

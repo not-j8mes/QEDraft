@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {openSettings} from './item-controls.js'
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
 try {
@@ -63,7 +64,7 @@ try {
   if (process.env.QEDRAFT_SCREENSHOTS) await page.screenshot({path:process.env.QEDRAFT_SCREENSHOTS+'/context-controls.png'})
   await page.locator('#addQuestion').click()
   await editor.fill('Explain your answer.')
-  await page.locator('#propertyFields details.more-properties').evaluate(node=>{node.open=true})
+  await openSettings(page)
   await page.locator('#propertyFields [name=breakBefore]').check()
   await page.waitForFunction(()=>document.querySelector('#previewPage').options.length===2)
   await page.locator('#previewPage').selectOption('2')

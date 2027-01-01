@@ -21,6 +21,17 @@ export function createSetupPanels({
     panel.addEventListener('input',apply)
     panel.addEventListener('change',apply)
   }
+  function boldChoice(key,label) {
+    const choice=control({key,label,type:'checkbox',value:getDocument().assessment[key]===true})
+    choice.querySelector('input').onchange=event=>{
+      const data=getDocument().assessment
+      if (event.target.checked) data[key]=true
+      else delete data[key]
+      applyAssessmentStyle()
+      updateAssessment()
+    }
+    return choice
+  }
   function mountMarkDisplay(panel) {
     const data=getDocument().assessment
     const rules=cleanMarkDisplay(data.markDisplay)
@@ -35,7 +46,9 @@ export function createSetupPanels({
       panel.append(group)
       return group
     })
-    panel.onchange=()=>{
+    panel.append(boldChoice('boldMarks','Marks in bold'))
+    panel.onchange=event=>{
+      if (!event.target.closest('.mark-display-group')) return
       data.markDisplay=groups.map(group=>({
         enabled:group.querySelector('[name=enabled]').checked,
         format:Number(group.querySelector('[name=format]').value),
@@ -140,6 +153,7 @@ export function createSetupPanels({
     const group=element('fieldset','settings-group numbering-group')
     group.append(element('legend','','Numbering'),numbering)
     panel.append(group)
+    const bold=boldChoice('boldNumbers','Numbers in bold')
     /** @type {[number,string,string[][]][]} */
     const partStyles=[
       [0,'Parts',[['a)  b)  c)','%a)'],['a.  b.  c.','%a.'],['(a)  (b)  (c)','(%a)']]],
@@ -154,6 +168,7 @@ export function createSetupPanels({
       }
       group.append(setting)
     }
+    group.append(bold)
   }
   function mountDefaultsPanel(panel) {
     const data=getDocument().assessment

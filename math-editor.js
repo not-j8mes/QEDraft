@@ -119,9 +119,8 @@ function readHistory() {
   } catch { return {} }
 }
 
-// An equation in a private editor never reaches the printed page.
 // `reveal` brings the writing panel into view, and `onUnchanged` runs when an equation closes without an edit.
-export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged,isPrivate,shortcuts}) {
+export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged,shortcuts}) {
   const commands=document.querySelector('.math-commands')
   const palette=get('mathPalette')
   const categories=get('mathCategories')
@@ -237,7 +236,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
   function schedulePreview() {
     if (draft) {
       draft.widget.toggleAttribute('data-empty',!draft.math.value)
-      const message=hasPendingChanges()?'Equation not yet saved':''
+      const message=hasPendingChanges()?'Equation not yet saved':!draft.originalType && draft.emptyTemplate===null && !rawValue(draft) ? 'Type words such as theta or sqrt, or 5/12' : ''
       if (status.textContent!==message) status.textContent=message
     }
     if (!projectionFrame) projectionFrame=requestAnimationFrame(()=>{
@@ -311,7 +310,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
 
   // Preview from a temporary transaction so drafts stay out of saved data and undo history.
   function project() {
-    if (!draft || isPrivate(draft.target)) return null
+    if (!draft) return null
     const range=draftKey.getState(draft.target.state)
     const value=result(draft)
     if (!range || value.latex.length>equationLimit || (!value.latex && !range.existing)) return null
@@ -422,6 +421,25 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     if (wasEmpty && /#[?@]/.test(item.code)) draft.emptyTemplate=math.value
     remember(item)
     schedulePreview()
+  }
+
+  // A symbol picked while writing a sentence is finished at once, so the next words are words and not mathematics.
+  function insertSymbol(item) {
+    const target=getEditor()
+    const {selection}=target.state
+    if (selection instanceof NodeSelection || !selection.$from.sameParent(selection.$to) || !selection.$from.parent.inlineContent ||
+        selection.$from.parent.type.spec.code) return false
+    const content=item.text || {type:'equationInline',attrs:{latex:item.code.trim()}}
+    target.view.dispatch(closeHistory(target.state.tr))
+    const done=target.chain().focus().insertContent(content).command(({tr})=>{
+      tr.setMeta('qedraftEquation',true)
+      return true
+    }).run()
+    if (!done) return false
+    remember(item)
+    target.view.dispatch(closeHistory(target.state.tr))
+    schedulePreview()
+    return true
   }
 
   function open(item=null,nodeElement=null,point=null,asSource=false) {
@@ -636,7 +654,10 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       // Leave the search field before it is hidden, or the focus is lost and the equation closes.
       if (palette.contains(document.activeElement)) focusDraft()
       closePopovers()
-      open(items.get(control.dataset.math))
+      const item=items.get(control.dataset.math)
+      pendingOpen++
+      setLoading(false)
+      if (draft || !item.symbol || !getQuestionId() || !insertSymbol(item)) open(item)
     }
     if (control.dataset.mathPalette) {
       const opening=paletteTrigger!==control

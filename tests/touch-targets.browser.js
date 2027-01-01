@@ -52,6 +52,8 @@ try {
       await check('Question list')
       await press('[data-workspace-panel=preview]')
       await check('Printed page')
+      await page.locator('#spaceHandle').focus()
+      await check('Answer space toolbar')
       await press('#spaceOptions')
       await check('Answer space menu')
       await page.keyboard.press('Escape')
@@ -67,14 +69,25 @@ try {
     assert(menu.x>=0 && menu.x+menu.width<=width,`My tests menu stays on screen at ${width} px`)
     await check('My tests menu')
     await page.keyboard.press('Escape')
-    await press('.more-properties summary')
-    await check('More options')
+    for (const opener of ['.question-part .space-kind','.question-part .part-actions']) {
+      await press(opener)
+      await check(opener)
+      await page.keyboard.press('Escape')
+    }
+    for (const opener of ['.active-part .part-settings','#questionSettingsToggle']) {
+      await press(opener)
+      await press('.more-properties summary')
+      await check(opener)
+    }
+    await press('#subquestionLayout')
+    await check('Arranging the parts')
+    await press('#modalClose')
     for (const panel of ['title','running','typography','markDisplay']) {
       await press(`[data-assessment-editor=${panel}]`)
       await check(`${panel} settings`)
     }
     await press('#backToQuestion')
-    for (const opener of ['[data-action=graph]','[data-action=choices]','[data-action=find]','#subquestionLayout','#preferencesButton']) {
+    for (const opener of ['[data-action=graph]','[data-action=choices]','[data-action=find]','#preferencesButton']) {
       await press(opener)
       await check(opener)
       await press('#modalClose')

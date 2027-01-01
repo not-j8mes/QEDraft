@@ -1,0 +1,110 @@
+/* Move the selection behind the labels so the buttons and their focus rings stay put. */
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :is(.sidebar-switch-track, .math-palette-modes) {
+    position: relative;
+    isolation: isolate;
+  }
+  :is(.sidebar-switch-track, .math-palette-modes)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 2px auto 2px 2px;
+    width: calc(50% - 3px);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-selected);
+    transition: translate var(--dur-base) var(--ease);
+  }
+  :is(.sidebar-switch-track, .math-palette-modes):has(> button:last-child:is([aria-selected="true"], [aria-pressed="true"]))::before {
+    translate: calc(100% + 2px) 0;
+  }
+  :is(.sidebar-switch-track, .math-palette-modes) > button:is([aria-selected="true"], [aria-pressed="true"]):enabled {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  @keyframes enter-pane {
+    from { opacity: .25; translate: var(--pane-x, 0) var(--pane-y, 0); }
+  }
+  @keyframes reveal-control {
+    from { opacity: 0; translate: 0 -5px; }
+  }
+  @keyframes dim-background { from { opacity: 0; } }
+
+  .modal[open]::backdrop { animation: dim-background var(--dur-base) var(--ease); }
+  .sidebar-pane, .setup-form, .question-scroll, .reviewing .review-side {
+    animation: enter-pane var(--dur-base) var(--ease);
+  }
+  #assessmentSettingsList, .reviewing .review-side { --pane-x: -10px; }
+  #questionsList, .question-scroll { --pane-x: 10px; }
+  .setup-form { --pane-y: 7px; }
+  .format-tools, .numbering-menu, #questionInsertMenu, .review-more.open > .menu-pop {
+    animation: reveal-control var(--dur-fast) var(--ease);
+  }
+
+  /* Closed popovers leave the tab order immediately. Browsers without inert styling
+     keep their normal instant dismissal instead of leaving active controls behind. */
+  :is(.menu-wrap:not(.review-more) > .menu-pop, .math-popover, .question-settings) {
+    transition: opacity var(--dur-fast) var(--ease), translate var(--dur-base) var(--ease);
+  }
+  @starting-style {
+    :is(.menu-wrap:not(.review-more) > .menu-pop, .math-popover, .question-settings) {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+  }
+  @supports (interactivity: inert) and (transition-behavior: allow-discrete) {
+    :is(.menu-wrap:not(.open, .review-more) > .menu-pop, .math-popover[hidden], .question-settings[hidden]) {
+      interactivity: inert;
+      pointer-events: none;
+      opacity: 0;
+      translate: 0 -4px;
+      transition: opacity 110ms ease-out, translate 110ms ease-out, display 110ms allow-discrete;
+    }
+
+    /* The editor can expand into the space the sidebar is leaving. */
+    @media (min-width: 951px) {
+      .assessment-workspace[data-moving].outline-closed > .assessment-outline {
+        position: absolute;
+        inset: var(--gutter) auto 0 var(--gutter);
+        width: var(--outline-width);
+        z-index: 6;
+        interactivity: inert;
+        pointer-events: none;
+        translate: calc(-100% - var(--gutter)) 0;
+        opacity: 0;
+        transition: translate var(--dur-panel) var(--ease), opacity var(--dur-panel) ease-in,
+          display var(--dur-panel) allow-discrete;
+      }
+    }
+  }
+
+  @media (min-width: 951px) {
+    [data-moving] > .assessment-outline {
+      transition: translate var(--dur-panel) var(--ease), opacity var(--dur-base) var(--ease);
+    }
+    @starting-style {
+      [data-moving] > .assessment-outline { translate: calc(-100% - var(--gutter)) 0; opacity: 0; }
+    }
+  }
+  @media (max-width: 950px) {
+    .assessment-outline, .editor-area { animation: enter-pane var(--dur-base) var(--ease); }
+    .assessment-outline { --pane-x: -12px; }
+    .editor-area { --pane-x: 12px; }
+    /* Compact preview covers the editor. Keep its size through the exit. */
+    #previewDrawer { width: 100%; pointer-events: none; }
+    #pdfPreview {
+      pointer-events: auto;
+      transition: translate var(--dur-panel) var(--ease), opacity var(--dur-base) var(--ease);
+    }
+    [data-preview="hidden"] #pdfPreview {
+      translate: 24px 0;
+      opacity: 0;
+      pointer-events: none;
+      transition: translate var(--dur-base) var(--ease), opacity var(--dur-fast) ease-out,
+        visibility 0s var(--dur-base);
+    }
+  }
+}

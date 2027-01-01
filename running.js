@@ -3,6 +3,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { TextStyleKit } from '@tiptap/extension-text-style'
 import TextAlign from '@tiptap/extension-text-align'
 import { DOMSerializer } from '@tiptap/pm/model'
+import { fonts } from './model.js'
 
 export const runningKeys=['header','footer','firstHeader','firstFooter']
 export const runningPositions=['Left','Centre','Right']
@@ -78,6 +79,7 @@ function normalized(value) {
     return doc.toJSON()
   } catch { return blank }
 }
+const lineOf={header:'firstHeaderDivider',footer:'firstFooterDivider'}
 export function cleanRunning(raw) {
   if (!raw || typeof raw!=='object') return null
   const distance=(value,fallback)=>Number.isFinite(value) ? Math.max(0,Math.min(192,value)) : fallback
@@ -86,6 +88,11 @@ export function cleanRunning(raw) {
     headerDistance:distance(raw.headerDistance,36),
     footerDistance:distance(raw.footerDistance,36),
     headerDivider:raw.headerDivider===true,footerDivider:raw.footerDivider===true,
+    // Older tests have one choice for every page, so their first page keeps it.
+    firstHeaderDivider:(raw.firstHeaderDivider??raw.headerDivider)===true,firstFooterDivider:(raw.firstFooterDivider??raw.footerDivider)===true,
+    // The font and size of the words that have none of their own. 'test' follows the questions.
+    font:raw.font==='test'||fonts.includes(raw.font)?raw.font:'Arial',
+    size:Number.isFinite(raw.size)?Math.max(6,Math.min(36,raw.size)):9,
     pageOverrides:Object.fromEntries(Object.entries(raw.pageOverrides||{}).filter(([key,value])=>/^\d{1,4}$/.test(key)&&value&&typeof value==='object').map(([key,value])=>[key,{
       ...['header','footer'].reduce((out,region)=>{if(['hidden','custom'].includes(value[region]))out[region]=value[region];if(Array.isArray(value[region+'Content']))out[region+'Content']=value[region+'Content'].slice(0,3).map(normalized);return out},{}),
       ...(value.divider==='hidden'||value.divider==='custom'?{divider:value.divider}:{}),
@@ -112,6 +119,7 @@ export function customRunningCells(values) {
 export function runningSettings(page) {
   if (page.running) return page.running
   return {
+    font:page.header||page.footer||page.numbers?'Arial':'test',size:9,firstHeaderDivider:false,firstFooterDivider:false,
     differentFirst:false,headerDistance:36,footerDistance:36,headerDivider:false,footerDivider:false,
     header:[textDoc(page.header),blank,blank],
     footer:[textDoc(page.footer),blank,page.numbers?numberDoc:blank],
@@ -136,17 +144,24 @@ export function withNumbers(cells,enabled,format='number') {
   }
   return clean
 }
+/** What the words look like that have no font or size of their own. Nothing is said about the usual. */
+export const runningStyle=({font='Arial',size=9})=>({
+  ...(font==='Arial'?{}:{fontFamily:(font==='test'?'var(--assessment-font, Arial)':font)+', sans-serif'}),
+  ...(size===9?{}:{fontSize:size+'pt'}),
+})
 export function runningRegion(running,region,pageNumber,fields={}) {
   const override=running.pageOverrides?.[pageNumber]
   if (override?.[region]==='hidden') { const hidden=document.createElement('div'); hidden.className='running '+region; hidden.hidden=true; return hidden }
   const key=pageNumber===1 && running.differentFirst ? (region==='header'?'firstHeader':'firstFooter') : region
   const cells=override?.[region]==='custom'&&Array.isArray(override[region+'Content'])?override[region+'Content']:running[key]
+  if (key!==region) running={...running,[region+'Divider']:running[lineOf[region]]??running[region+'Divider']}
   const dividerMode=override?.[region+'DividerMode']||override?.divider
   if (dividerMode==='hidden') running={...running,[region+'Divider']:false}
   if (dividerMode==='custom') running={...running,[region+'Divider']:override[region+'Divider']===true}
   const result=document.createElement('div')
   result.className='running '+region
   result.dataset.divider=String(running[region+'Divider']===true)
+  Object.assign(result.style,runningStyle(running))
   result.style.setProperty('--edge-distance',running[region+'Distance']+'px')
   result.style.gridTemplateColumns=cells.map(cell=>cell.content.every(p=>!p.content?.length) ? '0fr' : '1fr').join(' ')
   cells.forEach((cell,index)=>{

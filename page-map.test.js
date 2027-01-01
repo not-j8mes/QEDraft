@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Schema} from '@tiptap/pm/model'
-import {blockAt,changeBlock,placeInPrompt} from './page-map.js'
+import {blockAt,blocksOf,changeBlock,placeInPrompt,removeBlock} from './page-map.js'
 
 const nodes={text:{group:'inline'},paragraph:{group:'block',content:'inline*',attrs:{qePart:{default:null},qeId:{default:null}}},
   assessmentMark:{group:'inline',inline:true,atom:true,attrs:{qeId:{default:null}}}}
@@ -47,4 +47,15 @@ test('one picture of several is read and changed, and the old prompt is left alo
   assert.deepEqual(blockAt(next,'image',1),{src:'a',width:250})
   assert.equal(blockAt(doc,'image',1).width,200)
   assert.equal(blockAt(next,'image',0).width,100)
+})
+test('one of several blocks is taken out, wherever it stands, and an empty place stays a place to write',()=>{
+  const space=height=>({type:'workingSpace',attrs:{height}}),line={type:'paragraph',content:[{type:'text',text:'Solve.'}]}
+  const doc={type:'doc',content:[line,{type:'columns',content:[{type:'column',content:[space(1)]},{type:'column',content:[line,space(2)]}]},space(3)]}
+  const heights=value=>blocksOf(value,'workingSpace').map(node=>node.attrs.height)
+  assert.deepEqual(heights(removeBlock(doc,'workingSpace',2)),[1,2])
+  assert.deepEqual(heights(removeBlock(doc,'workingSpace',1)),[1,3])
+  const first=removeBlock(doc,'workingSpace',0)
+  assert.deepEqual(first.content[1].content[0].content,[{type:'paragraph'}])
+  assert.deepEqual(heights(doc),[1,2,3])
+  assert.deepEqual(removeBlock({type:'doc',content:[space(1)]},'workingSpace',0),{type:'doc',content:[{type:'paragraph'}]})
 })

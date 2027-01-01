@@ -1,4 +1,4 @@
-// What leaves the app: the student test on paper and in Word, and the teacher key, which is always separate.
+// What leaves the app: the student test on paper and in Word.
 // Set QEDRAFT_OUTPUT to a temporary folder to keep the files for a closer look.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -30,31 +30,9 @@ const start=async()=>{
   const page=await browser.newPage({viewport:{width:1480,height:950},acceptDownloads:true})
   page.setDefaultTimeout(12_000)
   page.on('pageerror',error=>problems.push(error.message))
-  // The app and the key have a print call each, and only the one that was asked for may run.
-  await page.addInitScript(()=>{
-    window.parentPrints=0
-    window.keyPrints=[]
-    window.print=()=>{window.parentPrints++}
-    // This event never reaches the window, only the document.
-    document.addEventListener('load',event=>{
-      const frame=event.target
-      if (!(frame instanceof HTMLIFrameElement)) return
-      frame.contentWindow.print=()=>{
-        const {contentDocument:paper}=frame
-        window.keyPrints.push({html:'<!doctype html>'+paper.documentElement.outerHTML,text:paper.body.textContent,scripts:paper.scripts.length,sandbox:frame.getAttribute('sandbox'),
-          exposed:!frame.closest('[aria-hidden=true]') || frame.tabIndex>=0,inStudent:Boolean(frame.closest('#printRoot,#sheets,#printEditor'))})
-        frame.contentWindow.dispatchEvent(new Event('afterprint'))
-      }
-    },true)
-  })
   await page.goto(origin)
   await page.locator('#editor .ProseMirror').waitFor()
   return page
-}
-const prints=page=>page.evaluate(()=>({parent:window.parentPrints,key:window.keyPrints.length}))
-const list=async page=>{
-  await page.evaluate(()=>document.querySelector('[data-action=answerKey]').click())
-  await page.locator('.answer-list').waitFor()
 }
 const word=async(page,name)=>{
   const download=page.waitForEvent('download')
@@ -100,58 +78,45 @@ const checks={
     assert.doesNotMatch(xml,/PRIVATE42|SCHEME42/)
     await page.close()
   },
-  async 'private answers print only on the key'() {
+  async 'answers written in an earlier version are kept, and only a QEDraft file has them'() {
     const page=await start()
-    const long=Array.from({length:70},(_,index)=>line(`Step ${index} of a long answer`))
-    const questions=[question(line('STUDENT ONE'),{work:'Lined',answer:doc(line('PRIVATE42 first'),maths('\\frac{1}{2}'),maths('x^{'+'y+'.repeat(120)+'z}'))}),
-      ...Array.from({length:28},(_,index)=>question(line('Question text '+index),{answer:doc(line('Answer '+index),line('second line'))})),
-      question(line('Long one'),{answer:doc(...long)}),
-      question(line('Picture'),{answer:doc(line('See picture'),{type:'image',attrs:{src:'http://127.0.0.1:9/hidden.png',alt:'Outside'}})})]
-    await load(page,file('Private data',questions,{paper:'A4',orientation:'Landscape'}))
+    const answer=doc(line('PRIVATE42'),maths('\\frac{1}{2}'),{type:'image',attrs:{src:'http://127.0.0.1:9/hidden.png',alt:'Outside'}})
     const outside=[]
     page.on('request',request=>{if (/:9\//.test(request.url())) outside.push(request.url())})
-    await list(page)
-    const button=page.getByRole('button',{name:'Print teacher key',exact:true})
-    await page.locator('.answer-print button:enabled').first().waitFor()
-    assert.equal(await page.locator('.answer-print').getByRole('button').count(),2)
-    // Printing the browser's own way with the list open still gives the student test.
-    let pdf=await student(page)
-    writeFileSync(join(out,'student.pdf'),pdf)
-    const paper=()=>page.evaluate(()=>document.querySelector('#printRoot').textContent+document.querySelector('#sheets').textContent)
-    assert.match(await paper(),/STUDENT ONE/)
-    assert.doesNotMatch(await paper(),/PRIVATE42|SCHEME42/)
-    await button.click()
-    await page.waitForFunction(()=>window.keyPrints.length===1)
-    assert.deepEqual(await prints(page),{parent:0,key:1})
-    const [key]=await page.evaluate(()=>window.keyPrints)
-    assert.match(key.text,/Teacher answer key.*Private data/s)
-    assert.match(key.text,/62 marks/)
-    assert.match(key.text,/PRIVATE42 first/)
-    assert.match(key.text,/Part A, Question 1/)
-    assert.doesNotMatch(key.text,/SCHEME42|STUDENT ONE|Question text/)
-    assert.deepEqual([key.scripts,key.sandbox,key.exposed,key.inStudent],[0,'allow-same-origin allow-modals',false,false])
-    assert.deepEqual(outside,[])
-    // The frame goes away after printing, and the key can be printed again.
-    await page.locator('.answer-print button:enabled').first().waitFor()
-    await page.getByRole('button',{name:'Save teacher key as PDF…',exact:true}).click()
-    await page.waitForFunction(()=>window.keyPrints.length===2)
-    await page.locator('#modalApply').click()
-    await page.waitForFunction(()=>!document.querySelector('iframe'))
-    assert.equal(pages(await student(page)),pages(pdf))
-    // The same prepared key on a page of its own.
-    const sheet=await browser.newPage()
-    await sheet.goto(origin)
-    await sheet.setContent(key.html)
-    await sheet.evaluate(()=>document.fonts.ready)
-    const over=await sheet.evaluate(()=>[...document.querySelectorAll('.ML__latex')].filter(node=>node.getBoundingClientRect().right>node.closest('td').getBoundingClientRect().right+1).length)
-    assert.equal(over,0,'a wide equation is made to fit')
-    assert.equal(await sheet.evaluate(()=>[...document.fonts].some(font=>/KaTeX/.test(font.family)&&font.status==='loaded')),true)
-    pdf=await sheet.pdf({preferCSSPageSize:true})
-    assert(pages(pdf)>2)
-    writeFileSync(join(out,'key.pdf'),pdf)
+    await load(page,file('Private data',[question(line('STUDENT ONE'),{work:'Lined',answer}),question(line('STUDENT TWO'))],{paper:'A4',orientation:'Landscape'}))
+    const secret=/PRIVATE42|SCHEME42/
+    const everything=()=>page.evaluate(()=>document.body.textContent)
+    assert.match(await everything(),/STUDENT ONE/)
+    assert.doesNotMatch(await everything(),secret)
+    // Editing the question, and going back, leaves them as they were.
+    await page.locator('.outline-select').first().click()
+    await page.locator('#editor .ProseMirror').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' MORE')
+    await page.locator('#questionActions').click()
+    await page.getByRole('menuitem',{name:'Make a copy',exact:true}).click()
+    await page.locator('[data-cmd=undo]').click()
+    const download=page.waitForEvent('download')
+    await page.evaluate(()=>document.querySelector('[data-action=export]').click())
+    const backup=JSON.parse(readFileSync(await (await download).path(),'utf8'))
+    const [first,...rest]=backup.assessment.sections[0].questions
+    assert.equal(rest.length,1)
+    assert.match(JSON.stringify(first.content),/STUDENT ONE MORE/)
+    // Opening a file fills in formatting that was left out, so this looks at what the teacher put there.
+    assert.deepEqual(first.answer.content.map(node=>node.type),answer.content.map(node=>node.type))
+    for (const kept of [/PRIVATE42/,/frac\{1\}\{2\}/,/hidden\.png/]) assert.match(JSON.stringify(first.answer),kept)
+    assert.match(JSON.stringify(first.scheme),/SCHEME42/)
+    assert.doesNotMatch(JSON.stringify(backup.doc),secret)
+    await page.locator('#printBtn').click()
+    await page.locator('#reviewPrint:enabled').waitFor()
+    writeFileSync(join(out,'student.pdf'),await student(page))
+    assert.match(await page.locator('#printRoot').textContent()+await page.locator('#sheets').textContent(),/STUDENT ONE/)
+    assert.doesNotMatch(await everything(),secret)
     const path=await word(page,'student.docx')
     assert.match(parts(path),/STUDENT ONE/)
-    assert.doesNotMatch(parts(path),/PRIVATE42|SCHEME42/)
+    assert.doesNotMatch(parts(path),secret)
+    assert.deepEqual(outside,[])
+    await page.close()
   },
   async 'a cancelled Word download can start again'() {
     const page=await start()

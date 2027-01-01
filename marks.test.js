@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {explainMarks,marksConflict,marksHidden,noMarksAdvice,readMarks} from './mark-controls.js'
-import {composeAssessment,freshQuestion,freshSection,markIssue,normalizeAssessmentMarks,questionMarks,totals} from './authoring.js'
+import {composeAssessment,coveredParts,freshQuestion,freshSection,markIssue,markSignature,normalizeAssessmentMarks,questionMarks,totals} from './authoring.js'
 
 const text=value=>({type:'text',text:value})
 const mark=(value,scope,category='')=>({type:'assessmentMark',attrs:{value,scope,category,format:1}})
@@ -59,6 +59,25 @@ test('manual totals are warned about and contribute once to the assessment',()=>
   assert.equal(totals(data).total,6)
   assert.equal(questionMarks(question).calculated,8)
   assert.match(markIssue(question),/6 marks, but its parts add up to 8/)
+})
+
+test('a total the teacher has settled covers the parts without marks',()=>{
+  const parent=freshQuestion(doc(text('Stem'))),first=freshQuestion(doc(text('a'))),second=freshQuestion(doc(text('b')))
+  parent.children.push(first,second)
+  const issues=()=>{
+    const covered=coveredParts(dataFor(parent))
+    return [parent,first,second].map(question=>markIssue(question,covered.has(question)))
+  }
+  assert.deepEqual(issues(),['','Has no marks yet.','Has no marks yet.'])
+  parent.marks=3
+  assert.deepEqual(issues(),['','',''])
+  first.marks=2
+  assert.deepEqual(issues(),['Says 3 marks, but its parts add up to 2.','','Has no marks yet.'])
+  parent.acceptedMarks=markSignature(parent)
+  assert.deepEqual(issues(),['','',''])
+  // Anything that changes the marks asks again.
+  first.marks=4
+  assert.match(issues()[0],/add up to 4/)
 })
 
 test('legacy presentation does not override the assessment mark settings',()=>{

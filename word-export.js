@@ -151,7 +151,7 @@ export async function wordEquationFallbacks(doc) {
   const {convertLatexToMathMl}=await loadMath()
   return new Set(equations.filter(({latex})=>equation(latex,convertLatexToMathMl) instanceof TextRun).map(({id})=>id))
 }
-export async function exportWordFile({doc,title,page,font='Arial',size=12,margins,fields={},picturesBlocked=false,leaveOut=()=>{}}) {
+export async function exportWordFile({doc,title,page,font='Arial',size=12,margins,boldNumbers=false,boldMarks=false,fields={},picturesBlocked=false,leaveOut=()=>{}}) {
   let hasEquations=false
   doc.descendants(node=>{if (node.type.name==='equationInline'||node.type.name==='equationBlock') hasEquations=true})
   const convertLatexToMathMl=hasEquations ? (await loadMath()).convertLatexToMathMl : null
@@ -167,17 +167,19 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
     return (nodes||[]).flatMap(node=>{
       const attrs=node.attrs||{}
       switch (node.type) {
-        case 'text': return [new TextRun({children:node.text.split(/(\t)/).filter(Boolean).map(piece=>piece==='\t'?new Tab():piece),size:context.runSize,...formatRun(node)})]
+        case 'text': return [new TextRun({children:node.text.split(/(\t)/).filter(Boolean).map(piece=>piece==='\t'?new Tab():piece),size:context.runSize,font:context.runFont,...formatRun(node)})]
         case 'equationInline': return [equation(attrs.latex,convertLatexToMathMl)]
         case 'assessmentMark': return [
           ...(attrs.align==='Right margin'&&context.markAtRight?[wordTab()]:[]),
-          new TextRun(markText(attrs)),
+          new TextRun({text:markText(attrs),bold:boldMarks||undefined}),
         ]
-        case 'totalMarks': return [new TextRun({text:String(attrs.value??total),size:attrs.size?attrs.size*2:undefined,bold:attrs.bold})]
+        case 'totalMarks': return [new TextRun({text:String(attrs.value??total),size:attrs.size?attrs.size*2:undefined,bold:attrs.bold,...(attrs.underline?{underline:{}}:{})})]
+        // A tab with a line under it reaches the right edge, wherever the words end.
+        case 'answerBlank': return [node===context.edgeBlank?wordTab():new TextRun('_'.repeat(16))]
         case 'hardBreak': return [new TextRun({break:1})]
         case 'tabCharacter': return [wordTab()]
-        case 'runningField': return [new TextRun({text:fields[attrs.kind]||'',size:context.runSize,...formatRun(node)})]
-        case 'pageNumber': return [new TextRun({size:context.runSize,...formatRun(node),children:attrs.format==='total'?['Page ',PageNumber.CURRENT,' of ',PageNumber.TOTAL_PAGES]:[PageNumber.CURRENT]})]
+        case 'runningField': return [new TextRun({text:fields[attrs.kind]||'',size:context.runSize,font:context.runFont,...formatRun(node)})]
+        case 'pageNumber': return [new TextRun({size:context.runSize,font:context.runFont,...formatRun(node),children:attrs.format==='total'?['Page ',PageNumber.CURRENT,' of ',PageNumber.TOTAL_PAGES]:[PageNumber.CURRENT]})]
         default: return inline(node.content,context)
       }
     })
@@ -191,10 +193,13 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
     if (label) stops.push({type:'left',position:twips(indent+24)})
     if (hasRightMark) stops.push({type:'right',position:twips(Math.max(20,width))})
     const content=node.content||[]
+    const edgeBlank=!hasRightMark && content.findLast(item=>item.type!=='text'||item.text.trim())
+    const toEdge=edgeBlank && edgeBlank.type==='answerBlank'
+    if (toEdge) stops.push({type:'right',position:twips(Math.max(20,width)),leader:'underscore'})
     const isRightMark=item=>item.type==='assessmentMark'&&item.attrs?.align==='Right margin'
     const ordered=hasRightMark?[...content.filter(item=>!isRightMark(item)),...content.filter(isRightMark)]:content
-    const children=inline(ordered,{markAtRight:hasRightMark,runSize:context.runSize})
-    if (label) children.unshift(new TextRun(label),wordTab())
+    const children=inline(ordered,{markAtRight:hasRightMark,runSize:context.runSize,runFont:context.runFont,edgeBlank:toEdge?edgeBlank:undefined})
+    if (label) children.unshift(new TextRun({text:label,bold:boldNumbers||undefined}),wordTab())
     return new Paragraph({
       children,
       heading:node.type==='heading'?HeadingLevel['HEADING_'+Math.min(6,attrs.level||1)]:undefined,
@@ -286,7 +291,7 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
                 shading:cell.type==='tableHeader'?{fill:'EEEEEE'}:undefined,
               }))
             }
-            rows.push(new TableRow({children,tableHeader:row.content.every(cell=>cell.type==='tableHeader')}))
+            rows.push(new TableRow({children,...(row.attrs?.height>0?{height:{value:twips(row.attrs.height),rule:'atLeast'}}:{}),tableHeader:row.content.every(cell=>cell.type==='tableHeader')}))
           }
           if (rows.length) blocks.push(new Table({width:{size:twips(context.width),type:WidthType.DXA},rows}))
           break
@@ -363,11 +368,12 @@ export async function exportWordFile({doc,title,page,font='Arial',size=12,margin
   }
   const region=key=>{
     const positions=[AlignmentType.LEFT,AlignmentType.CENTER,AlignmentType.RIGHT]
-    const cells=running[key].map((cell,index)=>cell.content.map(node=>paragraph(node,{alignment:positions[index],runSize:18},{spacing:{after:0}})))
+    const cells=running[key].map((cell,index)=>cell.content.map(node=>paragraph(node,{alignment:positions[index],runSize:Math.round((running.size||9)*2),runFont:running.font==='test'?undefined:running.font},{spacing:{after:0}})))
     const activeCells=cells.filter((_,index)=>running[key][index].content.some(node=>node.content?.length))
     const blocks=!activeCells.length?[new Paragraph('')]:activeCells.length===1?activeCells[0]:[layoutTable(activeCells,twips(bodyWidth))]
     const header=key.toLowerCase().includes('header')
-    if (running[header?'headerDivider':'footerDivider']) {
+    const line=key.startsWith('first')?key+'Divider':header?'headerDivider':'footerDivider'
+    if (running[line]??running[header?'headerDivider':'footerDivider']) {
       const rule=new Paragraph({border:{[header?'bottom':'top']:{style:BorderStyle.SINGLE,size:4,color:'888888'}},spacing:{before:0,after:0}})
       if (header) blocks.push(rule)
       else blocks.unshift(rule)

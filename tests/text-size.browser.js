@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright-core'
+import {openLayout,openSettings} from './item-controls.js'
 
 const binary=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||binary})
@@ -74,13 +75,15 @@ const checks=[
       await look(button)
     }
     await page.locator('#backToQuestion').click()
-    for (const action of ['open','openTemplate','deleted','answerKey','choices','table','graph','working','find','line','rename']) {
+    for (const action of ['open','openTemplate','deleted','choices','table','graph','working','find','line','rename']) {
       await act(page,action)
       await page.locator('#modalBackdrop[open]').waitFor()
       await look(action)
       await page.keyboard.press('Escape')
     }
-    await page.locator('#subquestionLayout').click()
+    await openSettings(page)
+    await look('question settings')
+    await openLayout(page)
     await look('part layout')
     await page.keyboard.press('Escape')
     await page.locator('#helpButton').click()

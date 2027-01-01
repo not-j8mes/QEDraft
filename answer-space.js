@@ -1,4 +1,5 @@
 // The room students get to write in: which kinds there are, how large each can print, and the sizes a drag stops at.
+import {blockAt,blocksOf,changeBlock,removeBlock} from './page-map.js'
 
 /** Label, saved name and starting height of each kind. */
 /** @type {[string,string,number][]} */
@@ -31,7 +32,49 @@ export function nextHeight(work,height,direction) {
   return settleHeight(work,next)
 }
 // The lines are 24 pixels apart and the first one is 23 down.
-const lines=height=>Math.max(0,Math.ceil((height-23)/24))
+const lineGap=24
+export const lines=height=>Math.max(0,Math.ceil((height-23)/lineGap))
+export const linesHeight=count=>count*lineGap
+/** What one press of less or more space gives: a line, two squares, or a quarter of an inch. A single line moves by
+ * half of that. It stops at the limits, because taking space away altogether is choosing None.
+ * @param {string} work @param {number} height @param {number} direction */
+export function pressHeight(work,height,direction) {
+  if (work==='Lined') return Math.max(lineGap,settleHeight(work,nextHeight(work,height,direction)||lineGap))
+  if (work==='Graph paper') return printedHeight({work,height:settleHeight(work,height+direction*2*spaceStep(work))})
+  return printedHeight({work,height:height+direction*(work==='Answer line'?12:24)})
+}
+/** The height another kind starts with. It keeps the size already chosen. A single line, or none, has a size of its own.
+ * @param {{work:string,height:number}} from @param {string} work */
+export function startingHeight(from,work) {
+  const starting=answerSpaces.find(([,key])=>key===work)[2]
+  const keeps=![from.work,work].some(kind=>['None','Answer line'].includes(kind))
+  return keeps && settleHeight(work,from.height) || starting
+}
+const isBlank=node=>node.type==='paragraph' && !node.content?.length
+// The number of the space that the text ends with, or -1. An empty line after it is only a place for the cursor.
+function closingSpace(doc) {
+  const last=(doc.content||[]).findLast(node=>!isBlank(node))
+  return last?.type==='workingSpace' ? blocksOf(doc,'workingSpace').length-1 : -1
+}
+/** The space of a question. Lines or graph paper can also be placed in its text. When the text ends with some, students
+ * see no difference, so the same control is for it. `index` is its number in the text, or -1.
+ * @param {any} question @returns {{work:string,height:number,index:number}} */
+export function spaceOf(question) {
+  if (question.work!=='None') return {work:question.work,height:printedHeight(question),index:-1}
+  const index=closingSpace(question.content)
+  if (index<0) return {work:'None',height:0,index}
+  const {kind,height}=blockAt(question.content,'workingSpace',index),work=kind||'Blank'
+  return {work,height:printedHeight({work,height:Number(height)||96}),index}
+}
+/** What changes in the question to give it this space. A space in the text stays there, unless the new kind cannot.
+ * @param {any} question @param {{work:string,height:number}} space
+ * @returns {{work?:string,height?:number,content?:any}} */
+export function withSpace(question,{work,height}) {
+  const {index}=spaceOf(question)
+  if (index<0) return {work,height}
+  if (!['None','Coordinate plane'].includes(work)) return {content:changeBlock(question.content,'workingSpace',index,{kind:work,height})}
+  return {work,height,content:removeBlock(question.content,'workingSpace',index)}
+}
 export function describeHeight(work,height) {
   if (work==='None' || !height) return 'No answer space'
   const size=inches(height)+' in'

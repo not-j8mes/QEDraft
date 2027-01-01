@@ -22,7 +22,7 @@ try {
   await page.evaluate(()=>window.print=()=>{});await page.locator('#printBtn').click()
   await page.locator('#reviewPrint:enabled').waitFor()
   assert.equal(await page.locator('#printRoot .header').nth(1).evaluate(node=>node.hidden),true)
-  assert.equal(await page.locator('#printRoot .footer [data-page-number]').nth(0).textContent(),'Page 2 of 2')
+  assert.equal(await page.locator('#printRoot .print-page').nth(1).locator('.footer [data-page-number]').textContent(),'Page 2 of 2')
   await page.locator('#exportBtn').click();const download=page.waitForEvent('download')
   await page.locator('.menu-wrap.open').getByRole('button',{name:'QEDraft file'}).click()
   const native=JSON.parse(await (await download).path().then(path=>import('node:fs').then(fs=>fs.readFileSync(path,'utf8'))))

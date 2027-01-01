@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {existsSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright-core'
+import {spaceKinds} from './item-controls.js'
 
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
@@ -39,12 +40,17 @@ try {
       assert.match(await page.locator('#saveState').textContent(),/Example, not saved/)
       // The printed pages are drawn in the frame after a change.
       await page.waitForFunction(()=>document.querySelector('#sheets').textContent.includes('Functions and trigonometry'))
-      // Part b) has lines in its text, so its answer space is not described as empty.
-      assert.deepEqual((await page.locator('.part-answer-space').allTextContents()).slice(1,3),['Add answer space','Answer space · In the text'])
-      await page.locator('.part-answer-space:visible').nth(1).click()
-      assert.equal(await page.locator('#propertyFields [name=work] option:checked').textContent(),'In the text')
-      await page.locator('.part-answer-space:visible').first().click()
-      assert.equal(await page.locator('#propertyFields [name=work] option:checked').textContent(),'None')
+      // The text of part b) ends with lines. For students that is its answer space, so its control says so.
+      const kinds=['None','None','Lined space']
+      assert.deepEqual(await spaceKinds(page),kinds)
+      // Looking at the kinds and leaving again changes nothing.
+      for (const [index,kind] of kinds.entries()) {
+        await page.locator('.space-kind').nth(index).click()
+        assert.deepEqual(await page.locator('.numbering-menu [role=menuitemradio]').allTextContents(),['None','One line','Lined space','Room for working','Graph paper','Coordinate plane'])
+        assert.equal(await page.getByRole('menuitemradio',{checked:true}).textContent(),kind)
+        await page.keyboard.press('Escape')
+      }
+      assert.deepEqual(await spaceKinds(page),kinds)
       await run(page,'new')
       assert.match(await name.inputValue(),/^Untitled test/)
       assert.deepEqual(await saved(page),[])

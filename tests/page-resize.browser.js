@@ -46,12 +46,24 @@ const checks={
     const [{children:[{content}]}]=await stored(page)
     assert(content.content[1].attrs.width>200)
   },
+  async 'a picture stays selected like everything else'() {
+    const page=await open([question(['Left',picture('Left')]),question(['Next',picture('Left')])])
+    const {x,y}=await corner(page,0)
+    await drag(page,x,y,{dx:30})
+    await page.mouse.move(5,5)
+    await page.waitForTimeout(160)
+    const box=await find(page,objects),frame=await page.locator('.object-frame.chosen').boundingBox()
+    assert(Math.abs(frame.width-box.width)<1.5 && Math.abs(frame.y-box.y)<1.5)
+    assert.equal(await page.locator('.question-chosen').isVisible(),false)
+    await corner(page,1)
+    assert.equal(await page.locator('.object-frame:visible').count(),2,'the one under the pointer is marked in grey')
+  },
   async 'Escape puts it back'() {
     const page=await open([question(['Left',picture('Left')])]),before=await stored(page)
     const {box,x,y}=await corner(page,0)
     await hold(page,x,y,{dx:60})
     assert((await find(page,objects)).width>box.width+50)
-    assert.match(await page.locator('#objectHandle .space-size').textContent(),/ in wide$/)
+    assert.match(await page.locator('.page-tools > .space-size').textContent(),/ in wide$/)
     await page.keyboard.press('Escape')
     await frames(page)
     await page.mouse.up()

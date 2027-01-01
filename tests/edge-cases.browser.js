@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {setPartMarks} from './item-controls.js'
 
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
@@ -98,7 +99,8 @@ tests.push(
     await marks.fill('5')
     await page.locator('#subquestionQuick').click()
     await page.keyboard.type('Part')
-    await marks.fill('1.5')
+    await setPartMarks(page,'a)','1.5')
+    assert.equal(await marks.inputValue(),'5')
     assert.equal(await total.textContent(),'5 marks')
     await page.locator('#printBtn').click()
     await page.locator('#reviewPrint:not([disabled])').waitFor()

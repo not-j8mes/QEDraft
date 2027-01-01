@@ -13,7 +13,7 @@ export function prepareGraphic(spec) {
   })
 }
 const parseFunction=source=>engine.parse(source.slice(0,180).replace(/(?<![a-zA-Z\\])(sin|cos|tan|log|ln|sqrt|exp)(?=\s*\()/g,'\\$1'))
-export const graphicKinds = ['Coordinate plane', 'Function graph', 'Graph paper', 'Number line', 'Triangle', 'Circle', 'Rectangle', 'Polygon', 'Angle', 'Arrow', 'Dashed line']
+export const graphicKinds = ['Coordinate plane', 'Blank axes', 'Function graph', 'Graph paper', 'Number line', 'Triangle', 'Circle', 'Rectangle', 'Polygon', 'Angle', 'Arrow', 'Dashed line']
 export const graphicDefaults = {
   kind: graphicKinds[0], width: 340, height: 230, xmin: -5, xmax: 5, ymin: -5, ymax: 5,
   step: 1, xLabel: 'x', yLabel: 'y', label: '', dimensions: '', expression: 'x^2', sides: 5, angle: 45,
@@ -58,6 +58,21 @@ export function functionSampler(source,min,max) {
       return im===0 && Number.isFinite(re) && re>=min && re<=max ? re : null
     } catch {return null}
   }
+}
+// The editor, print preview and Word export can draw the same curve at different sizes.
+// Cache only numerical samples so every drawing gets its own SVG and coordinate transform.
+const curves=new Map()
+function curvePoints({expression,xmin,xmax,ymin,ymax}) {
+  const key=JSON.stringify([expression,xmin,xmax,ymin,ymax])
+  if (curves.has(key)) return curves.get(key)
+  const sample=functionSampler(expression,ymin,ymax)
+  const points=Array.from({length:181},(_,i)=>{
+    const x=xmin+(xmax-xmin)*i/180
+    return [x,sample(x)]
+  })
+  if (curves.size>=16) curves.delete(curves.keys().next().value)
+  curves.set(key,points)
+  return points
 }
 export function drawGraphic(spec) {
   const {kind,width:w,height:h,xmin,xmax,ymin,ymax,step} = spec
@@ -109,17 +124,26 @@ export function drawGraphic(spec) {
       label(right+10,axisY+4,spec.xLabel)
     }
     if (kind === 'Function graph') {
-      const sample = functionSampler(spec.expression,ymin,ymax)
       let d = '', previous = null
-      for (let i=0;i<=180;i++) {
-        const x=xmin+(xmax-xmin)*i/180
-        const y=sample(x)
+      for (const [x,y] of curvePoints(spec)) {
         if (y===null) { previous=null; continue }
         d += `${previous === null || Math.abs(y-previous)>(ymax-ymin)*.45 ? 'M' : 'L'}${X(x).toFixed(2)} ${Y(y).toFixed(2)} `
         previous=y
       }
       path(d,{'stroke-width':1.8})
     }
+  } else if (kind === 'Blank axes') {
+    // Only the two lines, for students to draw on. They use the whole box, less the room for their names.
+    const right=w-(spec.xLabel?16:3), top=(spec.label?18:3)+(spec.yLabel?12:0), bottom=h-(spec.dimensions?18:3)
+    const cx=w/2, cy=(top+bottom)/2
+    line(3,cy,right,cy)
+    line(cx,top,cx,bottom)
+    arrow(right,cy,0)
+    arrow(3,cy,Math.PI)
+    arrow(cx,top,-Math.PI/2)
+    arrow(cx,bottom,Math.PI/2)
+    if (spec.xLabel) label(right+8,cy+4,spec.xLabel)
+    if (spec.yLabel) label(cx,top-4,spec.yLabel)
   } else {
     const cx=w/2, cy=h/2, r=Math.min(w*.34,h*.34)
     if (kind === 'Circle') add('circle',{cx,cy,r,fill:'none',stroke:'#000','stroke-width':1.4})

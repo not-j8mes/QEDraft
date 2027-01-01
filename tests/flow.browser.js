@@ -70,7 +70,7 @@ const checks={
     await page.keyboard.type('What is 6 × 7?')
     assert(await tabTo(page,'questionMarks','Shift+Tab',6))
     await page.keyboard.type('2')
-    assert(await tabTo(page,'addQuestion','Tab',10))
+    assert(await tabTo(page,'addQuestion','Tab',12))
     // The same places by shortcut. Enter in Marks goes back to the prompt.
     await editor(page).focus()
     await press(page,'ControlOrMeta+Alt+m')
@@ -78,9 +78,10 @@ const checks={
     assert.equal(await page.evaluate(()=>getSelection().toString()),'2')
     await press(page,'Enter')
     assert.equal(await focused(page),'editor')
-    await tabTo(page,'work','Tab',4)
-    await page.keyboard.type('One')
-    assert.equal(await page.locator('[name=work] option:checked').textContent(),'One line')
+    // The answer space is the next stop after the prompt, and its menu opens on the kind there is.
+    await tabTo(page,'Answer space: None','Tab',2)
+    await press(page,'Enter','ArrowDown','Enter')
+    assert.equal(await focused(page),'Answer space: One line')
     await press(page,'ControlOrMeta+Alt+m','ControlOrMeta+Alt+q')
     assert.equal(await focused(page),'editor')
     await page.keyboard.type('Show how you worked it out')
@@ -629,8 +630,9 @@ const checks={
     const page=await start(file('Help',[],[question('Beta'),question('Gamma')]))
     const open=()=>page.evaluate(()=>document.querySelector('#guideButton').click())
     const before=(await stored(page)).updated
-    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','work'],['How do I give a question more room?','spaceHandle'],
-      ['Where do I keep my own answers?','answerToggle'],['How do I move a question?','Beta'],['Why does the total change by itself?','linked']]) {
+    for (const [heading,target] of [['How do I write a fraction?','Fraction'],['How do I add a part?','subquestionQuick'],['How do I add answer lines?','Answer space: None'],['How do I give a question more room?','spaceHandle'],
+      ['How do I type a symbol such as θ or °?','moreMath'],['How do I add a line to write on, or empty axes?','insertMenuToggle'],
+      ['How do I move a question?','Beta'],['Why does the total change by itself?','linked']]) {
       await open()
       await page.locator('#modalBody').getByRole('button',{name:heading}).click()
       await page.waitForFunction(()=>!document.querySelector('dialog[open]'))

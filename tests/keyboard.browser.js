@@ -75,11 +75,15 @@ try {
     },
     async()=>{ // Menus
       const page=await start(),menu=page.locator('#fileBtn + .menu-pop')
+      const closed=async()=>{
+        assert.equal(await page.locator('#fileBtn').getAttribute('aria-expanded'),'false')
+        await menu.waitFor({state:'hidden',timeout:1000})
+      }
       await page.locator('#fileBtn').focus()
       await page.keyboard.press('Enter')
       assert(await menu.isVisible())
       await page.keyboard.press('Escape')
-      assert.equal(await menu.isVisible(),false)
+      await closed()
       assert.equal(await focused(page),'fileBtn')
       await page.keyboard.press('ArrowDown')
       assert.equal(await focused(page),'New test')
@@ -95,10 +99,10 @@ try {
       assert.equal(await focused(page),'fileBtn')
       await page.keyboard.press('Enter')
       await page.keyboard.press('Shift+Tab')
-      assert.equal(await menu.isVisible(),false)
+      await closed()
       await page.locator('#exportBtn + .menu-pop [data-action=exportWord]').evaluate(node=>node.disabled=true)
       await page.locator('#exportBtn').focus()
-      for (const label of ['PDF…','QEDraft file','Teacher answer key…','PDF…']) {
+      for (const label of ['PDF…','QEDraft file','PDF…']) {
         await page.keyboard.press('ArrowDown')
         assert.equal(await focused(page),label)
       }
@@ -108,7 +112,7 @@ try {
       await page.locator('#editor .ProseMirror').click()
       await page.locator('#fileBtn').click()
       await page.keyboard.press('Escape')
-      assert.equal(await menu.isVisible(),false)
+      await closed()
       assert.equal(await focused(page),'editor')
       await page.close()
     },

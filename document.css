@@ -70,6 +70,9 @@
   justify-content: space-between;
   align-items: center;
 }
+/* The caret placeholders of the editor are not on paper. In the page being laid out they would let a line end in
+   other places than it does in print. */
+#printEditor .ProseMirror-separator { display: none !important; }
 /* Editor caret placeholders must not participate in printed flex spacing. */
 .question-content > :is([data-assessment-part="marked-equation"],[data-assessment-part="display-equation"]):has(> .mark-right) > :is(.ProseMirror-trailingBreak, .ProseMirror-separator) {
   display: none !important;
@@ -77,6 +80,16 @@
 [data-assessment-part="display-equation"] > .equation-inline { margin-inline: auto; }
 [data-assessment-part="display-equation"] { margin-block: var(--math-gap, 5px) !important; }
 .mark, .total { font-variant-numeric: tabular-nums; }
+.mark { font-weight: var(--mark-weight, inherit); }
+.question-label { font-weight: var(--number-weight, inherit); }
+
+/* A line to write on in a sentence. The last one reaches the edge of its line: it is drawn far too long, and the
+   paragraph cuts it off. */
+.answer-blank { display: inline-block; position: relative; width: 1.5in; max-width: 100%; height: 1em; vertical-align: baseline; border-bottom: 1px solid #000; }
+.answer-blank[data-to-edge] { width: 1in; border-bottom-color: transparent; }
+.answer-blank[data-to-edge]::after { content: ""; position: absolute; left: 0; bottom: -1px; width: 20in; border-bottom: 1px solid #000; }
+:is(p, h1, h2, h3):has(> .answer-blank) { overflow-x: clip; }
+:is(p, h1, h2, h3):has(> .answer-blank) > .mark-right { position: relative; z-index: 1; margin-left: 0; padding-left: .65em; background: #fff; }
 :is(#printEditor,.print-content) :is(.equation-inline,.equation-block) > .ML__latex { font-size: var(--math-scale, 1.12em); }
 :is(.equation-inline,.equation-block) .ML__base { max-width: 100%; }
 [data-assessment-part="title"] { margin-bottom: var(--title-line-gap, 3px) !important; }
@@ -120,6 +133,7 @@
 .document img[data-position="Center"], .print-content img[data-position="Center"] { align-self: center; display: block; margin-inline: auto; }
 .document img[data-position="Right"], .print-content img[data-position="Right"] { align-self: flex-end; display: block; margin-left: auto; }
 .document table, .print-content table { border-collapse: collapse; table-layout: fixed; margin: 6px 0; max-width: 100%; }
+:is(.document, .print-content) table[data-full-width] { width: 100% !important; }
 .document td, .document th, .print-content td, .print-content th { border: 1px solid #888; padding: 5px; position: relative; vertical-align: top; min-width: 30px; }
 .ProseMirror .tableWrapper { overflow-x: auto; }
 .print-content .tableWrapper { overflow: visible; }

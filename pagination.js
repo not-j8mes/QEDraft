@@ -28,6 +28,8 @@ function containsPageBreak(node) {
 }
 const pixels=value=>parseFloat(value)||0
 const size=block=>block.before+block.height+block.after
+// The space under the last thing on a page is not printed, so it does not have to fit.
+const ink=block=>block.before+block.height
 const withoutGaps=element=>{
   const clone=element.cloneNode(true)
   clone.querySelectorAll('.pagination-gap').forEach(gap=>gap.remove())
@@ -97,6 +99,15 @@ function cleanPrintClone(clone,pageIndex) {
   return clone
 }
 
+// Drops the space under the last thing on a page. In print it would make the page taller than its paper, and the rest
+// of it would come out on a sheet of its own.
+function trimEnd(body) {
+  let last=body.lastElementChild
+  while (last) {
+    last.style.marginBottom='0'
+    last=last.matches('.question') ? last.querySelector(':scope > .question-content').lastElementChild : last.matches('.assessment-group') ? last.lastElementChild : null
+  }
+}
 // Which questions each page shows, in reading order with the questions that hold them, and which of those began on
 // an earlier page. A row of side-by-side parts counts as split only when pieces of it are really on two pages.
 function describePages(frames) {
@@ -140,9 +151,11 @@ function ownPlace(element,selector) {
  * @param {(layout:any)=>void} changed Called after the pages are laid out, and when another page comes into view.
  */
 export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),changed=()=>{}) {
+  // Main questions that did not fit, and by how much: `page` is where one would have begun.
+  let shorts=[]
   let frames=[], lastLayout='', frameId=0
-  /** @type {{revision:number,currentPage:number,pageCount:number,pages:any[],fits:any[]}} */
-  let snapshot=Object.freeze({revision:0,currentPage:1,pageCount:1,pages:[],fits:[]}),measured=null,signed=''
+  /** @type {{revision:number,currentPage:number,pageCount:number,pages:any[],fits:any[],shorts:{questionId:string,page:number,short:number,tall:boolean}[]}} */
+  let snapshot=Object.freeze({revision:0,currentPage:1,pageCount:1,pages:[],fits:[],shorts:[]}),measured=null,signed=''
   let activeLayout={gaps:[],wide:[]}
   let width=816,height=1056,bodyTop=72,bodyBottom=72
   let running=runningSettings(getPage())
@@ -231,7 +244,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     const revision=snapshot.revision+(doc===measured&&signature===signed?0:1)
     measured=doc
     signed=signature
-    snapshot=Object.freeze({revision,currentPage:Math.min(snapshot.currentPage,frames.length),pageCount:frames.length,pages,fits})
+    snapshot=Object.freeze({revision,currentPage:Math.min(snapshot.currentPage,frames.length),pageCount:frames.length,pages,fits,shorts})
     const before=snapshot
     updateStatus()
     if (snapshot===before) changed(snapshot)
@@ -290,6 +303,12 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     let used=0
     let pendingBreak=false
     const wrappers=[]
+    const missed=[]
+    // Called where a main question is about to leave a page, or is taller than one.
+    function miss(block,short,tall=false) {
+      const {type,attrs}=block.node
+      if (type.name==='question' && attrs.level===1 && attrs.keep && !wrappers.length) missed.push({questionId:attrs.qeId,page:nextFrames.length,short,tall})
+    }
     function advance(pos,kind='block',columns=0) {
       // Move an unopened question as a unit so its label travels with its first line.
       const unopened=wrappers.find(wrapper=>wrapper.kind==='question' && !wrapper.started && pos>wrapper.block.pos)
@@ -566,7 +585,8 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
       if (pendingBreak) advance(block.pos,breakKind)
       if (type==='pageBreak') {pendingBreak=true;return}
       const height=size(block)
-      const oversized=height>pageBody+.5
+      const oversized=ink(block)>pageBody+.5
+      if (oversized) miss(block,ink(block)-pageBody,true)
       if (type==='columns' && (oversized || readChildren(block.node,block.pos+1).some(child=>child.node.type.name==='pageBreak' || widePositions.has(child.pos)))) {
         splitColumns(block,breakKind)
         return
@@ -576,14 +596,17 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
         return
       }
       if ((type==='question' || type==='assessmentGroup' || type==='subquestionCell') && (oversized || containsPageBreak(block.node) ||
-          (type==='question' && !block.node.attrs.keep && used>0 && used+height>pageBody+.5 && block.node.childCount>1))) {
+          (type==='question' && !block.node.attrs.keep && used>0 && used+ink(block)>pageBody+.5 && block.node.childCount>1))) {
         within(block,type,breakKind,()=>placeChildren(readChildren(block.node,block.pos+1),'block'))
         return
       }
       if (oversized && type==='workingSpace') {splitWork(block,breakKind);return}
       if (oversized && type==='table' && splitTable(block,breakKind)) return
       if (oversized && splitText(block,breakKind)) return
-      if (used>0 && used+height>pageBody+.5) advance(block.pos,breakKind)
+      if (used>0 && used+ink(block)>pageBody+.5) {
+        miss(block,used+ink(block)-pageBody)
+        advance(block.pos,breakKind)
+      }
       append({block,kind:'whole'})
       used+=height
     }
@@ -599,7 +622,11 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
           groupSize+=size(next)
           nextIndex++
         }
-        if (used>0 && groupSize<=pageBody && used+groupSize>pageBody+.5) advance(block.pos,breakKind)
+        const groupInk=groupSize-blocks[nextIndex].after
+        if (used>0 && groupInk<=pageBody && used+groupInk>pageBody+.5) {
+          miss(block,used+groupInk-pageBody)
+          advance(block.pos,breakKind)
+        }
         place(block,breakKind)
       }
     }
@@ -610,6 +637,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     measureRoot.replaceChildren()
 
     frames=nextFrames
+    shorts=missed
     const nextLayout={gaps,wide}
     const signature=JSON.stringify(nextLayout)
     if (signature!==lastLayout || root.querySelectorAll('.pagination-gap').length!==gaps.length) {
@@ -643,6 +671,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     body.className='print-content'
     body.style.tabSize=getPage().tab+'px'
     body.append(...fragments.map((fragment,part)=>cleanPrintClone(renderFragment(fragment),`${surface}-${index}-${part}`)))
+    trimEnd(body)
     return body
   }
   function renderPrint() {

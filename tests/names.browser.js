@@ -14,11 +14,25 @@ try {
   await editor.fill('What is 6 × 7?')
   const name=page.locator('#docName'),notice=page.locator('#appNotice'),printed=()=>page.locator('#printEditor').textContent()
   assert.match(await page.title(),/^Untitled test/)
+  const note=page.locator('.title-match')
   const setTitle=async title=>{
-    await page.locator('#startTitle').click()
-    await page.locator('#modalBody [name=title]').fill(title)
-    await page.locator('#modalApply').click()
+    if (!await note.count()) await page.locator('#assessmentSettings').click()
+    await page.getByLabel('Test title text',{exact:true}).fill(title)
   }
+  // A first title never replaces a name the teacher chose.
+  const other=await browser.newPage()
+  await other.goto(process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/')
+  await other.locator('#editor .ProseMirror').fill('What is 6 × 8?')
+  await other.locator('#docName').fill('Period 1 quiz')
+  await other.locator('#docName').press('Enter')
+  await other.locator('#startTitle').click()
+  await other.locator('#modalBody [name=title]').fill('Eights')
+  await other.locator('#modalApply').click()
+  assert.equal(await other.locator('#docName').inputValue(),'Period 1 quiz')
+  assert.match(await other.locator('#printEditor').textContent(),/Eights/)
+  await other.locator('#appNotice').getByRole('button',{name:'Rename it to match'}).click()
+  assert.equal(await other.locator('#docName').inputValue(),'Eights')
+  await other.close()
   // Naming a test that has no printed title offers to print it, and changes nothing until asked.
   await name.fill('Friday quiz')
   assert.equal(await page.title(),'Friday quiz')
@@ -27,7 +41,7 @@ try {
   assert.doesNotMatch(await printed(),/Friday quiz/)
   await notice.getByRole('button',{name:'Print it as the title'}).click()
   assert.match(await printed(),/Friday quiz/)
-  assert.equal(await page.locator('#startTitle').textContent(),'Edit title')
+  assert.equal(await page.locator('#startTitle').isVisible(),false,'it is only offered while there is none')
   // Renaming leaves the printed title alone but says so.
   await name.fill('Period 2 quiz')
   await name.press('Enter')
@@ -37,12 +51,14 @@ try {
   await setTitle('Multiplication quiz')
   assert.equal(await name.inputValue(),'Period 2 quiz')
   assert.match(await printed(),/Multiplication quiz/)
-  await notice.getByRole('button',{name:'Rename it to match'}).click()
+  await note.getByRole('button',{name:'Rename the test to match'}).click()
   assert.equal(await name.inputValue(),'Multiplication quiz')
   assert.equal(await page.title(),'Multiplication quiz')
-  // Names that already match stay matched.
+  // Undo and redo take the title and the name along.
   await setTitle('Times tables')
+  await note.getByRole('button',{name:'Rename the test to match'}).click()
   assert.equal(await name.inputValue(),'Times tables')
+  await page.locator('#backToQuestion').click()
   await editor.click()
   await page.keyboard.press('ControlOrMeta+z')
   await page.keyboard.press('ControlOrMeta+z')
@@ -52,7 +68,6 @@ try {
   assert.equal(await page.title(),'Times tables')
   // Title settings keep the offer visible for as long as the names differ.
   await page.locator('#assessmentSettings').click()
-  const note=page.locator('.title-match')
   assert.equal(await note.isVisible(),false)
   await page.getByLabel('Test title text',{exact:true}).fill('Times tables A')
   await note.waitFor()

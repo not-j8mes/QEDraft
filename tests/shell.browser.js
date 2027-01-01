@@ -123,6 +123,34 @@ try {
     async()=>{ // Dividers reach both ends, survive a narrower window and reload, and reset
       const page=await start({viewport:{width:1366,height:800}})
       await page.locator('#previewToggle').click()
+      // Each one shows a thin line while the pointer is somewhere else, in another colour under the pointer.
+      const lines=()=>page.evaluate(()=>[...document.querySelectorAll('.panel-resize')].map(node=>{
+        const {opacity,width,height,backgroundColor}=getComputedStyle(node,'::after')
+        return {shown:node.checkVisibility()&&opacity==='1',width:parseFloat(width),height:parseFloat(height),color:backgroundColor}
+      }))
+      await page.mouse.move(5,5)
+      const rest=await lines()
+      for (const line of rest) assert(line.shown && line.width===2 && line.height===28,JSON.stringify(rest))
+      // It can be picked up anywhere along the gap and a little beside it, and shows that it is held until it is let go,
+      // also when the pointer has gone further than the panel can.
+      for (const [name,index,edge] of [['Resize sidebar',0,-3],['Resize sidebar',0,14],['Resize printed page',1,-3],['Resize printed page',1,17]]) {
+        const before=await widths(page),gap=await page.getByRole('separator',{name}).boundingBox()
+        const y=edge<0?gap.y+3:gap.y+gap.height-3
+        await page.mouse.move(gap.x+edge,y)
+        const under=await lines()
+        assert(under[index].color!==rest[index].color && under[1-index].color===rest[1-index].color,`${name} ${edge}: ${JSON.stringify(under)}`)
+        await page.mouse.down()
+        await page.mouse.move(gap.x+edge+(index?900:-900),y,{steps:4})
+        const held=await lines(),panel=index?'preview':'outline'
+        assert(held[index].height>rest[index].height && held[index].color===under[index].color,`${name} ${edge}: ${JSON.stringify(held)}`)
+        const narrow=await widths(page)
+        assert(Math.abs(narrow[panel]-narrow.reported[index][1])<=1,`${name} stops at its narrowest`)
+        await page.mouse.move(gap.x+edge,y,{steps:4})
+        await page.mouse.up()
+        assert(Math.abs((await widths(page))[panel]-before[panel])<=1,`${name} comes back`)
+        await page.mouse.move(5,5)
+        assert.deepEqual(await lines(),rest)
+      }
       const check=async()=>{
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
         const {outline,preview,editor,reported}=await widths(page)

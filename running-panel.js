@@ -1,6 +1,6 @@
 import {$,element,option,control,explainInvalid,onListChange,plainMessage,showOption} from './dom.js'
 import {fonts} from './model.js'
-import {cleanRunning,createRunningEditor,customRunningCells,runningKeys,runningPositions,runningRegion,runningSettings,withNumbers} from './running.js'
+import {cleanRunning,createRunningEditor,customRunningCells,runningKeys,runningPositions,runningRegion,runningSettings,runningStyle,withNumbers} from './running.js'
 
 // Edits page headers and footers. Mounting returns a function that releases the editors and listeners.
 export function createRunningPanel({getDocument,getPaginator,runningFields,pageChanged,onLayout}) {
@@ -13,6 +13,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     let focused=null,focusedKey=runningKeys.includes(key)?key:'header',focusedIndex=0
     let first=String(key).startsWith('first')
     const currentKey=region=>first?'first'+region[0].toUpperCase()+region.slice(1):region
+    const lineKey=region=>currentKey(region)+'Divider'
     const activeEditor=()=>focused||editors.get(`${currentKey('header')}:0`)
     function switchControl(name,label,checked) {
       const box=control({key:name,label,type:'checkbox',value:checked})
@@ -45,7 +46,8 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     const dividerModes={}
     for(const region of ['header','footer']) {
       const select=element('select');select.setAttribute('aria-label',`${region[0].toUpperCase()+region.slice(1)} line on selected page`);select.name=`override${region[0].toUpperCase()+region.slice(1)}Divider`;select.dataset.pageDivider=region
-      select.append(option(`Same line as other pages`,'inherit'),option(`No line`,'hidden'),option(region==='header'?'Line under the header':'Line above the footer','custom'))
+      const line=region==='header'?'under the header':'above the footer'
+      select.append(option(`Line ${line}: same as other pages`,'inherit'),option(`No line ${line}`,'hidden'),option(`Line ${line}`,'custom'))
       dividerModes[region]=select
     }
     // These only do something once a page is chosen.
@@ -92,14 +94,39 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     const fontSelect=element('select')
     fontSelect.name='runningFont'
     fontSelect.setAttribute('aria-label','Header and footer font')
-    fontSelect.append(...fonts.map(name=>option(name)))
+    fontSelect.append(option('Same as the test','test'),...fonts.map(name=>option(name)))
     const sizeSelect=element('select')
     sizeSelect.name='runningSize'
     sizeSelect.setAttribute('aria-label','Header and footer text size')
     sizeSelect.append(...['8','9','10','11','12','14','16','18','24','36'].map(size=>option(size+' pt',size)))
     const styled=stepping=>stepping?activeEditor()?.chain():activeEditor()?.chain().focus()
-    onListChange(fontSelect,(font,stepping)=>styled(stepping)?.setFontFamily(font).run())
-    onListChange(sizeSelect,(size,stepping)=>styled(stepping)?.setFontSize(size+'pt').run())
+    // Selected words change on their own. With nothing selected, all of the header and footer changes.
+    const restyle=(key,value,mark)=>{
+      config[key]=value
+      for (const item of editors.values()) item.chain().command(({tr,state})=>{
+        state.doc.descendants((node,pos)=>{
+          const old=node.marks.find(({type})=>type.name==='textStyle')
+          if (!old?.attrs[mark]) return
+          tr.removeMark(pos,pos+node.nodeSize,old.type)
+          const attrs={...old.attrs,[mark]:null}
+          if (Object.values(attrs).some(Boolean)) tr.addMark(pos,pos+node.nodeSize,old.type.create(attrs))
+        })
+        return true
+      }).run()
+      showStyle();savePanel();refresh();renderMini()
+    }
+    const selecting=()=>activeEditor()?.state.selection.empty===false
+    const showStyle=()=>{
+      const {fontFamily='Arial, sans-serif',fontSize='9pt'}=runningStyle(config)
+      content.style.setProperty('--running-font',fontFamily)
+      content.style.setProperty('--running-size',fontSize)
+    }
+    onListChange(fontSelect,(font,stepping)=>{
+      if (!selecting()) return restyle('font',font,'fontFamily')
+      if (font==='test') styled(stepping).unsetFontFamily().run()
+      else styled(stepping).setFontFamily(font).run()
+    })
+    onListChange(sizeSelect,(size,stepping)=>selecting() ? styled(stepping).setFontSize(size+'pt').run() : restyle('size',Number(size),'fontSize'))
     tools.append(fontSelect,sizeSelect)
     const styles=element('div','running-text-styles')
     styles.setAttribute('role','group')
@@ -152,8 +179,8 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       if (!active) return
       for (const [button,mark] of buttons) button.setAttribute('aria-pressed',String(active.isActive(mark)))
       const attrs=active.getAttributes('textStyle')
-      const font=attrs.fontFamily||'Arial'
-      let size=parseFloat(attrs.fontSize)||9
+      const font=attrs.fontFamily||config.font||'Arial'
+      let size=parseFloat(attrs.fontSize)||config.size||9
       if (attrs.fontSize?.endsWith('px')) size*=.75
       if (document.activeElement!==fontSelect) showOption(fontSelect,font)
       if (document.activeElement!==sizeSelect) showOption(sizeSelect,String(size),size+' pt')
@@ -272,18 +299,28 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
       const region=focusedKey.toLowerCase().includes('footer')?'footer':'header'
       focusedKey=currentKey(region)
       focused=editors.get(`${focusedKey}:${focusedIndex}`)
+      for (const region of ['header','footer']) content.querySelector(`[name=${region}Divider]`).checked=config[lineKey(region)]===true
       refresh();renderMini()
       if (focus) focused?.commands.focus('end')
     }
     different.querySelector('input').onchange=()=>{
       config.differentFirst=different.querySelector('input').checked
+      if (config.differentFirst) startFirstPage()
       showPage(config.differentFirst)
       savePanel()
+    }
+    // A first page of its own starts without the header, but it keeps its page number.
+    function startFirstPage() {
+      const blank=region=>[0,1,2].every(index=>editors.get(`${region}:${index}`).isEmpty)
+      if (!blank('firstHeader') || !blank('firstFooter')) return
+      for (let index=0;index<3;index++) editors.get('firstFooter:'+index).commands.setContent(editors.get('footer:'+index).getJSON(),{emitUpdate:false})
+      config.firstHeaderDivider=false
+      config.firstFooterDivider=config.footerDivider===true
     }
     function apply(form) {
       collect()
       const values={...config,differentFirst:form.has('differentFirst'),headerDistance:Number(form.get('headerDistance'))*96,footerDistance:Number(form.get('footerDistance'))*96,
-        headerDivider:form.has('headerDivider'),footerDivider:form.has('footerDivider')}
+        [lineKey('header')]:form.has('headerDivider'),[lineKey('footer')]:form.has('footerDivider')}
       if(form.get('overridePage')!=='all') {
         const pageKey=form.get('overridePage'),prior={...(config.pageOverrides?.[pageKey]||{})}
         for(const region of ['header','footer']) {
@@ -326,7 +363,11 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     }
     function syncOverrideControls() {
       const selected=pageOverride.value,override=config.pageOverrides?.[selected]||{}
-      pageChoices.hidden=selected==='all'
+      const everyPage=selected==='all'
+      pageChoices.hidden=everyPage
+      // What is below changes every page, so it is put away while one page is chosen.
+      for (const part of [different,tools,variables,...content.querySelectorAll('.running-section')]) part.hidden=!everyPage
+      tabs.hidden=!everyPage || !config.differentFirst
       overrideHint.textContent=`These choices change page ${selected} only.`
       for(const region of ['header','footer']) overrideModes[region].value=override[region]||'inherit'
       for(const region of ['header','footer']) dividerModes[region].value=override[region+'DividerMode']||override.divider||'inherit'
@@ -357,6 +398,7 @@ export function createRunningPanel({getDocument,getPaginator,runningFields,pageC
     }
     $('sheets').addEventListener('click',choosePage)
     syncOverrideControls()
+    showStyle()
     showPage(first)
     activeEditor()?.commands.focus('end')
     const stopLayout=onLayout(()=>{listPages();renderMini()})

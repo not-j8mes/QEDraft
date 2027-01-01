@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {chooseSpace,itemBar,openSettings,partBar,writingAt} from './item-controls.js'
 
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
@@ -185,22 +186,40 @@ const checks={
     assert.deepEqual(first.filter(item=>/high/.test(item)).length,6)
     assert.equal(first.indexOf('new page'),first.indexOf('Part 3')-1)
     assert.deepEqual(first,await printed(0))
-    // A change in the settings shows on both sides at once.
-    await page.locator('.part-answer-space:visible').nth(1).click()
-    await page.getByRole('button',{name:'More space'}).click()
+    // A change under a part shows on both sides at once, without opening anything.
+    const part=partBar(page,'b)')
+    await part.hover()
+    await part.getByRole('button',{name:'More space'}).click()
     const taller=await writing()
     assert.notDeepEqual(taller,first)
     assert.deepEqual(taller,await printed(0))
-    await page.locator('#propertyFields [name=work]').selectOption('None')
+    await chooseSpace(page,'None',part)
     assert.equal((await writing()).filter(item=>/high/.test(item)).length,5)
     assert.deepEqual(await writing(),await printed(0))
-    // Pressing the drawing goes to its settings.
+    // The same button gives it space again, keeps the focus, and is one step to undo.
+    const space=part.locator('.space-kind')
+    assert.equal(await space.getAttribute('aria-label'),'Answer space: None')
+    await chooseSpace(page,'Lined space',part)
+    assert.deepEqual(await writing(),first)
+    assert.deepEqual(await writing(),await printed(0))
+    assert.equal(await space.getAttribute('aria-label'),'Answer space: Lined space')
+    assert.equal(await space.evaluate(node=>node===document.activeElement),true)
+    await page.locator('[data-cmd=undo]').click()
+    assert.equal(await space.getAttribute('aria-label'),'Answer space: None')
+    // What the controls are for shows on the panel: the part they are under, or the whole question.
+    const scope=()=>itemBar(page).locator('.item-scope:visible').allTextContents()
+    assert.equal(await writingAt(page),'Question 1, part b')
+    assert.deepEqual(await scope(),[])
+    // Pressing the drawing goes to its size.
     await page.locator('.answer-space:visible').first().click()
-    assert.equal(await page.evaluate(()=>document.activeElement.name),'work')
-    assert.equal(await page.locator('#propertyFields [name=work]').inputValue(),'Lined')
+    assert.deepEqual(await page.evaluate(()=>[document.activeElement.name,document.activeElement.value]),['lines','3'])
+    assert.equal(await writingAt(page),'Question 1')
+    assert.deepEqual(await scope(),['Whole question'])
     // With no directions of its own, a question's answer space comes after its parts.
     await page.locator('#nextQuestion').click()
     assert.deepEqual(await writing(),['First','Second','96 high, 4 drawn'])
+    assert.deepEqual(await scope(),['Whole question'])
+    assert.equal(await page.locator('#questionEditors > .item-block').count(),1,'its controls are there too')
     assert.deepEqual(await writing(),await printed(1))
     await editor(page).pressSequentially('Both')
     assert.deepEqual(await writing(),['Both','96 high, 4 drawn','First','Second'])
@@ -213,14 +232,13 @@ const checks={
       question(Array.from({length:60},(_,index)=>line('Tall '+index)))]))
     await showPage(page)
     const height=async()=>(await stored(page)).assessment.sections[0].questions[0].height
-    const said=page.locator('#answerSpaceNote')
+    const bar=itemBar(page)
     // A taller plane from a file prints at the limit, and is only rewritten once it is edited.
-    assert.equal(await said.textContent(),'Below the question · 6.77 in tall')
+    assert.equal(await bar.getByLabel('Height in inches').inputValue(),'6.77')
+    assert.equal(await page.locator('.answer-space:visible svg').count(),1)
+    await bar.getByRole('button',{name:'More space'}).click()
     assert.equal(await height(),760)
-    assert.equal(await page.locator('.answer-sample svg').count(),1)
-    await page.getByRole('button',{name:'More space'}).click()
-    assert.equal(await height(),650)
-    await page.getByRole('button',{name:'Less space'}).click()
+    await bar.getByRole('button',{name:'Less space'}).click()
     assert.equal(await height(),626)
     const box=await page.locator('#printEditor .diagram').boundingBox()
     await page.mouse.move(box.x+30,box.y+box.height-3);await page.mouse.down()
@@ -228,6 +246,7 @@ const checks={
     assert.equal(await height(),650)
     // Keeping a question together cannot help when it is taller than the page.
     await page.locator('[data-question]').nth(1).locator('.outline-select').click()
+    await openSettings(page)
     const hint=page.locator('#pageChoiceHint').getByText(/too tall for one page, so it continues on page \d/)
     await hint.waitFor()
     const next=await page.evaluate(()=>[...document.querySelectorAll('#sheets .sheet')].map((sheet,index)=>/Tall \d/.test(sheet.textContent)?index+1:0).filter(Boolean)[1])

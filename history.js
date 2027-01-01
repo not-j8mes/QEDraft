@@ -39,14 +39,19 @@ export function createHistory(read, restore) {
         const counted=new Set(next.pictures)
         let bytes=0
         let first=history.undo.length-1
-        for (;first>0;first--) {
+        for (;first>=0;first--) {
           const {content,pictures}=history.undo[first]
           bytes+=content.length*2
           for (const picture of pictures) if (!counted.has(picture)) {
             counted.add(picture)
             bytes+=String(picture).length
           }
-          if (bytes>12_000_000 || history.undo.length-first>=50) break
+          // Keep at least the most recent edit, even if it alone exceeds the budget.
+          if (bytes>12_000_000) {
+            first=Math.min(first+1,history.undo.length-1)
+            break
+          }
+          if (history.undo.length-first>=50) break
         }
         if (first>0) history.undo.splice(0,first)
       }
@@ -59,22 +64,15 @@ export function createHistory(read, restore) {
       const history=state(document)
       if (!same(read(document),history.current)) return
       const next={...history.current,selection}
-      if (history.current.selection!==selection) {
-        next.cursor=null
-        delete next.channel
-      }
+      if (history.current.selection!==selection) next.cursor=null
       history.current=next
       history.group=null
     },
-    // Remember where the cursor sits before the next edit, so undo can return there. A channel says which
-    // text of the question it is in, when that is not the prompt.
-    cursor(document,selection,cursor,channel) {
+    // Remember where the cursor sits before the next edit, so undo can return there.
+    cursor(document,selection,cursor) {
       const history=state(document)
       if (history.current.selection!==selection) return
-      const next={...history.current,cursor}
-      if (channel) next.channel=channel
-      else delete next.channel
-      history.current=next
+      history.current={...history.current,cursor}
     },
     can(document,direction) {return Boolean(state(document)[direction].length)},
     step(document,direction) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {existsSync,writeFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {chooseSpace,openSettings} from './item-controls.js'
 
 const binary=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||binary})
@@ -22,9 +23,9 @@ try {
   await editor.waitFor()
   await edit('Solve the quadratic.')
   await page.locator('#questionMarks').fill('6')
-  await page.locator('#propertyFields details.more-properties').evaluate(node=>{node.open=true})
+  await openSettings(page)
   await page.locator('#propertyFields [name=category]').selectOption('Thinking')
-  await page.locator('#propertyFields [name=work]').selectOption('Graph paper')
+  await chooseSpace(page,'Graph paper')
   await page.locator('#subquestionQuick').click()
   await edit('Find both roots.')
   await page.getByRole('button',{name:/marks for part a\)$/}).click()
@@ -76,7 +77,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('#sheets .header')?.textContent.includes('MCR3U Functions'))
   await page.locator('#backToQuestion').click()
   await outline.filter({hasText:'Sketch the graph.'}).locator('.outline-select').click()
-  await page.locator('#propertyFields details.more-properties').evaluate(node=>{node.open=true})
+  await openSettings(page)
   await page.locator('#propertyFields [name=breakBefore]').check()
   await page.waitForFunction(()=>document.querySelectorAll('#sheets .sheet').length>=2)
   await page.getByText('Checks before printing',{exact:true}).click()

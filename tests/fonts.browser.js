@@ -39,7 +39,7 @@ try {
   await page.locator('[data-assessment-editor=running]').click()
   await page.getByRole('textbox',{name:'Header left running text',exact:true}).click()
   assert.equal(await chosen('Header and footer font'),'Inter')
-  assert.deepEqual(await list('Header and footer font'),[...offered,'Inter'])
+  assert.deepEqual(await list('Header and footer font'),['Same as the test',...offered,'Inter'])
   await page.locator('#backToQuestion').click()
   await page.locator('#questionMarks').fill('3')
   await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).documents[0].assessment.sections[0].questions[0].marks===3,key)

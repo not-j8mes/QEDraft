@@ -1,5 +1,5 @@
 import {$,element} from './dom.js'
-import {formatMarks,markIssue,questionMarks} from './authoring.js'
+import {formatMarks,coveredParts,markIssue,questionMarks} from './authoring.js'
 import {emptyPrompt} from './review.js'
 import {renderMath,mathRuntime,loadMath} from './math-runtime.js'
 import {ChevronDown,ChevronRight,GripVertical,MoreHorizontal} from 'lucide'
@@ -130,6 +130,7 @@ export function renderOutline({
   const scroll=list.scrollTop
   const filter=outlineFilter.trim().toLowerCase()
   const focused=focusedControl(list)
+  const covered=coveredParts({sections:documentSections})
   // One section without a name needs no heading, and then nothing could open it again once it is closed.
   const headings=documentSections.length>1 || Boolean(documentSections[0]?.title?.trim())
   const sections=documentSections.flatMap(section=>{
@@ -196,9 +197,9 @@ export function renderOutline({
       grip.setAttribute('aria-hidden','true')
       grip.title='Drag to reorder'
       // A question nobody has written yet has nothing wrong with it.
-      const total=questionMarks(question).total,waiting=!total&&emptyPrompt(question)
+      const total=questionMarks(question).total,waiting=!total&&(emptyPrompt(question)||covered.has(question))
       const marks=element('small','',waiting?'':String(formatMarks(total)))
-      const issue=waiting?'':markIssue(question)
+      const issue=waiting?'':markIssue(question,covered.has(question))
       marks.title=waiting?'':issue||marks.textContent+' marks'
       marks.classList.toggle('mark-warning',Boolean(issue))
       const expand=element('button','outline-expand')

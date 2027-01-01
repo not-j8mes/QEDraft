@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {chromium} from 'playwright-core'
+import {itemBar,openSettings} from './item-controls.js'
 import {applyLayout} from './trig-layout.js'
 import {applyHeaders} from './trig-headers.js'
 const binary=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
@@ -25,8 +26,7 @@ try {
  for(let i=0;i<await roots.count();i++) {
    const row=roots.nth(i)
    await row.locator('.outline-select').click()
-   const options=page.locator('#propertyFields details.more-properties')
-   if (!(await options.evaluate(node=>node.open))) await options.locator('summary').click()
+   const options=await openSettings(page)
    const override=options.locator('[name=markOverride]')
    if (!(await override.isChecked())) await override.check()
    const level=await row.getAttribute('data-level')
@@ -52,7 +52,9 @@ try {
  await applyLayout(page)
  await mainRows.nth(1).locator('.outline-select').click()
  await page.locator('#editor .working-space').first().click()
- await page.locator('#selectionTools [name=height]').fill('1')
+ // The text ends with this space, so its size is under the part: four lines, or an inch.
+ const spaceSize=itemBar(page).locator('.space-amount input')
+ await spaceSize.fill(await spaceSize.getAttribute('name')==='lines'?'4':'1')
  await applyHeaders(page)
  const draftDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Save a copy',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="export"]').click(); const draft=await draftDownload
  await draft.saveAs(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`)

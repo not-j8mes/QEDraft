@@ -89,7 +89,13 @@
   /* Tools drawn over the white sheet. They are the same in both themes, because the sheet is. */
   --page-tool: #1d3962;
   --page-line: #2566b0;
+  --page-select: #6a97cf;
   --page-fill: rgba(37, 102, 176, .08);
+  --page-paper: #ffffff;
+  --page-ink: #4b5768;
+  --page-muted: #75818f;
+  --page-hover: #e9eef5;
+  --page-press: #dbe4ef;
 
   /* Status */
   --danger: #b91f2b;

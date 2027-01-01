@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {existsSync,writeFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {chooseSpace,openLayout,openSettings,setSpaceSize,writingAt} from './item-controls.js'
 
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
@@ -53,7 +54,7 @@ try {
   await secondPart.fill('Explain why the reciprocal is greater than one.')
   await prompt.fill('Use exact values and show your reasoning. Give reasons for each step.')
   await firstPart.press('End')
-  assert.equal(await page.locator('#selectedQuestion').textContent(),'Question 1, part a')
+  assert.equal(await writingAt(page),'Question 1, part a')
   assert.equal(await page.locator('#questionPosition').textContent(),'1 of 1')
   assert.match(await firstPart.textContent(),/Find the exact value/)
   assert.equal(await firstPart.locator('.equation-inline').count(),1)
@@ -62,11 +63,10 @@ try {
   await page.getByRole('button',{name:/marks for part b\)$/}).click()
   await page.getByRole('spinbutton',{name:'Marks for part b)',exact:true}).fill('3')
   await page.getByRole('spinbutton',{name:'Marks for part b)',exact:true}).press('Enter')
-  await page.locator('#propertyFields [name=work]').selectOption('Lined')
-  await page.locator('#propertyFields details').filter({hasText:'Custom size'}).evaluate(node=>{node.open=true})
-  await page.locator('#propertyFields [name=height]').fill('1.2')
+  await chooseSpace(page,'Lined space')
+  await setSpaceSize(page,5)
   await page.locator('#outlineItems .outline-select').filter({hasText:'Use exact values'}).click()
-  await page.locator('#subquestionLayout').click()
+  await openLayout(page)
   await page.getByRole('button',{name:'Two columns',exact:true}).click()
   await page.getByLabel('Lines between columns').check()
   await page.locator('#modalApply').click()
@@ -82,11 +82,10 @@ try {
   await addQuestion.click()
   await editor.fill('Model the height of a Ferris wheel over two rotations. Label the amplitude and period.')
   await page.locator('#questionMarks').fill('6')
-  await page.locator('#propertyFields .more-properties').evaluate(node=>{node.open=true})
+  await openSettings(page)
   await page.locator('#propertyFields [name=breakBefore]').check()
-  await page.locator('#propertyFields [name=work]').selectOption('Coordinate plane')
-  await page.locator('#propertyFields details').filter({hasText:'Custom size'}).evaluate(node=>{node.open=true})
-  await page.locator('#propertyFields [name=height]').fill('3')
+  await chooseSpace(page,'Coordinate plane')
+  await setSpaceSize(page,3)
   const diagram=await page.evaluate(()=>{
     const canvas=document.createElement('canvas')
     canvas.width=360

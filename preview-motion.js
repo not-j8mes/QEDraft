@@ -1,4 +1,4 @@
-// Opening or closing the printed page is one movement: the page slides at the right while the writing panel gives
+// The sidebar and printed page slide in from opposite sides while the writing panel gives
 // up, or takes back, the same room, so the gap between them never changes.
 //
 // Everything is laid out for where it will end before anything moves. The page is only shifted, so it is never
@@ -11,8 +11,8 @@ const lessMotion=matchMedia('(prefers-reduced-motion: reduce)')
 // What travels as one piece. A piece inside another goes with it.
 const piece='h2,button,select,label,p,#questionTrail,.mark-problem,.question-navigation,.quick-math,.menu-wrap,.insert-menu,.tool-group,.font-tools'
 const words='.header-action-label,.insert-label,.format-label'
-const indented='#questionEditors .question-part :is(.part-number,.question-document,.answer-space,.part-answer-space)'
-const block='#questionEditors > *,#teacherAnswer,#questionFooter,.setup-form > *'
+const indented='#questionEditors .part-number,#questionEditors .question-part > :is(.question-document,.item-block)'
+const block='#questionEditors > *,.setup-form > *'
 
 const box=node=>node.getBoundingClientRect()
 // Where a piece is. For a heading that is where its words are, without the slash in front of them.
@@ -70,9 +70,9 @@ let settled=Promise.resolve()
 /** Resolves once the page has arrived. */
 export const previewSettled=()=>settled
 
-/** Runs `change`, which opens or closes the page, and moves the panels from where they were to where they are now.
+/** Runs `change`, which toggles the sidebar or printed page, and moves the panels from where they were to where they are now.
  * Another call in the middle of a movement goes on from there. @param {HTMLElement} workspace @param {()=>void} change */
-export function movePreview(workspace,change) {
+export function moveWorkspace(workspace,change) {
   const panel=editorPanel(workspace),page=$('pdfPreview')
   // On a small screen the page covers the writing, and on a full one there is no writing to move.
   if (lessMotion.matches || !panel || !shown($('previewToggle'))) return change()
@@ -106,7 +106,7 @@ export function movePreview(workspace,change) {
   const open=workspace.dataset.preview==='shown'
   const rest=box(page).left
   const paper=(view,opacity)=>({visibility:'visible',opacity,right:rest-view.panel.right-separatorWidth+'px'})
-  play(page,paper(before,before.opacity),paper(after,open?1:0))
+  if (open || before.opacity) play(page,paper(before,before.opacity),paper(after,open?1:0))
 
   for (const [band,now] of after.bands) {
     const was=before.bands.get(band)

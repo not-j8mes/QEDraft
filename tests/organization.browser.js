@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {existsSync,readFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {openLayout,openSettings,writingAt} from './item-controls.js'
 
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
@@ -48,7 +49,7 @@ const drop=async(page,from,to,part)=>{
   const {width,height}=await target.boundingBox()
   await row(page,from).dragTo(target,{targetPosition:{x:width/2,y:height*part}})
 }
-const heading=async page=>[await page.locator('#questionTrail').textContent(),await page.locator('#selectedQuestion').textContent()]
+const heading=async page=>[await page.locator('#questionTrail').textContent(),await writingAt(page)]
 const type=async(page,text)=>{
   await page.waitForFunction(()=>document.activeElement?.closest('#editor'))
   await page.keyboard.type(text)
@@ -197,7 +198,7 @@ const checks={
     const page=await start(file)
     const weights=async()=>(await assessment(page)).sections[0].questions[0].subquestionLayout.weights
     await choose(page,'ALPHA')
-    await page.locator('#subquestionLayout').click()
+    await openLayout(page)
     const handle=page.locator('.layout-width-handle')
     const drag=async finish=>{
       const box=await handle.boundingBox()
@@ -248,29 +249,29 @@ const checks={
     assert.equal((await assessment(page)).sections[0].questions[1].start,0)
     await page.locator('#backToWriting').click()
     await choose(page,'BRAVO')
-    await page.locator('.more-properties summary').click()
+    await openSettings(page)
     await page.locator('[name=numberingChoice]').selectOption('custom')
     await page.locator('#propertyFields [name=format]').fill('%1.')
     await page.close()
   },
 }
 const wanted=process.env.QEDRAFT_CHECK
-// The marks field above the question and the one beside a part follow the same rules.
+// The marks field above the question and the one beside a part follow the same rules. `rest` is what the others add up to.
 const markFields={
-  header:page=>page.locator('#questionMarks'),
-  part:async page=>{
+  header:{text:'BRAVO',rest:14,find:sections=>sections[0].questions[1],open:page=>page.locator('#questionMarks')},
+  part:{text:'ALPHA TWO',rest:12,find:sections=>sections[0].questions[0].children[1],open:async page=>{
     const input=page.getByRole('spinbutton',{name:'Marks for part b)'})
     if (!await input.count()) await page.getByRole('button',{name:/marks for part b\)$/}).click()
     return input
-  },
+  }},
 }
-for (const [name,open] of Object.entries(markFields)) checks['marks in the '+name+' field']=async()=>{
+for (const [name,{text,rest,find,open}] of Object.entries(markFields)) checks['marks in the '+name+' field']=async()=>{
   const page=await start()
-  await choose(page,'ALPHA TWO')
-  const part=async()=>(await assessment(page)).sections[0].questions[0].children[1]
+  await choose(page,text)
+  const part=async()=>find((await assessment(page)).sections)
   const total=()=>page.locator('#marksStatus').textContent()
   assert.equal(await total(),'15 marks')
-  for (const [value,saved,shown] of /** @type {[string,number|null,string][]} */ ([['0.125',.125,'12.125 marks'],['0',0,'12 marks'],['',null,'12 marks'],['9999',9999,'10011 marks']])) {
+  for (const [value,saved,shown] of /** @type {[string,number|null,string][]} */ ([['0.125',.125,rest+'.125 marks'],['0',0,rest+' marks'],['',null,rest+' marks'],['9999',9999,rest+9999+' marks']])) {
     const field=await open(page)
     await field.fill(value)
     await field.press('Tab')
@@ -291,7 +292,7 @@ for (const [name,open] of Object.entries(markFields)) checks['marks in the '+nam
     assert.equal(await field.evaluate(node=>node===document.activeElement),true,'a wrong value can still be edited')
     assert.equal(await page.locator('.mark-problem').textContent(),'Enter a number from 0 to 9999.')
     assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute('aria-describedby')).textContent),'Enter a number from 0 to 9999.')
-    assert.equal(await total(),'15 marks')
+    assert.equal(await total(),rest+3+' marks')
     await field.press('Tab')
     assert.equal(await field.inputValue(),wrong)
     await page.getByRole('button',{name:'Revert'}).click()
@@ -378,7 +379,8 @@ checks['every total says where it comes from']=async()=>{
   assert.equal(await why.textContent(),'You set 6. The parts add up to 5.')
   assert.equal(await why.evaluate(node=>node.classList.contains('mark-warning')),false)
   await choose(page,'ALPHA TWO')
-  await marks.fill('5')
+  await page.getByRole('button',{name:'3 marks, edit marks for part b)'}).click()
+  await page.getByRole('spinbutton',{name:'Marks for part b)'}).fill('5')
   await choose(page,'ALPHA')
   await page.getByRole('button',{name:'Use 7 marks'}).click()
   assert.equal(await why.textContent(),'2 + 5 = 7 marks')
@@ -389,7 +391,7 @@ checks['every total says where it comes from']=async()=>{
   assert.equal((await assessment(page)).sections[0].questions[1].unmarked,true)
   await page.getByRole('button',{name:'Turn off No marks'}).click()
   assert.equal(await why.isVisible(),false)
-  await page.locator('.more-properties summary').click()
+  await openSettings(page)
   const none=page.locator('#propertyFields [name=unmarked]')
   assert(await none.isDisabled())
   assert.equal(await page.locator('#noMarksAdvice').textContent(),'To choose this, clear Marks first.')
@@ -407,7 +409,7 @@ checks['every total says where it comes from']=async()=>{
   assert.equal(await why.textContent(),'Not printed')
   assert.equal(await page.locator('#marksStatus').textContent(),'20 marks')
   await choose(page,'ALPHA')
-  await page.locator('.more-properties summary').click()
+  await openSettings(page)
   assert(await none.isDisabled())
   assert.equal(await page.locator('#noMarksAdvice').textContent(),'Choose this in each part instead.')
   await page.close()

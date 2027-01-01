@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {existsSync,writeFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {openLayout as arrange,openSettings} from './item-controls.js'
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
 try {
@@ -38,7 +39,7 @@ try {
   const rows=preview.locator('.subquestion-row')
   const outline=page.locator('#outlineItems')
   const select=name=>outline.getByRole('button',{name,exact:true}).click()
-  const openLayout=()=>page.locator('#subquestionLayout').click()
+  const openLayout=()=>arrange(page)
   const preset=name=>page.locator('.layout-presets').getByRole('button',{name,exact:true}).click()
   const done=()=>page.locator('#modalApply').click()
   const firstRowCounts=()=>rows.evaluateAll(elements=>elements.slice(0,4).map(row=>row.children.length))
@@ -95,6 +96,7 @@ try {
   assert.match(await rows.first().locator('.subquestion-cell').first().textContent(),/^a\).*BRAVO/s)
   await done()
   await select('CHARLIE ORCA')
+  await openSettings(page)
   await page.getByLabel('Part width').selectOption('full')
   await openLayout()
   await preset('Two columns')

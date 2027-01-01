@@ -28,7 +28,7 @@ export function isPristineQuestion(question) {
 }
 export const freshSection=(title='')=>({id:crypto.randomUUID(),title,questions:[]})
 export function cloneQuestion(question) {
-  const clone=migrateQuestionMarks({...copy(question),id:crypto.randomUUID(),children:[]})
+  const clone=migrateQuestionMarks(copy({...question,id:crypto.randomUUID(),children:[]}))
   clone.children=question.children.map(cloneQuestion)
   return clone
 }
@@ -146,14 +146,20 @@ function add(target,source) {
   for (const key of categories.slice(1)) target.categories[key]+=source.categories[key]
   return target
 }
-export function questionMarks(question) {
+// When composing a preview, collect each part's marks during the same traversal as the total.
+export function questionMarks(question,marksByQuestion=null) {
+  const marks=sumMarks(question,marksByQuestion)
+  marksByQuestion?.set(question,marks)
+  return marks
+}
+function sumMarks(question,marksByQuestion) {
   const subtotal=result()
   const allocations=question.children.length?[]:question.allocations||[]
   for (const allocation of allocations)
     add(subtotal,result(allocation.value,allocation.category||question.category))
   let assigned=allocations.length>0
   for (const child of question.children) {
-    const childMarks=questionMarks(child)
+    const childMarks=questionMarks(child,marksByQuestion)
     assigned ||= childMarks.assigned
     add(subtotal,childMarks)
   }
@@ -167,10 +173,10 @@ export function questionMarks(question) {
   return {...adjusted,...metadata}
 }
 function allocateCategory(total,value,allocated) { return allocated>total ? value*total/allocated : value }
-export function totals(data) {
+export function totals(data,marksByQuestion=null) {
   const all=result(),sections=new Map()
   for (const section of data.sections) {
-    const subtotal=section.questions.reduce((sum,question)=>add(sum,questionMarks(question)),result())
+    const subtotal=section.questions.reduce((sum,question)=>add(sum,questionMarks(question,marksByQuestion)),result())
     sections.set(section.id,subtotal)
     add(all,subtotal)
   }
@@ -180,11 +186,25 @@ export function markSignature(question) {
   const values=item=>[item.marks,item.unmarked===true,(item.allocations||[]).map(mark=>mark.value),item.children.map(values)]
   return JSON.stringify(values(question))
 }
-export function markIssue(question) {
+const partsHaveMarks=question=>question.children.some(child=>questionMarks(child).assigned)
+/** Parts that need no marks of their own, because the teacher has already decided what the whole question is worth. */
+export function coveredParts(data) {
+  const covered=new Set()
+  const visit=(question,above)=>{
+    if (above) covered.add(question)
+    const settled=above || question.marks>0 && question.children.length>0 &&
+      (!partsHaveMarks(question) || question.acceptedMarks===markSignature(question))
+    for (const child of question.children) visit(child,settled)
+  }
+  for (const section of data.sections) for (const question of section.questions) visit(question,false)
+  return covered
+}
+/** What is wrong with the marks of one question. A covered part may have none. */
+export function markIssue(question,covered=false) {
   const {total,calculated,manual}=questionMarks(question)
-  if (manual && question.children.length && Math.abs(total-calculated)>0.000001 && question.acceptedMarks!==markSignature(question))
+  if (manual && question.children.length && (!total || partsHaveMarks(question)) && Math.abs(total-calculated)>0.000001 && question.acceptedMarks!==markSignature(question))
     return `Says ${formatMarks(total)} marks, but its parts add up to ${formatMarks(calculated)}.`
-  if (!total && !question.children.length && !question.unmarked)
+  if (!total && !covered && !question.children.length && !question.unmarked)
     return manual || question.allocations.length ? 'Is worth 0 marks.' : 'Has no marks yet.'
   return ''
 }
@@ -222,23 +242,27 @@ export function composeAssessment(data,draft) {
     if (node.type==='paragraph'||node.type==='heading') node.attrs={qePart:'title',...node.attrs}
   })
   const rules=cleanMarkDisplay(data.markDisplay)
+  const drafts=Array.isArray(draft)?draft:draft?[draft]:[]
+  const marksByQuestion=new Map()
+  const assessmentTotal=formatMarks(totals(data,marksByQuestion).total)
   const render=(question,level,skipBreak=false,restart=0)=>{
     const rule=rules[level-1]
     const format=question.markOverride?question.markFormat:rule.format
     const placement=question.markOverride?question.markPlacement:rule.placement
-    const marks=questionMarks(question)
+    const marks=marksByQuestion.get(question)
     const total=formatMarks(marks.total)
     const showMark=(question.markOverride||rule.enabled) && format!==5 &&
       (!question.unmarked||total>0) && marks.assigned
     // A draft holds what is being changed right now, such as an open equation or an answer space being dragged.
-    const {content,work,height}=draft?.questionId===question.id ? {...question,...draft} : question
+    const own=drafts.find(item=>item.questionId===question.id)
+    const {content,work,height}=own ? {...question,...own} : question
     const grouped=startsWithParts(question,content)
     const children=grouped?[]:copy(content.content)
-    const layout=planSubquestions(question,data.subquestionDefaults)
-    const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout.rows[0]?.breakBefore)
-    const stackedGap=!question.subquestionLayout && layout.columns===1 && data.printStyle?.subquestionGap
-    const rowGap=typeof stackedGap==='number'?stackedGap/.75:layout.rowGap
-    const childLayout=layout.rows.flatMap((row,index)=>{
+    const layout=question.children.length?planSubquestions(question,data.subquestionDefaults):null
+    const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout?.rows[0]?.breakBefore)
+    const stackedGap=!question.subquestionLayout && layout?.columns===1 && data.printStyle?.subquestionGap
+    const rowGap=typeof stackedGap==='number'?stackedGap/.75:layout?.rowGap
+    const childLayout=layout?.rows.flatMap((row,index)=>{
       const items=row.cells.map(({question:child,start,span})=>({
         type:'subquestionCell',attrs:{start,span,fraction:cellFraction(layout.weights,start,span)},
         content:render(child,level+1,true),
@@ -246,7 +270,7 @@ export function composeAssessment(data,draft) {
       const attrs={weights:layout.weights,columnGap:layout.columnGap,rowGap:index===layout.rows.length-1?0:rowGap,alignment:layout.alignment,borders:layout.borders,separators:layout.separators,dividerWeight:layout.dividerWeight,dividerColor:layout.dividerColor}
       return [...(row.breakBefore&&!(grouped&&index===0)?[{type:'pageBreak'}]:[]),
         {type:'subquestionRow',attrs,content:items}]
-    })
+    }) || []
     const promptBlockCount=children.length
     if (grouped) children.push(...childLayout)
     if (!children.length) children.push(paragraph())
@@ -274,7 +298,6 @@ export function composeAssessment(data,draft) {
     if (section.title) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},content:[{type:'text',text:section.title}]})
     section.questions.forEach((question,index)=>blocks.push(...render(question,1,false,index===0&&section.restartNumbering?1:0)))
   }
-  const total=formatMarks(totals(data).total)
-  visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={...node.attrs,value:total}})
+  visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={...node.attrs,value:assessmentTotal}})
   return {type:'doc',content:blocks.length?blocks:[paragraph()]}
 }

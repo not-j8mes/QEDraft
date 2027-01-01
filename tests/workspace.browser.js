@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {chooseSpace} from './item-controls.js'
 const path=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||path})
 try {
@@ -13,7 +14,6 @@ try {
   const nav=page.getByRole('navigation',{name:'Test details'})
   const setup=page.locator('#setupPanel')
   const preview=page.locator('#printEditor')
-  const properties=page.locator('#propertyFields')
   const outline=page.locator('#outlineItems')
   await page.locator('#assessmentSettings').click()
   await nav.getByRole('button',{name:'Title, name & date'}).click()
@@ -56,7 +56,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('#setupPanel [data-running-region=header] .ProseMirror')?.contains(document.activeElement))
   await page.locator('#backToQuestion').click()
   await page.locator('#questionMarks').fill('5')
-  await properties.locator('[name=work]').selectOption('Graph paper')
+  await chooseSpace(page,'Graph paper')
   assert.match(await preview.textContent(),/Total marks: 5/)
   assert.equal(await preview.locator('.working-space').count(),1)
   await page.locator('.quick-math').getByRole('button',{name:'Fraction'}).click()

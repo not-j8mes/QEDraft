@@ -18,7 +18,7 @@ const mathItems='.equation-inline,.equation-block'
  */
 export function createReviewPanel({
   getDocument,getRevision,getPreview,getPaginator,captureView,restoreView,finishEditing,openDialog,closeDialog,openIssue,
-  navigatePreviewPage,setPreviewVisibility,previewExpanded,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,linkTotal,
+  navigatePreviewPage,setPreviewVisibility,previewExpanded,setCleanPreview,fitPreview,syncOtherTabs,showPictures,continueNumbering,linkTotal,fitOffer,makeItFit,
   checksChanged,
 }) {
   /** @type {'idle'|'preparing'|'ready'|'failed'|'printing'} */
@@ -56,6 +56,7 @@ export function createReviewPanel({
       if (fix.textContent==='Fix') fix.setAttribute('aria-label','Fix '+reference+' '+kind)
       buttons.push(fix)
     }
+    if (record.tooTall && fitOffer(record.questionId)) buttons.push(actionButton({label:'Make it fit',variant:'secondary',onClick:()=>makeItFit(record.questionId)}))
     if (canLink) buttons.push(actionButton({label:'Correct the total…',variant:'secondary',onClick:linkTotal}))
     return buttons
   }

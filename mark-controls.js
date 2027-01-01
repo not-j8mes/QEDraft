@@ -36,9 +36,11 @@ export function explainMarks(question,hidden=false) {
   const parts=question.children
   const differs=manual && parts.length>0 && formatMarks(total)!==formatMarks(calculated)
   const conflict=marksConflict(question)
-  const sum=values=>`${values.join(' + ')} = ${marksText(total)}`
+  // One part has nothing to add up.
+  const sum=values=>values.length>1 ? `${values.join(' + ')} = ${marksText(total)}` : ''
   let text=''
   if (conflict) text=`This counts ${marksText(total)}, but No marks is also chosen.`
+  else if (differs && total && !parts.some(part=>questionMarks(part).assigned)) text='For all the parts together'
   else if (differs) text=`You set ${formatMarks(total)}. The parts add up to ${formatMarks(calculated)}.`
   else if (parts.length) {
     if (!manual) text=assigned ? sum(parts.map(part=>{

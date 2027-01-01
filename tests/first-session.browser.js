@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {existsSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright-core'
+import {chooseSpace,setPartMarks} from './item-controls.js'
 
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
@@ -26,12 +27,12 @@ async function createQuiz(page) {
   await first.fill('What is 6 × 7?')
   assert.deepEqual(await visibleHints(first),[])
   await page.locator('#questionMarks').fill('2')
-  await page.locator('[name=work]').selectOption({label:'One line'})
+  await chooseSpace(page,'One line')
   await page.locator('#addQuestion').click()
   await page.locator('#addQuestion').click()
   await first.fill('Show how you worked it out')
   await page.locator('#questionMarks').fill('3')
-  await page.locator('[name=work]').selectOption({label:'Room for working'})
+  await chooseSpace(page,'Room for working')
   assert.equal(await page.locator('#questionStatus').textContent(),'2 questions')
   assert.equal(await page.locator('#marksStatus').textContent(),'5 marks')
   await page.locator('#startTitle').click()
@@ -70,10 +71,10 @@ try {
   const page=await browser.newPage({viewport:{width:1366,height:900},acceptDownloads:true})
   await page.goto(origin)
   await editor(page).fill('Shared directions')
-  for (const [prompt,marks] of [['First part','2'],['Second part','3']]) {
+  for (const [prompt,label,marks] of [['First part','a)','2'],['Second part','b)','3']]) {
     await page.locator('#subquestionQuick').click()
     await editor(page).fill(prompt)
-    await page.locator('#questionMarks').fill(marks)
+    await setPartMarks(page,label,marks)
   }
   assert.equal(await page.locator('#marksStatus').textContent(),'5 marks')
   await page.locator('.outline-select').first().click()
@@ -108,6 +109,8 @@ try {
   await page.locator('#modalApply').click()
   await command(page,'deleted')
   await page.getByRole('button',{name:'Restore '+title,exact:true}).click()
+  // The Open button appears after the asynchronous library write succeeds.
+  await page.getByRole('button',{name:'Open '+title,exact:true}).waitFor()
   await page.locator('#modalApply').click()
   assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).documents.length,key),2)
   const original=await page.evaluate(key=>localStorage.getItem(key),key)

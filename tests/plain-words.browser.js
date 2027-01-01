@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {openLayout,openSettings} from './item-controls.js'
 
 const binary=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||binary})
@@ -56,8 +57,20 @@ const checks=[
     await page.locator('.format-more .menu-trigger').click()
     await look('styles')
     await page.keyboard.press('Escape')
-    await page.locator('#propertyFields .more-properties summary').click()
-    await look('more options')
+    await openSettings(page)
+    await look('question settings')
+    await page.locator('#subquestionLayout').click()
+    await look('arranging the parts')
+    await page.keyboard.press('Escape')
+    await page.locator('.question-part .ProseMirror').first().click()
+    await openSettings(page)
+    await look('part settings')
+    await page.keyboard.press('Escape')
+    for (const opener of ['.space-kind','.part-actions']) {
+      await page.locator('.active-part '+opener).click()
+      await look(opener)
+      await page.keyboard.press('Escape')
+    }
     for (const name of await page.locator('[data-assessment-editor]').evaluateAll(nodes=>nodes.map(node=>node.dataset.assessmentEditor))) {
       await page.evaluate(key=>document.querySelector(`[data-assessment-editor="${key}"]`).click(),name)
       await page.locator('#setupContent').evaluate(host=>{for (const part of host.querySelectorAll('details')) part.open=true})
@@ -66,14 +79,14 @@ const checks=[
       assert.equal(await page.locator('#setupHeading').textContent(),button,'a panel is called what its button says')
     }
     await page.locator('#backToQuestion').click()
-    for (const action of ['open','openTemplate','deleted','answerKey','choices','table','graph','working','find','font','heading','line','rename','duplicate','delete','saveTemplate']) {
+    for (const action of ['open','openTemplate','deleted','choices','table','graph','working','find','font','heading','line','rename','duplicate','delete','saveTemplate']) {
       await act(page,action)
       await page.locator('#modalBackdrop[open]').waitFor()
       await page.locator('#modalBody').evaluate(host=>{for (const part of host.querySelectorAll('details')) part.open=true})
       await look(action)
       await page.keyboard.press('Escape')
     }
-    for (const id of ['subquestionLayout','helpButton','preferencesButton','saveState','addSection','startTitle','openBank']) {
+    for (const id of ['helpButton','preferencesButton','saveState','addSection','startTitle','openBank']) {
       await page.evaluate(name=>document.getElementById(name).click(),id)
       await look(id)
       if (await page.locator('#modalBackdrop[open]').count()) await page.keyboard.press('Escape')
@@ -99,7 +112,7 @@ const checks=[
   async()=>{ // Points on screen, the same pixels in the test
     const page=await start()
     await act(page,'sample')
-    await page.locator('#subquestionLayout').click()
+    await openLayout(page)
     const dialog=page.locator('#modalBody')
     assert.equal(await dialog.getByLabel('Space between columns (pt)').inputValue(),'15')
     assert.equal(await dialog.getByLabel('Space between rows (pt)').inputValue(),'6')
@@ -121,7 +134,7 @@ const checks=[
   async()=>{ // An empty number means the next one, and deleting says what goes and that it can come back
     const page=await start()
     await act(page,'sample')
-    await page.locator('#propertyFields .more-properties summary').click()
+    await openSettings(page)
     const number=page.getByLabel('Start numbering at',{exact:true})
     assert.equal(await number.inputValue(),'')
     await number.fill('7')

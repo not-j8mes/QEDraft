@@ -12,11 +12,12 @@ export function describeMove([first,last],[toFirst,toLast]) {
 /**
  * Draws sizes one after another while a pointer is held down. A size that would send the question to another page is
  * not drawn, because the page would jump away from the pointer. The nearest size that leaves it in place is drawn instead.
- * @param {{id:string,original:number,grain?:number,draw:(size:number)=>void,getSnapshot:()=>any}} options
+ * @param {{id:string,whole?:string,original:number,grain?:number,draw:(size:number)=>void,getSnapshot:()=>any}} options
+ *   `whole` is the question that a part belongs to. Its first lines have to stay where they are too.
  *   `grain` is the step a limit is rounded to, such as one line.
  */
-export function createFit({id,original,grain=1,draw,getSnapshot}) {
-  const read=()=>pagesOf(getSnapshot(),id)
+export function createFit({id,whole=id,original,grain=1,draw,getSnapshot}) {
+  const read=()=>[id,whole].map(one=>pagesOf(getSnapshot(),one))
   const home=read()
   let low=original,high=original,lowest=false,highest=false,drawn=original,away=''
   const show=size=>{
@@ -41,7 +42,8 @@ export function createFit({id,original,grain=1,draw,getSnapshot}) {
       else if (size<low && lowest) show(low)
       else if (stays(size)) {low=Math.min(low,size);high=Math.max(high,size)}
       else {
-        away=describeMove(home,read())
+        const now=read(),moved=now.findIndex((pages,index)=>String(pages)!==String(home[index]))
+        away=describeMove(home[moved],now[moved])
         if (size>high) {high=Math.max(high,last(Math.floor(high/grain),Math.ceil(size/grain)));highest=true;show(high)}
         else {low=Math.min(low,last(Math.ceil(low/grain),Math.floor(size/grain)));lowest=true;show(low)}
       }

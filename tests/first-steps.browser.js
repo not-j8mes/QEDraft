@@ -81,6 +81,8 @@ const checks=[
     await other.locator('#reviewPrint:enabled').waitFor()
     await other.locator('#backToWriting').click()
     await act(other,'new')
+    // The test that was open is saved before the new, empty one takes its place.
+    await other.waitForFunction(()=>!document.querySelector('#editor .ProseMirror')?.textContent)
     assert.equal(await visible(other,'#firstSteps'),false)
     await other.context().close()
   },
@@ -151,8 +153,9 @@ const checks=[
     await page.getByRole('menuitem',{name:'Save to question bank…'}).click()
     await page.locator('#modalApply').click()
     await notice(page,'You can find it under Question bank.')
-    await page.locator('#questionActions').click()
-    await page.getByRole('menuitem',{name:'Delete question…'}).click()
+    // The menu in the heading is for the whole question. The part has a menu of its own.
+    await page.locator('.active-part .part-actions').click()
+    await page.getByRole('menuitem',{name:'Delete part…'}).click()
     assert.equal(await page.locator('#modalBody').innerText(),'Question 1 part a, “BRAVO”, will be deleted. You can undo this.')
     await page.context().close()
   },

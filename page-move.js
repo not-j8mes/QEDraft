@@ -12,6 +12,9 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
   const line=element('div','move-line')
   const label=element('span','move-name')
   const lifted=element('div','move-lifted')
+  // Beside the number of the question under the pointer, and beside that of the selected one.
+  const cue=element('div','question-cue'),chosen=element('div','question-chosen')
+  grip.dataset.tool='question'
   grip.id='questionGrip'
   grip.type='button'
   grip.title='Drag to move. Click for actions.'
@@ -20,22 +23,49 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
   grip.append(icon(GripVertical,16))
   label.setAttribute('aria-hidden','true')
   line.append(label)
-  grip.hidden=line.hidden=lifted.hidden=true
-  root.append(lifted,line,grip)
+  grip.hidden=line.hidden=lifted.hidden=cue.hidden=chosen.hidden=true
+  root.append(cue,chosen,lifted,line,grip)
 
-  let hovered=null,shown=null,drag=null
+  let shown=null,gap=null
   const nodeOf=id=>id ? $('printEditor').querySelector(`.question[data-question-id="${CSS.escape(id)}"]`) : null
-  function place(on) {
-    const node=on ? nodeOf(drag?.id) || nodeOf(hovered) || nodeOf(getSelected()) : null
+  const numberOf=node=>overlay.measure(node.querySelector(':scope > .question-label'))
+  // Beside the number when nothing is there. Otherwise in the nearest margin of the page, on the same line.
+  function gripPlace(number) {
+    const size={width:grip.offsetWidth,height:grip.offsetHeight},top=(number.top+number.bottom-size.height)/2
+    const [start,end]=overlay.margins(),bar=root.querySelector('.space-bar:not([hidden])')
+    const margins=[start-size.width-4,end+4].sort((a,b)=>Math.abs(a-number.left)-Math.abs(b-number.left))
+    const free=overlay.clear([number.left-size.width-4,...margins].map(left=>({left,top})),size,bar?[overlay.measure(bar)]:[])
+    return {left:free?.left??Math.max(overlay.visible().left,number.left-size.width-4),crowded:!free,middle:top+size.height/2}
+  }
+  function beside(item,node) {
+    overlay.fade(item,Boolean(node))
+    if (!node) return
+    const number=numberOf(node)
+    Object.assign(item.style,{left:number.left-5+'px',top:number.top+'px',width:number.right-number.left+8+'px',height:number.bottom-number.top+'px'})
+  }
+  function place(on,target) {
+    if (overlay.dragging) return
+    const active=target?.tool==='question' ? target.id : null
+    const selected=on ? nodeOf(getSelected()) : null
+    const node=on ? nodeOf(active) || selected : null
+    beside(cue,on ? nodeOf(active) : null)
+    cue.classList.toggle('chosen',active===getSelected())
+    // One thing is marked at a time, so a space or a picture that is in use takes the place of its question.
+    const other=[target,overlay.chosen].some(item=>item && item.tool!=='question')
+    beside(chosen,active===getSelected() || other ? null : selected)
+    chosen.classList.toggle('dim',Boolean(active))
     shown=node?.dataset.questionId||null
     grip.hidden=!node
+    gap=null
     if (!node) return
-    grip.classList.toggle('resting',shown!==hovered && !drag)
     grip.setAttribute('aria-label',`Move or change ${getName(shown)}`)
-    if (drag) return
-    const number=overlay.measure(node.querySelector(':scope > .question-label'))
-    grip.style.left=Math.max(0,number.left-grip.offsetWidth-2)+'px'
-    grip.style.top=(number.top+number.bottom)/2+'px'
+    if (overlay.rest(grip,!active)) return
+    const number=numberOf(node),{left,crowded,middle}=gripPlace(number),right=left+grip.offsetWidth
+    // With no room anywhere, the same actions are in the menu of the question. The keyboard can still bring the grip out.
+    grip.classList.toggle('crowded',crowded)
+    grip.style.left=left+'px'
+    grip.style.top=middle+'px'
+    if (active && !crowded) gap={left:Math.min(right,number.left),right:Math.max(left,number.right),top:number.top-4,bottom:number.bottom+4}
   }
   /** Every place this question could go: before or after each question on its own level. */
   function placesFor(id) {
@@ -59,13 +89,13 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
     const id=shown
     if (!id) return
     let places=[],target=null
-    const reset=()=>{drag=null;line.hidden=lifted.hidden=true;overlay.refresh()}
+    const reset=()=>{grip.classList.remove('dragging');line.hidden=lifted.hidden=true;overlay.refresh()}
     overlay.follow(event,{
-      handle:grip,
+      tool:'question',handle:grip,
       begin() {
         places=placesFor(id)
         if (!places.length) return false
-        drag={id}
+        grip.classList.add('dragging')
         const box=overlay.measure(nodeOf(id))
         Object.assign(lifted.style,{left:box.left+'px',top:box.top+'px',width:box.right-box.left+'px',height:box.bottom-box.top+'px'})
         lifted.hidden=false
@@ -93,14 +123,18 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
     const entry=shown && getEntry(shown)
     if (entry) openMenu(actionsFor(entry),grip)
   }
+  const targetOf=(id,zone)=>({tool:'question',id,key:id,zone,rank:3})
   overlay.add({
-    place,
-    hover(event) {
-      // The grip stays at the last question, so the pointer can cross the margin to reach it.
-      const next=event ? event.target.closest?.('.question[data-question-id]')?.dataset.questionId || hovered : null
-      if (next===hovered) return
-      hovered=next
-      overlay.place()
+    name:'question',place,
+    has:target=>Boolean(nodeOf(target.id)),
+    own:()=>shown && targetOf(getSelected()&&nodeOf(getSelected())?getSelected():shown,'focus'),
+    control:(over,target)=>grip.contains(over) && shown ? (target?.id===shown && target.tool==='question' ? target : targetOf(shown,'words')) : null,
+    // The way from the number to the grip can lead over another question.
+    bridge:({x,y},over)=>Boolean(gap) && x>=gap.left && x<=gap.right && y>=gap.top && y<=gap.bottom &&
+      (!over.closest('.mark,.question-label') || over.closest('.question')===nodeOf(shown)),
+    hit(at,over) {
+      const id=/** @type {any} */(over.closest('.question[data-question-id]'))?.dataset.questionId
+      return id ? targetOf(id,'words') : null
     },
   })
 }

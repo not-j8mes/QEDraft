@@ -211,7 +211,7 @@ const checks=[
     await page.getByRole('button',{name:'Page 1 of 4'}).click()
     await page.waitForFunction(()=>document.querySelector('#sheets .footer')?.textContent.includes('Page 1 of 1'))
     await open(page,'markDisplay')
-    assert.deepEqual(await page.locator('.numbering-group label').evaluateAll(items=>items.map(item=>item.firstChild.data)),['Questions','Parts','Smaller parts'])
+    assert.deepEqual(await page.locator('.numbering-group label').evaluateAll(items=>items.map(item=>item.firstChild.data)),['Questions','Parts','Smaller parts','Numbers in bold'])
     await page.context().close()
   },
   async()=>{ // Nothing is cut off on a phone, in a narrow panel or with the largest letters

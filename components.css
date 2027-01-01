@@ -235,7 +235,7 @@ kbd {
 /* Disclosures: the same caret on every section that opens. */
 summary { cursor: pointer; font-weight: var(--weight-medium); list-style: none; user-select: none; }
 summary::-webkit-details-marker { display: none; }
-summary::before, #answerToggle::before {
+summary::before {
   content: "";
   display: inline-block;
   width: 16px;
@@ -247,7 +247,7 @@ summary::before, #answerToggle::before {
   -webkit-mask: var(--icon-caret) center / contain no-repeat;
   transition: transform var(--dur-fast) var(--ease);
 }
-details[open] > summary::before, #answerToggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+details[open] > summary::before { transform: rotate(90deg); }
 
 /* Segmented controls: one choice from a few, or a set of tabs. */
 .segmented, .running-page-tabs, .math-palette-modes, .workspace-switcher {
@@ -316,7 +316,10 @@ details[open] > summary::before, #answerToggle[aria-expanded="true"]::before { t
 .menu-label { margin: 8px 10px 3px; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .menu-note { margin: 0; padding: 0 10px 6px; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; text-wrap: pretty; }
 .numbering-menu:has([aria-checked]) button { justify-content: flex-start; padding-inline-start: 34px; }
-.numbering-menu [aria-checked] { position: relative; }
+.numbering-menu [aria-checked], .numbering-menu [aria-checked] + [role="menuitem"] { position: relative; }
+/* A line between the choices and what else can be done */
+.numbering-menu [aria-checked] + [role="menuitem"] { margin-top: 9px; }
+.numbering-menu [aria-checked] + [role="menuitem"]::after { content: ""; position: absolute; inset: -5px 6px auto; border-top: 1px solid var(--border-subtle); }
 .numbering-menu [aria-checked="true"] { background: var(--accent-soft); font-weight: var(--weight-medium); }
 .numbering-menu [aria-checked="true"]::before {
   content: "";
@@ -439,7 +442,7 @@ details[open] > summary::before, #answerToggle[aria-expanded="true"]::before { t
   input:is([type="checkbox"], [type="radio"])::before { content: none; }
   .primary, .secondary, .destructive, .menu-pop, .modal, .app-notice:not(:empty) { border: 1px solid ButtonBorder; }
   [aria-selected="true"], [aria-pressed="true"], [aria-current="true"], [aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  summary::before, #answerToggle::before { background: ButtonText; forced-color-adjust: none; }
+  summary::before { background: ButtonText; forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

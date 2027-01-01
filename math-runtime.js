@@ -4,7 +4,7 @@ export let mathRuntime
 let loading
 
 export function loadMath() {
-  return loading ??= import('mathlive').then(runtime=>{
+  return loading ??= Promise.all([import('mathlive'),import('mathlive/static.css')]).then(([runtime])=>{
     runtime.MathfieldElement.fontsDirectory=new URL('.',new URL(fontUrl,location.href)).href
     runtime.MathfieldElement.soundsDirectory=null
     mathRuntime=runtime

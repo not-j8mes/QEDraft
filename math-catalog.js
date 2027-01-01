@@ -9,7 +9,8 @@ export const quickMath=[
   {id:'absolute',label:'Absolute value',code:latex`\left|#@\right|`},
 ]
 
-const symbols=items=>items.map(([label,code])=>({id:code,label,code,symbol:true}))
+// `text` is for a sign every keyboard font has, so it goes into a sentence as an ordinary letter.
+const symbols=items=>items.map(([label,code,text])=>({id:code,label,code,symbol:true,...(text?{text}:{})}))
 
 export const symbolGroups={
   'Operators':symbols([
@@ -29,7 +30,7 @@ export const symbolGroups={
   ]),
   'Trigonometric notation':symbols([
     ['Sine',latex`\sin`],['Cosine',latex`\cos`],['Tangent',latex`\tan`],['Cosecant',latex`\csc`],
-    ['Secant',latex`\sec`],['Cotangent',latex`\cot`],['Degree sign',latex`{}^\circ`],
+    ['Secant',latex`\sec`],['Cotangent',latex`\cot`],['Degree sign',latex`{}^\circ`,'°'],
   ]),
   'Geometry':symbols([
     ['Angle',latex`\angle`],['Triangle',latex`\triangle`],['Parallel',latex`\parallel`],

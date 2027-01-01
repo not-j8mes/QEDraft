@@ -108,17 +108,9 @@ export function mountEditorCommands({icons,setFont,setSize,setColor,setHighlight
       ...all(bar.querySelector('.font-tools'),'select'),...all(bar.querySelector('.format-quick')),$('formatToggle'),...all($('formatTools'),'button,input[type=color]')].filter(button=>!button.closest('.menu-pop,.math-popover'))}),
     bindRoving($('equationActions')),
   ]
-  // A teacher answer holds only text and equations, so everything else waits while one is being written.
-  // Undo and redo follow the history instead.
-  const own=/^(undo|redo)$/
-  const plain=/^(equation|latex|font|selectall|bold|italic|underline|strikeThrough|superscript|subscript|justify\w+)$/
-  const limit=limited=>{
-    for (const button of bar.querySelectorAll('[data-action],[data-cmd],#insertMenuToggle,#diagramMenuToggle'))
-      if (!own.test(button.dataset.cmd||'')) button.disabled=limited && !plain.test(button.dataset.action||button.dataset.cmd||'')
-  }
-  return Object.assign(()=>{
+  return ()=>{
     listeners.abort()
     for (const dispose of groups) dispose()
     format()
-  },{limit})
+  }
 }

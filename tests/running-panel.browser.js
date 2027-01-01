@@ -90,8 +90,10 @@ try {
   assert.equal(await font.inputValue(),'Georgia')
   await page.waitForFunction(()=>document.querySelectorAll('#sheets .header')[0]?.textContent==='Cover header')
   assert.match(await page.locator('#sheets .header').nth(1).textContent(),/Other header.*Functions and trigonometry/)
-  assert.equal(await page.locator('#sheets .footer [data-page-number]').textContent(),'Page 2 of 2')
-  const date=await page.locator('#sheets .footer [data-running-field=date]').textContent()
+  // The first page starts with the footer of the others, so only its own words are different.
+  const footer=page.locator('#sheets .footer').nth(1)
+  assert.equal(await footer.locator('[data-page-number]').textContent(),'Page 2 of 2')
+  const date=await footer.locator('[data-running-field=date]').textContent()
   assert(date&&date!=='Date')
   assert.match(await panel.locator('.running-mini-body').textContent(),/Other header/)
   assert.match(await panel.locator('.running-mini-body').textContent(),/Page 2 of 2/)

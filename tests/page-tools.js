@@ -28,9 +28,9 @@ export async function stored(page) {
   })
 }
 export const words=({content})=>content.content.map(block=>(block.content||[]).map(item=>item.text||'').join('')).join(' ')
-/** Opens the app with these questions and shows the printed page. */
+/** Opens the app with these questions and shows the printed page. Tools do not fade, so they can be looked at right away. */
 export async function open(questions,options={}) {
-  const page=await browser.newPage({viewport:{width:1480,height:950},...options})
+  const page=await browser.newPage({viewport:{width:1480,height:950},reducedMotion:'reduce',...options})
   page.setDefaultTimeout(10_000)
   page.on('pageerror',error=>problems.push(error.message))
   await page.goto(origin)
@@ -61,6 +61,22 @@ export async function find(page,selector,index=0) {
   const {x,y,width,height}=await page.locator('#printEditor '+selector).nth(index).boundingBox()
   return {x,y,width,height,right:x+width,bottom:y+height,middle:x+width/2}
 }
+const maths=latex=>({type:'equationInline',attrs:{latex}})
+/** The Grade 10 example: two parts side by side with a different height of space, and a question after them. */
+export const example=()=>[question('Simplify each expression. State any restrictions.',{marks:null,subquestionLayout:{preset:'two'},children:[
+  question([line(maths(String.raw`\frac{2x^2-8}{x-2}`))],{marks:3,...lined(216)}),
+  question([line(maths(String.raw`\frac{\sqrt{48}}{\sqrt{3}}+\frac{1}{\frac12+\frac13}`))],{marks:3,work:'Graph paper',height:160})]}),
+  question('Consider this parabola.',{marks:null,children:[question('State the vertex.'),question('Sketch it.',{marks:3})]})]
+/** Which question or space the tools on the page belong to, and everything of theirs that can be seen. */
+export const tools=page=>page.evaluate(()=>{
+  const seen=selector=>[...document.querySelectorAll('.page-tools '+selector)].filter(node=>node.checkVisibility({opacityProperty:true,visibilityProperty:true}))
+  const box=node=>{const {left,right,top,bottom}=node.getBoundingClientRect();return {left,right,top,bottom}}
+  const boxes=selector=>seen(selector).map(box)
+  return {cue:boxes('.question-cue'),grip:boxes('.question-grip'),rule:boxes('.space-rule'),handle:boxes('.space-handle'),
+    bar:boxes('.space-bar'),frame:boxes('.space-frame'),chosen:boxes('.question-chosen'),size:boxes('.space-size'),object:boxes('.object-handle'),
+    space:seen('.space-handle')[0]?.getAttribute('aria-label')||'',question:seen('.question-grip')[0]?.getAttribute('aria-label')||''}
+})
+export const overlaps=(a,b)=>a.left<b.right-.5 && a.right>b.left+.5 && a.top<b.bottom-.5 && a.bottom>b.top+.5
 /** Presses at a place and moves away from it, and leaves the button down. */
 export async function hold(page,x,y,{dx=0,dy=0}) {
   await page.mouse.move(x,y)

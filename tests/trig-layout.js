@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {openLayout} from './item-controls.js'
 
 // Call after importing the MCR3U fixture. Exercises the real assessment setup UI.
 export async function applyLayout(page) {
@@ -26,9 +27,7 @@ export async function applyLayout(page) {
   const parents=page.locator('#outlineItems .outline-row[data-level="1"]')
   for (const index of [2,4,7]) {
     await parents.nth(index).locator('button.outline-select').click()
-    const layoutButton=page.locator('#subquestionLayout')
-    await layoutButton.waitFor({state:'visible'})
-    await layoutButton.click()
+    await openLayout(page)
     const separators=page.getByLabel('Lines between columns')
     if (!(await separators.isChecked())) await separators.check()
     const weight=page.getByLabel('Line thickness (pt)')

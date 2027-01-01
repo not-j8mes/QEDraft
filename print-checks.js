@@ -16,7 +16,7 @@ const sides={left:'the left margin',right:'the right margin',top:'the top margin
  * One place where something can be put right.
  * @typedef {{questionId?:string,setup?:string,field?:string,occurrence?:number}} Target
  * @typedef {{kind:string,severity:'warning'|'suggestion',questionId:string|null,reference:string,page:number|null,message:string,
- *   target:Target|null,canContinue?:boolean,canLink?:boolean}} PrintCheck
+ *   target:Target|null,canContinue?:boolean,canLink?:boolean,tooTall?:boolean}} PrintCheck
  * @typedef {{type:'hidden'|'picture'|'diagram'|'math',questionId:string|null,occurrence:number}} AssetProblem
  */
 
@@ -81,8 +81,9 @@ export function printChecks({assessment,snapshot=null,assets=[],edges=[]},index=
   }
   for (const page of snapshot?.pages||[]) for (const questionId of page.continues) {
     if (byId.get(questionId)?.parent || rowPages.has(questionId+':'+page.page)) continue
+    const tall=snapshot.shorts?.find(item=>item.tall && item.questionId===questionId)
     add({kind:'continues',severity:'suggestion',questionId,reference:name(questionId),page:page.page,
-      message:`Continues on page ${page.page}.`,target:{questionId,field:'breakBefore'}})
+      message:`Continues on page ${page.page}.`+(tall?` It is ${Math.max(.01,Math.ceil(tall.short/.96)/100)} in too tall for one page.`:''),target:{questionId,field:'breakBefore'},...(tall?{tooTall:true}:{})})
   }
   const order=record=>record.questionId===null?-1:place.get(record.questionId)??rows.length
   return records.map((record,index)=>({record,index})).sort((a,b)=>

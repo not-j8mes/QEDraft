@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {itemBar} from './item-controls.js'
 const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync)
 const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_PATH||chrome})
 try {
@@ -74,12 +75,18 @@ try {
   assert.equal(await questionsHeader.getAttribute('aria-expanded'),'true')
   const props=page.locator('#propertyFields')
   assert(await page.getByLabel('Question marks',{exact:true}).isVisible())
-  assert(await props.locator('[name=work]').isVisible())
-  assert.equal(await props.locator('[name=category]').isVisible(),false)
-  await props.getByText('More options',{exact:true}).click()
+  assert(await itemBar(page).locator('.space-kind').isVisible())
+  // The settings open over the panel, with the least used ones a step further.
+  assert.equal(await props.isVisible(),false)
+  await page.locator('#questionSettingsToggle').click()
   assert(await props.locator('[name=category]').isVisible())
+  assert.equal(await props.locator('[name=markOverride]').isVisible(),false)
+  await props.getByText('Marks and numbering',{exact:true}).click()
+  assert(await props.locator('[name=markOverride]').isVisible())
   await props.locator('[name=category]').selectOption('Thinking')
-  await props.getByText('More options',{exact:true}).click()
+  await page.locator('#questionSettingsToggle').click()
+  assert.equal(await props.isVisible(),false)
+  assert.match(await page.locator('#questionSummary').textContent(),/Thinking/)
   const widthBefore=(await outline.boundingBox()).width
   await page.getByRole('separator',{name:'Resize sidebar'}).focus()
   await page.keyboard.press('ArrowRight')
