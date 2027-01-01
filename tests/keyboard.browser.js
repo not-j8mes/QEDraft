@@ -122,7 +122,7 @@ try {
       assert(await page.getByRole('heading',{level:1,name:'QEDraft'}).isVisible())
       assert(await page.getByRole('heading',{level:2,name:'Question 1'}).isVisible())
       assert(await page.getByRole('textbox',{name:'Test name'}).isVisible())
-      assert(await page.getByRole('tab',{name:'Test details'}).isVisible())
+      assert(await page.getByRole('button',{name:'Test details'}).isVisible())
       await page.locator('#previewToggle').click()
       for (const name of ['Resize sidebar','Resize printed page']) {
         const divider=page.getByRole('separator',{name})

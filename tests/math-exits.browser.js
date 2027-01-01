@@ -56,7 +56,7 @@ const exits={
   },
   'deleting the question':async page=>{
     await page.locator('#questionActions').click()
-    await page.getByRole('menuitem',{name:'Delete question…'}).click()
+    await page.getByRole('menuitem',{name:'Delete question'}).click()
   },
   'dragging a question':page=>page.locator('.outline-row').nth(1).dragTo(page.locator('.outline-row').first(),{targetPosition:{x:25,y:6}}),
 }

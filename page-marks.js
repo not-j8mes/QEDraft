@@ -23,7 +23,7 @@ export function createPageMarks({overlay,getEntry,getName,getOrder,select,change
     if (!node) {close();return}
     const mark=markOf(node),line=overlay.measure(mark||node.querySelector(':scope > .question-label'))
     // Marks that are not set yet go where they usually print.
-    const right=mark && !mark.classList.contains('mark-right') ? Math.max(line.right,line.left+open.box.offsetWidth) : overlay.measure(node).right
+    const right=mark && !mark.classList.contains('mark-right') ? Math.max(line.right,line.left+open.box.offsetWidth) : overlay.parts(node)[0].right
     open.box.style.left=Math.max(4,right-open.box.offsetWidth)+'px'
     open.box.style.top=(line.top+line.bottom)/2+'px'
   }

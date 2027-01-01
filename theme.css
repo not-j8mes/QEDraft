@@ -47,49 +47,49 @@
   --tracking-tight: -.008em;
 
   /* Surfaces, from the backdrop up. All cool greys, so that the white sheet is the brightest thing on the screen. */
-  --backdrop: #dfe4eb;
-  --bg-canvas: #dfe4eb;
-  --bg-panel: #f6f8fa;
+  --backdrop: #e9ebee;
+  --bg-canvas: #e9ebee;
+  --bg-panel: #ffffff;
   --bg-surface: #ffffff;
-  --bg-controls: #f0f3f6;
-  --bg-subtle: #e5e9ef;
+  --bg-controls: #f5f6f8;
+  --bg-subtle: #eceef1;
   --bg-menu: #ffffff;
-  --bg-preview-canvas: #e5e9ef;
-  --bg-hover: rgba(24, 45, 77, .06);
-  --bg-active: rgba(24, 45, 77, .11);
-  --selection-fill: rgba(31, 86, 153, .18);
+  --bg-preview-canvas: #e9ebee;
+  --bg-hover: rgba(28, 39, 56, .055);
+  --bg-active: rgba(28, 39, 56, .1);
+  --selection-fill: rgba(37, 99, 176, .2);
 
   /* Ink */
-  --text-primary: #18212e;
-  --text-secondary: #4b5768;
-  --text-tertiary: #5c687a;
+  --text-primary: #1b222c;
+  --text-secondary: #505a68;
+  --text-tertiary: #636d7b;
 
   /* Lines */
-  --border: #cbd2dc;
-  --border-subtle: #e0e5eb;
-  --border-hover: #97a3b4;
+  --border: #cdd2d9;
+  --border-subtle: #e2e5e9;
+  --border-hover: #9aa4b1;
 
-  /* Navy is for the main action on a screen and for controls that are on. */
-  --accent: #1d3962;
-  --accent-hover: #284b7d;
-  --accent-active: #142a4a;
+  /* One blue, for the main action on a screen and for controls that are on. */
+  --accent: #1f5ca8;
+  --accent-hover: #194d8f;
+  --accent-active: #143f76;
   --on-accent: #ffffff;
 
   /* Pale blue says "this is the one you are working on" and nothing else. */
-  --accent-soft: #e0e9f4;
-  --accent-soft-hover: #cfdded;
-  --accent-faint: #f3f7fb;
-  --accent-ink: #1d3962;
-  --accent-line: #7f9cc0;
+  --accent-soft: #e7eff9;
+  --accent-soft-hover: #d6e4f5;
+  --accent-faint: #f5f8fc;
+  --accent-ink: #1a4f92;
+  --accent-line: #86aad6;
 
-  /* Brighter than the navy, so focus stands out on a navy button as well as on white. */
+  /* Brighter than the accent, so focus stands out on a blue button as well as on white. */
   --focus-color: #1f63b5;
   --focus-halo: 0 0 0 3px rgba(31, 99, 181, .2);
 
   /* Tools drawn over the white sheet. They are the same in both themes, because the sheet is. */
-  --page-tool: #1d3962;
-  --page-line: #2566b0;
-  --page-select: #6a97cf;
+  --page-tool: #1f5ca8;
+  --page-line: #2468b8;
+  --page-select: #7aa5d8;
   --page-fill: rgba(37, 102, 176, .08);
   --page-paper: #ffffff;
   --page-ink: #4b5768;
@@ -119,21 +119,21 @@
      sm tools in a bar   md buttons, fields and rows   lg cards and menus   xl panels and dialogs
      A pill is only for switches and for the small handles over the page. */
   --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 6px;
   --radius-pill: 999px;
 
   /* Depth. A thin line does most of the work, and only what floats has a shadow to notice. */
   --shadow-xs: 0 1px 2px rgba(20, 35, 58, .08);
-  --shadow-control: inset 0 0 0 1px #cbd2dc;
+  --shadow-control: inset 0 0 0 1px #cdd2d9;
   --shadow-selected: 0 0 0 1px rgba(20, 35, 58, .1), 0 1px 2px rgba(20, 35, 58, .1);
   --shadow-card: 0 0 0 1px #e0e5eb;
-  --shadow-panel: 0 0 0 1px rgba(20, 35, 58, .08), 0 1px 3px rgba(20, 35, 58, .06);
-  --shadow-accent: 0 1px 2px rgba(20, 35, 58, .2);
+  --shadow-panel: 0 0 0 1px #d9dde3;
+  --shadow-accent: none;
   --shadow-popover: 0 0 0 1px rgba(20, 35, 58, .12), 0 10px 28px -6px rgba(20, 35, 58, .24), 0 2px 6px rgba(20, 35, 58, .07);
   --shadow-modal: 0 0 0 1px rgba(20, 35, 58, .1), 0 24px 64px -12px rgba(20, 35, 58, .38);
-  --shadow-page: 0 0 0 1px rgba(20, 35, 58, .12), 0 2px 8px -2px rgba(20, 35, 58, .16);
+  --shadow-page: 0 0 0 1px rgba(20, 30, 45, .13), 0 1px 4px rgba(20, 30, 45, .09);
   --scrim: rgba(24, 34, 50, .42);
 
   /* Icons */

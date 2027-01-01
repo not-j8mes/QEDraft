@@ -218,8 +218,10 @@ export const PageLayout=Extension.create({
         init:()=>DecorationSet.empty,
         apply(tr,old) {
           const layout=tr.getMeta(layoutKey)
-          if (!layout) return tr.docChanged ? DecorationSet.empty : old
-          const {gaps,wide}=layout
+          // The pages are laid out again in the same frame. Until then everything stays where it was, or the window would
+          // move to where the cursor is without the space between the pages.
+          if (!layout) return tr.docChanged ? old.map(tr.mapping,tr.doc) : old
+          const {gaps,wide,shifts=[]}=layout
           const decorations=wide.map(({from,to})=>Decoration.node(from,to,{class:'pagination-wide'}))
           for (const {pos,height,kind,columns} of gaps) {
             decorations.push(Decoration.widget(pos,()=>{
@@ -236,6 +238,12 @@ export const PageLayout=Extension.create({
               gap.setAttribute('aria-hidden','true')
               return gap
             },{side:-1,key:`gap-${pos}-${height}-${kind}-${columns||0}`}))
+          }
+          // With two pages side by side, what is on a page is drawn beside or above where it is in the text.
+          for (const {kind,from,to,x,y,clip} of shifts) {
+            const style=`--shift-x:${x}px;--shift-y:${y}px`+(clip ? `;--shown:${clip}px` : '')
+            decorations.push(kind==='line' ? Decoration.inline(from,to,{class:'page-shift shift-line',style})
+              : Decoration.node(from,to,{class:kind==='block'?'page-shift':kind==='work'?'page-shift shift-work':'shift-'+kind,style}))
           }
           return DecorationSet.create(tr.doc,decorations)
         },

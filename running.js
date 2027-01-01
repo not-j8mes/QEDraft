@@ -16,7 +16,8 @@ function tokenView(label) {
     dom.className='running-token'
     dom.contentEditable='false'
     const text=document.createElement('span')
-    text.textContent=label(node)
+    // Where the words are written on the page itself, it says what will print there.
+    text.textContent=editor.options.editorProps.shown?.(node)||label(node)
     const remove=document.createElement('button')
     remove.type='button'
     remove.tabIndex=-1
@@ -163,7 +164,9 @@ export function runningRegion(running,region,pageNumber,fields={}) {
   result.dataset.divider=String(running[region+'Divider']===true)
   Object.assign(result.style,runningStyle(running))
   result.style.setProperty('--edge-distance',running[region+'Distance']+'px')
-  result.style.gridTemplateColumns=cells.map(cell=>cell.content.every(p=>!p.content?.length) ? '0fr' : '1fr').join(' ')
+  const filled=cells.map(cell=>cell.content.some(p=>p.content?.length))
+  // Words in the middle are in the middle of the page, also when there are words on one side only.
+  result.style.gridTemplateColumns=filled[1] && filled[0]!==filled[2] ? '1fr auto 1fr' : filled.map(has=>has?'1fr':'0fr').join(' ')
   cells.forEach((cell,index)=>{
     const slot=document.createElement('div')
     slot.className='running-slot'
@@ -177,10 +180,11 @@ export function runningRegion(running,region,pageNumber,fields={}) {
   if (!running[region+'Divider'] && cells.every(cell=>cell.content.every(p=>!p.content?.length))) result.hidden=true
   return result
 }
-export function createRunningEditor(host,content,label,onFocus=()=>{}) {
+/** @param {any} host @param {any} content @param {string} label @param {()=>void} [onFocus] @param {(node:any)=>string} [shown] What a page number or a field says on this page. */
+export function createRunningEditor(host,content,label,onFocus=()=>{},shown=undefined) {
   const editor=new Editor({
     element:host,extensions:extensions(),content,
-    editorProps:{attributes:{role:'textbox','aria-multiline':'true','aria-label':label}},
+    editorProps:/** @type {any} */({attributes:{role:'textbox','aria-multiline':'true','aria-label':label},shown}),
     onFocus,
   })
   return editor

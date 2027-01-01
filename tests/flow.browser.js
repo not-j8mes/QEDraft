@@ -60,7 +60,7 @@ const tabTo=async(page,wanted,key,most)=>{
 const press=(page,...keys)=>keys.reduce((done,key)=>done.then(()=>page.keyboard.press(key)),Promise.resolve())
 const outline=page=>page.locator('.outline-select').evaluateAll(nodes=>nodes.map(node=>node.title))
 const setup=async(page,name)=>{
-  await page.locator('#assessmentSettings').click()
+  if (await page.locator('#assessmentSettings').getAttribute('aria-expanded')==='false') await page.locator('#assessmentSettings').click()
   await page.locator(`[data-assessment-editor=${name}]`).click()
 }
 
@@ -316,7 +316,6 @@ const checks={
     // Deleting, undoing from the keyboard and then using the notice brings back one question, not two.
     await page.locator('#questionActions').click()
     await page.getByRole('menuitem',{name:/^Delete/}).click()
-    await page.locator('#modalApply').click()
     const undo=page.getByRole('button',{name:'Undo question deletion'})
     await undo.waitFor()
     await editor(page).focus()
@@ -510,7 +509,6 @@ const checks={
     await run(page,'new')
     await page.locator('#questionActions').click()
     await page.getByRole('menuitem',{name:/^Delete/}).click()
-    await page.locator('#modalApply').click()
     await page.getByRole('button',{name:'Add your first question'}).click()
     assert.equal(await focused(page),'editor')
     await page.close()

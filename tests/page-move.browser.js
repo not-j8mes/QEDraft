@@ -94,7 +94,7 @@ const checks={
     const from=await grip(page,1,0)
     await page.mouse.click(from.x,from.y)
     const actions=await names()
-    for (const name of ['Edit question','Change marks','Add question below','Start on a new page','Delete question…']) assert(actions.includes(name),name)
+    for (const name of ['Edit question','Change marks','Add question below','Start on a new page','Delete question']) assert(actions.includes(name),name)
     assert(!actions.includes('Show on page'))
     await page.keyboard.press('Escape')
     assert.equal(await focused(page),'questionGrip')

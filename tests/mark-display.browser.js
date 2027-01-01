@@ -135,7 +135,7 @@ try {
   const pdf=await page.pdf({preferCSSPageSize:true})
   assert(pdf.length>1000)
   if (process.env.QEDRAFT_OUTPUT) writeFileSync(process.env.QEDRAFT_OUTPUT+'/grouped-marks.pdf',pdf)
-  await page.getByRole('button',{name:'Save a copy',exact:true}).click()
+  await page.getByRole('button',{name:'Export',exact:true}).click()
   const download=page.waitForEvent('download')
   await page.locator('.menu-wrap.open').getByRole('button',{name:'Word document'}).click()
   const exported=await download

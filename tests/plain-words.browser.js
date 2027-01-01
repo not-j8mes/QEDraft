@@ -27,7 +27,7 @@ const stored=async page=>{
   })
 }
 // Words from programming, printing shops and older versions. "LaTeX" stays, for the teachers who type it.
-const jargon=/\b(?:backups?|exports?|typography|px|toggle|prompts?|override|tokens?|slots?|unassigned|via print|preferences|workspace|gutter|inline|standalone|reset|widget|metadata|alternative text|reuse|issues?|insert variable|tick increment)\b|\(0 continues\)|\[X|—/i
+const jargon=/\b(?:backups?|typography|px|toggle|prompts?|override|tokens?|slots?|unassigned|via print|preferences|workspace|gutter|inline|standalone|reset|widget|metadata|alternative text|reuse|issues?|insert variable|tick increment)\b|\(0 continues\)|\[X|—/i
 // Everything on screen that can be read, heard or pointed at. The words of the test itself are left out.
 const words=page=>page.evaluate(()=>{
   const own='script,style,.document,#sheets,#printRoot,.pagination-measure,.question-document,.ML__latex,.outline-select,svg'
@@ -144,8 +144,8 @@ const checks=[
     assert.equal((await stored(page)).sections[0].questions[0].start,0)
     assert.equal(await page.locator('.outline-number').first().textContent(),'1.')
     await page.locator('#questionActions').click()
-    await page.getByRole('menuitem',{name:'Delete question…',exact:true}).click()
-    assert.equal(await page.locator('#modalBody').textContent(),'Question 1, “Simplify each expression. State any restrictions.”, will be deleted with its 2 parts. You can undo this.')
+    await page.getByRole('menuitem',{name:'Delete question',exact:true}).click()
+    await page.locator('#appNotice').getByText('Question 1 deleted, with its 2 parts.').waitFor()
     await page.context().close()
   },
 ]

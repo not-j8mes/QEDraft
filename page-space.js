@@ -69,7 +69,7 @@ export function createPageSpace({overlay,getPaginator,getZoom,getSelected,getEnt
   function edgesOf(question) {
     const found=[]
     const add=(kind,question,block,index=0)=>{
-      const box=overlay.measure(block)
+      const box=overlay.parts(block).at(-1)
       if (box.right<=box.left) return
       const id=question.dataset.questionId,key=kind==='inserted'?`block:${id}:${index}`:keyOf(id)
       const edge={kind,id,index,question,key,level:Number(question.dataset.level),
@@ -147,7 +147,7 @@ export function createPageSpace({overlay,getPaginator,getZoom,getSelected,getEnt
     if (barAt===edge.key && insight && bar.matches(':hover')) return
     barAt=edge.key
     bar.classList.add('upright')
-    const size={width:bar.offsetWidth,height:bar.offsetHeight},[start,end]=overlay.margins(),empty=edge.kind==='none'
+    const size={width:bar.offsetWidth,height:bar.offsetHeight},[start,end]=overlay.margins(edge),empty=edge.kind==='none'
     const top=Math.max(seen.top+8,Math.min(seen.bottom-size.height-8,empty?edge.bottom-size.height/2:edge.top))
     const sides=[{left:start-size.width-6,far:edge.left-start},{left:end+6,far:end-edge.right}].sort((a,b)=>a.far-b.far)
     let at=overlay.clear([...sides.map(({left})=>({left,top})),{left:edge.left-size.width-6,top},{left:edge.right+6,top}],size)

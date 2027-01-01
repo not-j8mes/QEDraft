@@ -42,6 +42,8 @@ export const ListContinuations=Extension.create({
 export function numberingTarget($pos) {
   for (let depth=$pos.depth;depth>0;depth--) {
     const node=$pos.node(depth)
+    // On the printed page the questions of the test are around the words. Their numbers belong to the test.
+    if (node.type.name==='question' && node.attrs.qeId) return null
     if (node.type.name==='question')
       return {node,pos:$pos.before(depth),depth}
     if (node.type.name==='orderedList')

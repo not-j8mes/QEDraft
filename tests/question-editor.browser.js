@@ -148,7 +148,7 @@ const checks={
   async 'a drag on the page shows under the question while it goes on'() {
     const page=await open([question('ALPHA',{work:'Lined',height:96}),question('Next')])
     const box=await page.locator('#printEditor .working-space').boundingBox()
-    const size=page.locator('.space-amount input'),drawn=()=>page.locator('#questionEditors .answer-space').evaluate(node=>node.offsetHeight)
+    const size=page.locator('.space-amount input:visible'),drawn=()=>page.locator('#questionEditors .answer-space').evaluate(node=>node.offsetHeight)
     const drag=async()=>{
       await page.mouse.move(box.x+box.width/2,box.y+box.height-2)
       await page.mouse.down()
@@ -191,7 +191,7 @@ const checks={
     const tall=(await questions(page))[1].height
     assert(tall>300 && tall%24===0,'fills the page: '+tall)
     assert.equal(await page.locator('#sheets .sheet').count(),1)
-    assert.equal(Number(await page.locator('.space-amount input').inputValue()),tall/24)
+    assert.equal(Number(await page.locator('.space-amount input:visible').inputValue()),tall/24)
     await page.close()
   },
   async 'selecting marks one place, moves nothing, and shows what can be done there'() {

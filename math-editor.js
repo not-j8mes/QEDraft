@@ -51,7 +51,7 @@ const equationTypes=['equationInline','equationBlock']
 const historyKey='qedraft.math.symbols'
 /** @type {(id:string)=>any} */
 const get=id=>document.getElementById(id)
-const mathArea='.math-commands,.math-popover,.inline-equation-editor,.equation-draft-actions,.ML__keyboard'
+const mathArea='.math-commands,.math-popover,.inline-equation-editor,.equation-draft-actions,.math-bar,.equation-tools,.ML__keyboard'
 const problems={
   empty:'Type an equation, or choose Cancel.',
   incomplete:'Fill each equation box, or choose Cancel.',
@@ -59,6 +59,17 @@ const problems={
   long:'Use an expression under 10,000 characters, or choose Cancel.',
 }
 const isEquation=node=>equationTypes.includes(node?.type.name)
+// On the printed page an equation on a line of its own can share that line with the marks.
+const kindOf=node=>node.attrs.display ? 'equationBlock' : node.type.name
+const isMark=node=>node.type.name==='assessmentMark'
+/** Whether an equation is on the same line of the page as the marks of its question, or can only go there. */
+function sharesLine(doc,range,type) {
+  const line=doc.resolve(range.from).parent
+  if (range.existing) return doc.nodeAt(range.from)?.attrs.display===true
+  let marks=0,others=0
+  line.forEach(node=>{if (isMark(node)) marks++;else if (!node.isText || node.text.trim()) others++})
+  return type==='equationBlock' && line.isTextblock && marks>0 && !others
+}
 
 export const InlineEquationEditor=Extension.create({
   name:'inlineEquationEditor',
@@ -97,7 +108,7 @@ function button(label) {
   return control
 }
 
-function mathTile(item) {
+export function mathTile(item) {
   const control=button('')
   control.dataset.math=item.id
   control.title=item.label
@@ -120,7 +131,8 @@ function readHistory() {
 }
 
 // `reveal` brings the writing panel into view, and `onUnchanged` runs when an equation closes without an edit.
-export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showError,clearError,reveal,onUnchanged,shortcuts}) {
+// `prepare` makes sure there is a place to write before a new equation or symbol is added.
+export function createMathEditor({getEditor,getQuestionId,prepare=()=>true,onPreviewChange,showError,clearError,reveal,onUnchanged,shortcuts}) {
   const commands=document.querySelector('.math-commands')
   const palette=get('mathPalette')
   const categories=get('mathCategories')
@@ -298,11 +310,17 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     draft?.widget.classList.remove('equation-unfinished')
   }
 
-  function applyContent(chain,range,{type,latex},updateSelection) {
+  function applyContent(chain,range,{type,latex},updateSelection,doc) {
     if (latex) {
-      const node={type,attrs:{latex}}
-      if (type==='equationInline' && range.marks?.length) node.marks=range.marks.map(mark=>mark.toJSON())
-      return chain.insertContentAt({from:range.from,to:range.to},node,{updateSelection})
+      const shared=sharesLine(doc,range,type),block=type==='equationBlock'
+      const node=shared ? {type:'equationInline',attrs:{latex,display:block}} : {type,attrs:{latex}}
+      if (!block && range.marks?.length) node.marks=range.marks.map(mark=>mark.toJSON())
+      chain.insertContentAt({from:range.from,to:range.to},node,{updateSelection})
+      return shared ? chain.command(({tr})=>{
+        const line=tr.doc.resolve(tr.mapping.map(range.from,-1))
+        tr.setNodeMarkup(line.before(),undefined,{...line.parent.attrs,...(block?{textAlign:'center',qePart:'display-equation'}:{textAlign:'left',qePart:null})})
+        return true
+      }) : chain
     }
     if (range.existing) return chain.deleteRange({from:range.from,to:range.to})
     return chain
@@ -315,7 +333,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     const value=result(draft)
     if (!range || value.latex.length>equationLimit || (!value.latex && !range.existing)) return null
     let content
-    applyContent(draft.target.chain(),range,value,false).command(({tr})=>{
+    applyContent(draft.target.chain(),range,value,false,draft.target.state.doc).command(({tr})=>{
       content=tr.doc.toJSON()
       tr.setMeta('preventDispatch',true)
       return true
@@ -359,7 +377,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     if (window.mathVirtualKeyboard?.visible) window.mathVirtualKeyboard.hide()
     const chain=target.chain().setMeta(draftKey,null)
     if (!cancel && range && (value.latex!==originalLatex || value.type!==originalType)) {
-      applyContent(chain,range,value,focus&&!before)
+      applyContent(chain,range,value,focus&&!before,target.state.doc)
     } else if (focus && range?.existing) {
       chain.command(({tr})=>{
         tr.setSelection(Selection.near(tr.doc.resolve(range.to),1))
@@ -425,6 +443,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
 
   // A symbol picked while writing a sentence is finished at once, so the next words are words and not mathematics.
   function insertSymbol(item) {
+    if (!prepare()) return false
     const target=getEditor()
     const {selection}=target.state
     if (selection instanceof NodeSelection || !selection.$from.sameParent(selection.$to) || !selection.$from.parent.inlineContent ||
@@ -443,6 +462,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
   }
 
   function open(item=null,nodeElement=null,point=null,asSource=false) {
+    if (!nodeElement && !draft && !prepare()) return false
     const target=getEditor()
     if (!target || !getQuestionId()) return false
     closePopovers()
@@ -514,7 +534,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     widget.append(math,source)
     const originalLatex=existing?.attrs.latex||''
     draft={target,questionId:getQuestionId(),widget,math,source,slotObserver,originalLatex,
-      originalType:existing?.type.name,originalMath:'',emptyTemplate:null,block:false,
+      originalType:existing&&kindOf(existing),originalMath:'',emptyTemplate:null,block:false,
       wasSelected:Boolean(existing)&&!nodeElement,place:null,problemValue:null,takeEarly:()=>{}}
     get('editorCommands').classList.add('math-active')
     actions.hidden=false
@@ -530,7 +550,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     math.smartMode=false
     math.smartFence=true
     math.inlineShortcuts={...math.inlineShortcuts,...mathShortcuts}
-    setPlacement(existing?.type.name==='equationBlock')
+    setPlacement(Boolean(existing) && kindOf(existing)==='equationBlock')
     math.value=originalLatex
     widget.toggleAttribute('data-empty',!math.value)
     draft.originalMath=math.value
@@ -647,7 +667,8 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     return true
   }
 
-  get('editorCommands').addEventListener('click',event=>{
+  // The same buttons can be over the writing panel, in the maths bar or beside the equation on the page.
+  function press(event) {
     const control=event.target.closest('button')
     if (!control) return
     if (control.dataset.math) {
@@ -688,7 +709,7 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       closePopovers()
       if (!opening) return
       menu.hidden=false
-      const toolbarBounds=get('editorCommands').getBoundingClientRect()
+      const toolbarBounds=(menu.offsetParent||get('editorCommands')).getBoundingClientRect()
       const anchor=options.getBoundingClientRect()
       const menuWidth=menu.getBoundingClientRect().width
       menu.style.insetInlineStart=Math.max(4,Math.min(anchor.left-toolbarBounds.left,toolbarBounds.width-menuWidth-6))+'px'
@@ -723,21 +744,26 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
       else keyboard?.show()
     }
     if (control===get('equationRemove')) finish({focus:true,remove:true})
-  })
-
-  document.addEventListener('pointerdown',event=>{
-    if (event.target.closest('.math-commands button,.math-popover button,.equation-draft-actions button')) event.preventDefault()
-    else if (!event.target.closest(mathArea)) closePopovers()
-  })
-  get('editorCommands').addEventListener('keydown',event=>{
+  }
+  function escape(event) {
     if (event.key!=='Escape' || (menu.hidden && palette.hidden)) return
     event.preventDefault()
     const trigger=paletteTrigger||options
     if (draft) focusDraft()
     else trigger.focus()
     closePopovers()
-  })
+  }
+  /** Lets the maths buttons in another part of the window work too. */
+  function listen(host) {
+    host.addEventListener('click',press)
+    host.addEventListener('keydown',escape)
+  }
+  listen(get('editorCommands'))
 
+  document.addEventListener('pointerdown',event=>{
+    if (event.target.closest('.math-commands button,.math-popover button,.equation-draft-actions button,.math-bar button,.equation-tools button')) event.preventDefault()
+    else if (!event.target.closest(mathArea)) closePopovers()
+  })
   search.addEventListener('input',renderPalette)
   search.addEventListener('keydown',event=>{
     if (event.key!=='Enter' || event.isComposing) return
@@ -783,5 +809,5 @@ export function createMathEditor({getEditor,getQuestionId,onPreviewChange,showEr
     return direction==='undo' ? draft.math.canUndo() : draft.math.canRedo()
   }
 
-  return {open,finish,project,runHistory,canStep,hasDraft,hasPendingChanges}
+  return {open,finish,project,runHistory,canStep,hasDraft,hasPendingChanges,listen}
 }

@@ -32,7 +32,7 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
   // Beside the number when nothing is there. Otherwise in the nearest margin of the page, on the same line.
   function gripPlace(number) {
     const size={width:grip.offsetWidth,height:grip.offsetHeight},top=(number.top+number.bottom-size.height)/2
-    const [start,end]=overlay.margins(),bar=root.querySelector('.space-bar:not([hidden])')
+    const [start,end]=overlay.margins(number),bar=root.querySelector('.space-bar:not([hidden])')
     const margins=[start-size.width-4,end+4].sort((a,b)=>Math.abs(a-number.left)-Math.abs(b-number.left))
     const free=overlay.clear([number.left-size.width-4,...margins].map(left=>({left,top})),size,bar?[overlay.measure(bar)]:[])
     return {left:free?.left??Math.max(overlay.visible().left,number.left-size.width-4),crowded:!free,middle:top+size.height/2}
@@ -72,12 +72,13 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
     const {level}=getEntry(id),places=[],own=nodeOf(id)
     for (const node of $('printEditor').querySelectorAll(`.question[data-level="${level}"]`)) {
       if (node===own || !node.dataset.questionId) continue
-      const box=overlay.measure(node),{question,section,parent}=getEntry(node.dataset.questionId)
+      const boxes=overlay.parts(node),{question,section,parent}=getEntry(node.dataset.questionId)
       // Parts printed side by side are ordered from left to right.
       const beside=node.closest('.subquestion-row')?.children.length>1
       for (const side of /** @type {const} */ (['before','after'])) {
         const move={id,sectionId:section.id,parentId:parent?.id??null,anchorId:question.id,side}
         if (previewMove(move).reason) continue
+        const box=side==='before' ? boxes[0] : boxes.at(-1)
         const at=side==='before' ? (beside?box.left-4:box.top-4) : (beside?box.right+4:box.bottom+4)
         places.push({move,...(beside?{left:at,right:at,top:box.top,bottom:box.bottom}:{left:box.left,right:box.right,top:at,bottom:at})})
       }
@@ -85,9 +86,7 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
     return places
   }
   const away=({left,right,top,bottom},x,y)=>Math.hypot(Math.max(left-x,0,x-right),Math.max(top-y,0,y-bottom))
-  grip.addEventListener('pointerdown',event=>{
-    const id=shown
-    if (!id) return
+  function follow(event,id) {
     let places=[],target=null
     const reset=()=>{grip.classList.remove('dragging');line.hidden=lifted.hidden=true;overlay.refresh()}
     overlay.follow(event,{
@@ -96,7 +95,7 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
         places=placesFor(id)
         if (!places.length) return false
         grip.classList.add('dragging')
-        const box=overlay.measure(nodeOf(id))
+        const [box]=overlay.parts(nodeOf(id))
         Object.assign(lifted.style,{left:box.left+'px',top:box.top+'px',width:box.right-box.left+'px',height:box.bottom-box.top+'px'})
         lifted.hidden=false
         return true
@@ -118,7 +117,16 @@ export function createPageMove({overlay,getSelected,getEntry,getName,previewMove
       },
       cancel:reset,
     })
+  }
+  grip.addEventListener('pointerdown',event=>{if (shown) follow(event,shown)})
+  // The number of a question moves it too. A finger scrolls the page there, and has the grip.
+  const numberAt=event=>event.button || event.pointerType==='touch' ? null : event.target.closest('.question-label')
+  $('printEditor').addEventListener('pointerdown',event=>{
+    const id=numberAt(event)?.closest('.question[data-question-id]')?.dataset.questionId
+    if (id && getEntry(id)) follow(event,id)
   })
+  // Otherwise the browser selects the words that the drag goes over.
+  $('printEditor').addEventListener('mousedown',event=>{if (numberAt(event)) event.preventDefault()},true)
   grip.onclick=()=>{
     const entry=shown && getEntry(shown)
     if (entry) openMenu(actionsFor(entry),grip)

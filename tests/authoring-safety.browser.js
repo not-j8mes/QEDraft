@@ -242,7 +242,7 @@ const checks=[
     const operate=async name=>{
       await page.locator('#selectionTools').getByRole('button',{name:'Table options'}).click()
       await page.getByRole('menuitem',{name,exact:true}).click()
-      assert.equal(await page.evaluate(()=>document.activeElement.classList.contains('ProseMirror')),name!=='Delete table…',name)
+      assert.equal(await page.evaluate(()=>document.activeElement.classList.contains('ProseMirror')),true,name)
     }
     for (const [name,expected] of [
       ['Add row above',[3,3,3,3]],['Add row below',[3,3,3,3,3]],['Delete row',[3,3,3,3]],
@@ -263,12 +263,12 @@ const checks=[
     const headers=await editor.locator('th').count()
     await operate('Bold top row on or off')
     assert.notEqual(await editor.locator('th').count(),headers)
-    await operate('Delete table…')
-    await page.locator('#modalCancel').click()
+    await operate('Delete table')
+    assert.equal(await editor.locator('table').count(),0)
+    await page.locator('#appNotice').getByRole('button',{name:'Undo'}).click()
     assert.equal(await editor.locator('table').count(),1)
     await editor.locator('td,th').first().click()
-    await operate('Delete table…')
-    await apply.click()
+    await operate('Delete table')
     assert.equal(await editor.locator('table').count(),0)
     await page.keyboard.type('still here')
     assert.match(await editor.textContent(),/still here/)

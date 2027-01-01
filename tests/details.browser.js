@@ -20,7 +20,7 @@ const start=async(options={})=>{
 }
 const panels=['title','instructions','running','layout','typography','markDisplay','defaults','templates']
 const open=async(page,name='title')=>{
-  await page.evaluate(()=>document.querySelector('#assessmentSettings').click())
+  await page.evaluate(()=>document.querySelector('#assessmentSettings[aria-expanded=false]')?.click())
   await page.evaluate(key=>document.querySelector(`.setup-navigation [data-assessment-editor=${key}]`).click(),name)
 }
 const row=(page,name)=>page.locator('.title-field').filter({has:page.getByRole('checkbox',{name,exact:true})})

@@ -1,5 +1,6 @@
 // Builds the app into a temporary folder and runs every tests/*.browser.js suite against it.
 // A fixed build keeps a dev server's cache and mid-test reloads out of the results.
+// Suites named document-* write on the pages. The others write one question at a time, in the Question Editor.
 // Usage: npm run test:browser [-- name ...]   QEDRAFT_TEST_JOBS sets how many run at once.
 import {spawn} from 'node:child_process'
 import {mkdtempSync,readdirSync,rmSync} from 'node:fs'
@@ -26,7 +27,8 @@ let server,env
 const failed=[]
 const run=name=>new Promise(resolve=>{
   const started=Date.now()
-  const child=spawn(process.execPath,[join('tests',name)],{cwd:root,env,timeout:120_000})
+  const address=name.startsWith('document-') ? env.QEDRAFT_TEST_URL : env.QEDRAFT_TEST_URL+'?view=question'
+  const child=spawn(process.execPath,[join('tests',name)],{cwd:root,env:{...env,QEDRAFT_TEST_URL:address},timeout:120_000})
   let log=''
   child.stdout.on('data',data=>{log+=data})
   child.stderr.on('data',data=>{log+=data})

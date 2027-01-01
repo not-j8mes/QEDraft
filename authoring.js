@@ -236,7 +236,11 @@ function appendMark(blocks,value,format,placement) {
     content.push(mark)
   }
 }
-export function composeAssessment(data,draft) {
+const nothingOpen=new Set()
+/** The document that prints. `open` holds the questions and sections whose first words are being written on the page,
+ * so that their empty line has a place there until something is typed.
+ * @param {any} data @param {any} [draft] @param {Set<string>} [open] */
+export function composeAssessment(data,draft,open=nothingOpen) {
   const blocks=copy(data.preface)
   visitNodes(blocks,node=>{
     if (node.type==='paragraph'||node.type==='heading') node.attrs={qePart:'title',...node.attrs}
@@ -256,7 +260,7 @@ export function composeAssessment(data,draft) {
     // A draft holds what is being changed right now, such as an open equation or an answer space being dragged.
     const own=drafts.find(item=>item.questionId===question.id)
     const {content,work,height}=own ? {...question,...own} : question
-    const grouped=startsWithParts(question,content)
+    const grouped=startsWithParts(question,content) && !open.has(question.id)
     const children=grouped?[]:copy(content.content)
     const layout=question.children.length?planSubquestions(question,data.subquestionDefaults):null
     const breakBefore=!skipBreak&&question.breakBefore || Boolean(grouped&&layout?.rows[0]?.breakBefore)
@@ -295,7 +299,8 @@ export function composeAssessment(data,draft) {
     return breakBefore ? [{type:'pageBreak'},block] : [block]
   }
   for (const section of data.sections) {
-    if (section.title) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},content:[{type:'text',text:section.title}]})
+    if (section.title || open.has(section.id)) blocks.push({type:'heading',attrs:{level:2,keepWithNext:true},
+      ...(section.title?{content:[{type:'text',text:section.title}]}:{})})
     section.questions.forEach((question,index)=>blocks.push(...render(question,1,false,index===0&&section.restartNumbering?1:0)))
   }
   visitNodes(blocks,node=>{if (node.type==='totalMarks') node.attrs={...node.attrs,value:assessmentTotal}})

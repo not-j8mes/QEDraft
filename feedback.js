@@ -21,11 +21,13 @@ export function createFeedback({getSaveState,canStep,dismissed}) {
     status.toggleAttribute('data-draft',Boolean(flags.draft) && !flags.error)
     if (status.dataset.state!==state || status.title!==message) {
       status.dataset.state=state
-      status.replaceChildren(element('i'),document.createTextNode(' '+message))
+      // Where there is little room, it only says that the test is saved, and not where.
+      const [first,rest]=message.split(/(?<=^Saved)(?= )/)
+      status.replaceChildren(element('i'),document.createTextNode(' '+first),...(rest?[element('span','save-more',rest)]:[]))
       status.title=message
     }
     for (const direction of /** @type {const} */ (['undo','redo']))
-      for (const button of document.querySelectorAll(`#textTools [data-cmd=${direction}], #pdfPreview [data-step=${direction}]`)) button.disabled=!canStep(direction)
+      for (const button of document.querySelectorAll(`#textTools [data-cmd=${direction}], [data-step=${direction}]`)) button.disabled=!canStep(direction)
   }
   function clearNotice() {
     clearTimeout(timer)

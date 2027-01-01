@@ -155,18 +155,18 @@ const checks=[
     await notice(page,'You can find it under Question bank.')
     // The menu in the heading is for the whole question. The part has a menu of its own.
     await page.locator('.active-part .part-actions').click()
-    await page.getByRole('menuitem',{name:'Delete part…'}).click()
-    assert.equal(await page.locator('#modalBody').innerText(),'Question 1 part a, “BRAVO”, will be deleted. You can undo this.')
+    await page.getByRole('menuitem',{name:'Delete part'}).click()
+    await notice(page,'Question 1 part a deleted.')
+    assert.equal(await page.getByText('BRAVO').count(),0)
     await page.context().close()
   },
-  async()=>{ // Settings and Help have their words wherever there is room, and Help is in the settings menu on a phone
+  async()=>{ // Settings & Help is always there, and everything in the header has its place at every width and text size
     const page=await start()
     await page.locator('#docName').fill('Grade 10 mathematics: functions, trigonometry and exact values')
     for (const [width,size] of [641,768,860,861,951,999,1000,1024,1199,1200,1440].flatMap(width=>[[width,''],[width,'largest']])) {
       await page.setViewportSize({width,height:768})
       await page.evaluate(value=>{if (value) document.documentElement.dataset.textSize=value;else delete document.documentElement.dataset.textSize},size)
-      assert.equal(await visible(page,'#helpButton'),true,`Help at ${width} ${size}`)
-      assert.equal(await visible(page,'.settings-help-label'),width<=860 || width>=1000,`Settings at ${width} ${size}`)
+      assert.equal(await page.getByRole('button',{name:'Settings & Help'}).isVisible(),true,`Settings at ${width} ${size}`)
       assert((await page.locator('#docName').boundingBox()).width>=72,`the name of the test at ${width} ${size}`)
       assert.equal(await page.evaluate(()=>{
         const bar=document.querySelector('.topbar').getBoundingClientRect()

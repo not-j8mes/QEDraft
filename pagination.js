@@ -48,6 +48,8 @@ function renderFragment(fragment) {
     artwork.style.transform=`translateY(-${fragment.from}px)`
     clone.style.height=fragment.height+'px'
     clone.style.overflow='hidden'
+    clone.style.clipPath=''
+    if (!fragment.first) clone.classList.add('work-continued')
     clone.append(artwork)
   } else if (kind==='line') {
     const range=document.createRange()
@@ -66,6 +68,12 @@ function renderFragment(fragment) {
       if (index<fragment.from || index>=fragment.to) row.remove()
     })
     const tableElement=table.matches('table') ? table : table.querySelector('table')
+    // The columns are as wide as the words of the whole table make them, on every page that it is on.
+    const columns=tableElement.querySelectorAll(':scope > colgroup > col')
+    if (columns.length===fragment.widths.length) {
+      columns.forEach((column,index)=>{column.style.width=fragment.widths[index]+'px'})
+      tableElement.style.width=fragment.widths.reduce((sum,width)=>sum+width,0)+'px'
+    }
     if (!fragment.first) {table.style.marginTop='0';tableElement.style.marginTop='0'}
     if (!fragment.last) {table.style.marginBottom='0';tableElement.style.marginBottom='0'}
     return table
@@ -80,14 +88,16 @@ function renderFragment(fragment) {
   }
   return clone
 }
+const onScreen=['ProseMirror-selectednode','selectedCell','preview-selected','preview-located','page-shift','shift-line','shift-work','shift-label','shift-table','caret-before','caret-after']
 function cleanPrintClone(clone,pageIndex) {
   const clean=node=>{
     node.removeAttribute('contenteditable')
     node.removeAttribute('draggable')
-    node.classList.remove('ProseMirror-selectednode','selectedCell','preview-selected','preview-located')
+    node.classList.remove(...onScreen)
+    for (const name of ['--shift-x','--shift-y','--shown']) node.style.removeProperty(name)
   }
   clean(clone)
-  clone.querySelectorAll('[contenteditable],[draggable],.ProseMirror-selectednode,.selectedCell,.preview-selected,.preview-located').forEach(clean)
+  clone.querySelectorAll('[contenteditable],[draggable],'+onScreen.map(name=>'.'+name).join()).forEach(clean)
   clone.querySelectorAll('.pagination-gap,.pagination-line,.column-resize-handle,.ProseMirror-separator').forEach(node=>node.remove())
   clone.querySelectorAll('[id]').forEach(item=>{
     const id=item.id
@@ -147,16 +157,45 @@ function ownPlace(element,selector) {
 }
 
 /**
+ * How far everything on each page is from where it is in the text. The text is one long column, and its pages lie one
+ * under the other in it. `placeOf` says where each page is now.
+ * @param {any[]} frames @param {(index:number)=>{x:number,y:number}} placeOf
+ */
+function shiftsOf(frames,placeOf) {
+  const shifts=[]
+  frames.forEach(({fragments},index)=>{
+    const {x,y}=placeOf(index)
+    const visit=({block:{pos,node},kind,children,first,last,from,to,height})=>{
+      const end=pos+node.nodeSize
+      if (children) {
+        if (kind==='question' && first) shifts.push({kind:'label',from:pos,to:end,x,y})
+        children.forEach(visit)
+      } else if (kind==='line') shifts.push({kind,from:pos+1+from,to:pos+1+to,x,y})
+      else if (kind==='rows') {
+        if (first) shifts.push({kind:'table',from:pos,to:end,x:0,y:0})
+        node.forEach((row,offset,at)=>{if (at>=from && at<to) shifts.push({kind:'block',from:pos+1+offset,to:pos+1+offset+row.nodeSize,x,y})})
+      } else if (kind==='work') {
+        // One block cannot be in two places. What does not fit on its first page is drawn on the sheets after it.
+        if (first) shifts.push({kind:last?'block':'work',from:pos,to:end,x,y,clip:last?0:height})
+      } else shifts.push({kind:'block',from:pos,to:end,x,y})
+    }
+    fragments.forEach(visit)
+  })
+  return shifts
+}
+
+/**
  * @param {any} editor
  * @param {(layout:any)=>void} changed Called after the pages are laid out, and when another page comes into view.
+ * @param {()=>number} getAcross How many pages are side by side.
  */
-export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),changed=()=>{}) {
+export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),changed=()=>{},getAcross=()=>1) {
   // Main questions that did not fit, and by how much: `page` is where one would have begun.
   let shorts=[]
   let frames=[], lastLayout='', frameId=0
   /** @type {{revision:number,currentPage:number,pageCount:number,pages:any[],fits:any[],shorts:{questionId:string,page:number,short:number,tall:boolean}[]}} */
   let snapshot=Object.freeze({revision:0,currentPage:1,pageCount:1,pages:[],fits:[],shorts:[]}),measured=null,signed=''
-  let activeLayout={gaps:[],wide:[]}
+  let activeLayout={gaps:[],wide:[]},across=1
   let width=816,height=1056,bodyTop=72,bodyBottom=72
   let running=runningSettings(getPage())
   const root=editor.view.dom
@@ -213,13 +252,31 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     printStyle.textContent=`@page { size: ${width/96}in ${height/96}in; margin: 0; }`
     schedule()
   }
+  /** @type {{page:number,top:number}|null} */
+  let wanted=null
+  /** Makes this the current page, after the window was moved to it. */
+  function arrive(page) {
+    wanted={page,top:viewport.scrollTop}
+    updateStatus()
+  }
   function updateStatus() {
     const {from}=editor.state.selection
     let current=0
-    if (!editor.isEditable && viewport) {
-      const top=viewport.getBoundingClientRect().top+16
-      for (let i=1;i<sheets.children.length;i++) {
-        if (sheets.children[i].getBoundingClientRect().top<=top) current=i
+    if (viewport) {
+      // Where writing happens on the pages, the current one is the one in the middle of the window. A page that was gone to
+      // stays the current one until the pages move, because the last pages can be too short to get there.
+      const box=viewport.getBoundingClientRect(),line=box.top+(editor.isEditable ? box.height*.45 : 16)
+      if (wanted && Math.abs(viewport.scrollTop-wanted.top)<2 && wanted.page<=sheets.children.length) current=wanted.page-1
+      else {
+        wanted=null
+        for (let i=1;i<sheets.children.length;i++) {
+          if (sheets.children[i].getBoundingClientRect().top<=line) current=i
+        }
+        // Of two pages side by side, it is the one that is written on, and otherwise the first.
+        if (across>1) {
+          const first=current-current%across,writing=frames.findLastIndex(frame=>frame.start<=from)
+          current=writing>=first && writing<=current ? writing : first
+        }
       }
     } else {
       for (let i=1;i<frames.length;i++) if (frames[i].start<=from) current=i
@@ -281,7 +338,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     widgets.forEach((widget,index)=>{widget.style.height=gaps[index].height+'px'})
     const zoom=getZoom()/100
     const wanted=zoom===1 ? [] : bottoms()
-    stage.style.zoom=''
+    stage.style.removeProperty('--zoom')
     if (zoom===1) return
     let corrected=0
     bottoms().forEach((bottom,index)=>{
@@ -297,7 +354,9 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
     // 100% keeps the printed page breaks the same whatever the window size or preview zoom.
     const zoom=1
     const scroll=viewport && {left:viewport.scrollLeft,top:viewport.scrollTop}
-    stage.style.zoom='1'
+    stage.style.setProperty('--zoom','1')
+    // Everything is measured in the one column that it is in the text.
+    stage.classList.remove('spread')
     const nextFrames=[{start:0,fragments:[]}]
     const gaps=[]
     let used=0
@@ -485,12 +544,14 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
       const head=block.before+Math.max(0,(rows[0].element.getBoundingClientRect().top-bounds.top)/zoom)
       const tail=block.after+Math.max(0,(bounds.bottom-rows.at(-1).element.getBoundingClientRect().bottom)/zoom)
       const columns=TableMap.get(block.node).width
+      const whole=rows.find(({node})=>node.childCount===columns)
+      const widths=whole ? [...whole.element.children].map(cell=>cell.getBoundingClientRect().width/zoom) : []
       let first=0,start=0,rowUsed=head
       for (const end of bundles) {
         const batch=rows.slice(start,end).reduce((sum,row)=>sum+row.height,0)
         if (used+rowUsed+batch+tail>pageBody+.5) {
           if (first<start) {
-            append({block,kind:'rows',from:first,to:start,first:first===0,last:false})
+            append({block,kind:'rows',widths,from:first,to:start,first:first===0,last:false})
             used+=rowUsed
             advance(rows[start].pos,'row',columns)
             first=start
@@ -500,7 +561,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
         rowUsed+=batch
         start=end
       }
-      append({block,kind:'rows',from:first,to:rows.length,first:first===0,last:true})
+      append({block,kind:'rows',widths,from:first,to:rows.length,first:first===0,last:true})
       used+=rowUsed+tail
       return true
     }
@@ -638,28 +699,40 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
 
     frames=nextFrames
     shorts=missed
-    const nextLayout={gaps,wide}
+    across=Math.max(1,Math.min(getAcross(),frames.length))
+    const placeOf=index=>({left:index%across*(width+sheetGap),top:Math.floor(index/across)*(height+sheetGap)})
+    const shifts=across>1 ? shiftsOf(frames,index=>{
+      const {left,top}=placeOf(index)
+      return {x:left,y:top-index*(height+sheetGap)}
+    }) : []
+    const nextLayout={gaps,wide,...(shifts.length?{shifts}:{})}
     const signature=JSON.stringify(nextLayout)
-    if (signature!==lastLayout || root.querySelectorAll('.pagination-gap').length!==gaps.length) {
+    if (signature!==lastLayout || root.querySelectorAll('.pagination-gap').length!==gaps.length ||
+        shifts.length && root.querySelectorAll('.page-shift').length<shifts.filter(({kind})=>kind==='block').length) {
       lastLayout=signature
       dispatchLayout(nextLayout)
     }
     alignGaps(gaps)
-    if (scroll) {viewport.scrollLeft=scroll.left;viewport.scrollTop=scroll.top}
-    let top=0
+    const spread=across*width+(across-1)*sheetGap
+    const deep=placeOf(frames.length-1).top+height
+    stage.style.setProperty('--stage',spread+'px')
+    stage.style.setProperty('--deep',deep+'px')
+    stage.style.minHeight=deep+'px'
+    stage.classList.toggle('spread',across>1)
     sheets.replaceChildren(...frames.map(({height:sheetHeight},index)=>{
       const sheet=document.createElement('div')
       sheet.className='sheet'
       sheet.setAttribute('role','group')
       sheet.setAttribute('aria-label',`Page ${index+1} of ${frames.length}`)
       sheet.dataset.start=frames[index].start
+      const {left,top}=placeOf(index)
       sheet.style.top=top+'px'
+      if (left) sheet.style.left=left+'px'
       sheet.style.height=sheetHeight+'px'
       sheet.append(...regions(index+1),renderBody(frames[index],index,'preview'))
-      top+=sheetHeight+sheetGap
       return sheet
     }))
-    stage.style.minHeight=Math.max(height,top-sheetGap)+'px'
+    if (scroll) {viewport.scrollLeft=scroll.left;viewport.scrollTop=scroll.top}
     publish()
   }
   function schedule() {
@@ -693,7 +766,7 @@ export function createPaginator(editor,getPage,getZoom,getFields=()=>({}),change
   root.addEventListener('asset-ready',schedule)
   viewport?.addEventListener('scroll',updateStatus,{passive:true})
   document.fonts.addEventListener('loadingdone',schedule)
-  return {settings,scale,schedule,layout,updateStatus,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
+  return {settings,scale,schedule,layout,updateStatus,arrive,preparePrint,findEdges,ownPlace,getSnapshot:()=>snapshot,validateRunning,destroy(){
     cancelAnimationFrame(frameId)
     window.removeEventListener('beforeprint',preparePrint)
     root.removeEventListener('load',schedule,true)

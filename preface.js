@@ -33,6 +33,11 @@ function syncCopies(assessment,before,after,text) {
   rest.splice(at<0?rest.length:kept.slice(0,at).filter(block=>!stale(block)).length,0,...copy(after))
   assessment.titleDesign.legacyBlocks=rest
 }
+/** The instructions were changed in the preface itself. @param {any} assessment @param {Block[]} before The blocks that were there. */
+export function syncInstructions(assessment,before) {
+  const {blocks}=readInstructions(assessment)
+  syncCopies(assessment,before.filter(isInstruction),blocks,blocks.map(textOf).join('\n'))
+}
 /** Puts replaced instruction blocks in place, in order, with every older copy.
  * @param {Block[]} next As many blocks as there are now. */
 export function replaceInstructionBlocks(assessment,next) {

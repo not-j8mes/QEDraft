@@ -92,13 +92,13 @@ try {
   const pdf=await page.pdf({preferCSSPageSize:true})
   assert(pdf.length>5000)
   const wordDownload=page.waitForEvent('download')
-  await menu('Save a copy','exportWord')
+  await menu('Export','exportWord')
   const word=await wordDownload
   assert.match(word.suggestedFilename(),/\.docx$/)
   if (process.env.QEDRAFT_TEST_PDF_DIR) await word.saveAs(process.env.QEDRAFT_TEST_PDF_DIR+'/word-student.docx')
   if (process.env.QEDRAFT_TEST_PDF_DIR) writeFileSync(process.env.QEDRAFT_TEST_PDF_DIR+'/assessment-student.pdf',pdf)
   const download=page.waitForEvent('download')
-  await menu('Save a copy','export')
+  await menu('Export','export')
   const file=await download
   const path=await file.path()
   await menu('My tests','import')

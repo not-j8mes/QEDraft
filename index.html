@@ -17,22 +17,27 @@
     })()
   </script>
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./document-view.css" />
 </head>
 <body>
   <noscript><p class="no-script">QEDraft needs JavaScript. Turn it on for this page in the settings of your browser, then load the page again.</p></noscript>
   <a class="skip-link" id="skipLink" href="#questionPanel">Skip to writing</a>
   <main class="app-shell">
-    <header class="topbar">
+    <div class="topbar-frame"><header class="topbar">
       <h1 class="brand-mark" aria-label="QEDraft">Q<span class="brand-rest">EDraft</span><span class="brand-end">.</span></h1>
       <div class="doc-heading"><input id="docName" value="Untitled test" aria-label="Test name"><button type="button" id="saveState" class="save-state" title="Where this test is saved"><i></i> New test</button></div>
+      <div class="view-switch segmented" role="group" aria-label="How to write the test"><button type="button" data-view="document" aria-pressed="true" title="Write on the printed pages">Document<span class="view-switch-more"> Editor</span></button><button type="button" data-view="question" aria-pressed="false" title="Write one question at a time">Question<span class="view-switch-more"> Editor</span></button></div>
+      <div class="test-totals" id="testTotals"><span id="questionStatus">0 questions</span><span class="status-sep"></span><span id="marksStatus">0 marks</span></div>
+      <div class="top-history" role="group" aria-label="History"><button type="button" id="topUndo" data-step="undo" aria-label="Undo"></button><button type="button" id="topRedo" data-step="redo" aria-label="Redo"></button></div>
       <div class="top-actions" aria-label="Test actions">
+        <button type="button" id="assessmentSettings" aria-expanded="false" aria-controls="assessmentSettingsList setupPanel" title="Title, paper, headers, fonts and numbering">Test details</button>
         <div class="menu-wrap"><button class="menu-trigger" id="fileBtn">My tests</button><div class="menu-pop"><button data-action="new">New test</button><button data-action="open">Open a test…</button><button data-action="import">Open a saved copy…</button><hr><button data-action="openTemplate">Start from a template…</button><button data-action="saveTemplate">Save as a template…</button><button data-action="sample">See an example test</button><hr><button data-action="rename">Rename…</button><button data-action="duplicate">Make a copy…</button><button class="menu-danger" data-action="delete">Delete test…</button><button data-action="deleted">Recently deleted…</button></div></div>
-        <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Save a copy</button><div class="menu-pop"><button data-action="print" aria-describedby="exportPdfNote">PDF…</button><p id="exportPdfNote" class="menu-note">Opens Review &amp; print, where you save it</p><button data-action="exportWord" aria-describedby="exportWordNote exportWordLimits">Word document</button><p id="exportWordNote" class="menu-note">You can change it in Word. Page breaks may move.</p><p id="exportWordLimits" class="menu-note word-limits" hidden></p><button data-action="export" aria-describedby="exportFileNote">QEDraft file</button><p id="exportFileNote" class="menu-note">Opens again in QEDraft, on any computer.</p></div></div>
+        <div class="menu-wrap"><button class="menu-trigger" id="exportBtn">Export</button><div class="menu-pop"><button data-action="print" aria-describedby="exportPdfNote">PDF…</button><p id="exportPdfNote" class="menu-note">Opens Review &amp; print, where you save it</p><button data-action="exportWord" aria-describedby="exportWordNote exportWordLimits">Word document</button><p id="exportWordNote" class="menu-note">You can change it in Word. Page breaks may move.</p><p id="exportWordLimits" class="menu-note word-limits" hidden></p><button data-action="export" aria-describedby="exportFileNote">QEDraft file</button><p id="exportFileNote" class="menu-note">Opens again in QEDraft, on any computer.</p></div></div>
         <button class="print-button primary" id="printBtn">Review &amp; print</button>
         <div class="menu-wrap settings-wrap"><button class="menu-trigger" id="appSettings" aria-label="Settings &amp; Help" title="Text size, dark mode and help">Settings &amp; Help</button><div class="menu-pop"><div class="text-size" role="group" aria-labelledby="textSizeLabel"><span id="textSizeLabel">Text size</span><div class="segmented"><button type="button" data-text-size="standard" aria-pressed="true">Standard</button><button type="button" data-text-size="large" aria-pressed="false">Large</button><button type="button" data-text-size="largest" aria-pressed="false">Largest</button></div></div><hr><button type="button" id="themeToggle" aria-label="Dark mode" aria-pressed="false">Dark mode</button><button id="preferencesButton">Screen options…</button><button id="guideButton">Help</button><button id="resetWorkspace">Put the panels back</button><button type="button" id="assessmentSettingsMenu" class="assessment-settings-menu">Test details</button></div></div>
         <button type="button" id="helpButton">Help</button>
       </div>
-    </header>
+    </header></div>
     <section id="saveProblem" class="save-problem" hidden aria-label="Save recovery">
       <span id="saveProblemMessage" role="alert"></span>
       <button data-action="export">Save a copy to this computer</button><button id="retrySave">Try saving again</button>
@@ -50,14 +55,19 @@
     <nav class="workspace-switcher" aria-label="Editing panels">
       <button data-workspace-panel="outline">Questions</button><button data-workspace-panel="editor" aria-pressed="true">Writing</button><button data-workspace-panel="preview" aria-controls="pdfPreview">Printed page</button>
     </nav>
+    <div class="document-bar" id="documentBar"><div id="documentCommands"></div><div class="document-bar-end"><button type="button" id="mathBarToggle" aria-expanded="false" aria-controls="mathBar" title="Show or hide the maths bar">Maths bar</button><button type="button" id="inspectorToggle" aria-expanded="false" aria-controls="inspector" title="Show or hide properties">Properties</button></div></div>
     <div class="assessment-workspace" id="assessmentWorkspace">
       <aside class="assessment-outline" id="outlinePanel">
         <div class="sidebar-switch">
           <div class="sidebar-switch-track segmented" role="tablist" aria-label="Sidebar">
-            <button id="assessmentSettings" class="sidebar-section-toggle" role="tab" aria-expanded="false" aria-selected="false" aria-controls="assessmentSettingsList setupPanel">Test details</button>
-            <button id="questionsHeading" class="sidebar-section-toggle" role="tab" aria-expanded="true" aria-selected="true" aria-controls="questionsList">Questions</button>
+            <button id="pagesHeading" class="sidebar-section-toggle" role="tab" aria-selected="false" aria-controls="pagesList">Pages</button>
+            <button id="questionsHeading" class="sidebar-section-toggle" role="tab" aria-selected="true" aria-controls="questionsList">Questions</button>
           </div>
           <button id="closeOutline" class="panel-toggle" title="Hide sidebar" aria-label="Hide sidebar"></button>
+        </div>
+        <div id="pagesList" class="sidebar-pages sidebar-pane" role="tabpanel" aria-labelledby="pagesHeading" hidden>
+          <div id="pageItems" class="page-items" role="group" aria-label="Pages of this test"></div>
+          <div class="outline-bottom"><button type="button" id="addPage" class="secondary">Add page</button></div>
         </div>
         <div id="assessmentSettingsList" class="setup-navigation sidebar-pane" hidden>
         <nav aria-label="Test details">
@@ -74,9 +84,10 @@
         </div>
         </div>
         <div id="outlineItems" class="outline-items" role="group" aria-label="Questions in this test"></div>
-        <div class="outline-bottom"><button id="openBank" class="secondary">Question bank</button></div>
+        <div class="outline-bottom"><button id="openBank" class="secondary">Question bank</button><button type="button" id="sidebarAdd" class="secondary">Add question</button></div>
         </div>
       </aside>
+      <nav class="sidebar-rail" id="sidebarRail" aria-label="Pages"><button type="button" id="openSidebar" title="Show sidebar" aria-label="Show sidebar"></button><div id="railPages"></div></nav>
       <div class="panel-resize" data-panel="outline" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-controls="outlinePanel" tabindex="0"></div>
       <div class="editor-area">
       <section class="question-panel" id="questionPanel">
@@ -190,7 +201,7 @@
         <div class="preview-controls" aria-label="Preview navigation"><span id="pageStatus" class="sr-only" role="status">Page 1 of 1</span>
           <div class="tool-group"><button id="previousPage" title="Previous page" aria-label="Previous page">‹</button><label class="page-picker"><span>Page</span> <select id="previewPage" aria-label="Preview page"><option>1</option></select></label><span id="pageCount">of 1</span><button id="nextPage" title="Next page" aria-label="Next page">›</button></div>
           <div class="tool-group"><button id="zoomMinus" aria-label="Zoom out">−</button><input id="zoomSlider" type="range" min="20" max="160" value="100" aria-label="Preview zoom"><button id="zoomPlus" aria-label="Zoom in">+</button><button id="zoomValue" title="Show at actual size" aria-label="100%, show at actual size">100%</button></div>
-          <div class="tool-group preview-view"><div class="segmented" role="group" aria-label="Page size"><button id="fitPreview" title="Show the full width of the page"><span class="view-label">Full width</span></button><button id="fitPage" title="Show the whole page"><span class="view-label">Whole page</span></button></div><button id="cleanPreview" type="button" aria-pressed="false" title="Hide everything that does not print"><span class="view-label">As printed</span></button></div>
+          <div class="tool-group preview-view"><div class="segmented" role="group" aria-label="Page size"><button id="fitPreview" title="Show the full width of the page"><span class="view-label">Full width</span></button><button id="fitPage" title="Show the whole page"><span class="view-label">Whole page</span></button></div><div class="segmented page-columns" role="group" aria-label="Pages side by side"><button type="button" id="onePage" aria-pressed="true" title="One page across" aria-label="One page across"></button><button type="button" id="twoPages" aria-pressed="false" title="Two pages side by side" aria-label="Two pages across"></button></div><button id="cleanPreview" type="button" aria-pressed="false" title="Hide everything that does not print"><span class="view-label">As printed</span></button></div>
         </div>
         <div class="review-side">
         <section id="reviewActions" class="review-actions" hidden aria-label="Print">
@@ -208,9 +219,15 @@
         <div class="preview-context" id="previewContext" title="Click anything to edit it. Drag the bottom edge of a question for more answer space.">Click the page to edit it</div><div class="workspace" role="region" aria-label="Printed pages" tabindex="0"><div class="page-stage"><div id="sheets" aria-hidden="true"></div><article id="printEditor" class="document" aria-label="Test as it will print"></article></div></div>
       </section>
       </div>
+      <aside class="inspector" id="inspector" aria-label="Properties" hidden>
+        <div class="inspector-heading"><div class="segmented" role="tablist" aria-label="Properties"><button type="button" id="inspectSelection" role="tab" aria-selected="true" aria-controls="inspectorSelection">Selection</button><button type="button" id="inspectTest" role="tab" aria-selected="false" aria-controls="inspectorTest">Test details</button></div><button type="button" id="closeInspector" class="panel-toggle" title="Hide properties" aria-label="Hide properties"></button></div>
+        <div id="inspectorSelection" class="inspector-pane" role="tabpanel" aria-labelledby="inspectSelection"></div>
+        <div id="inspectorTest" class="inspector-pane" role="tabpanel" aria-labelledby="inspectTest" hidden></div>
+      </aside>
     </div>
+    <div class="math-bar" id="mathBar" role="toolbar" aria-label="Maths" hidden></div>
     <div class="app-notices"><div id="appError" class="app-notice" role="alert"></div><div id="appNotice" class="app-notice" role="status"></div></div>
-    <footer class="statusbar"><div class="status-left"><span id="questionStatus">0 questions</span><span class="status-sep"></span><span id="marksStatus">0 marks</span><button type="button" id="checkStatus" class="status-check" hidden></button></div><span id="pageHint">Letter · Portrait</span></footer>
+    <footer class="statusbar"><div class="status-left"><button type="button" id="compactPages" aria-controls="outlinePanel" title="Show the pages and questions">Pages</button><span id="pageHint">Letter · Portrait</span><button type="button" id="checkStatus" class="status-check" hidden></button></div><div class="status-view" id="statusView"></div></footer>
   </main>
   <input type="file" id="fileInput" accept=".qedraft,application/json,image/*" hidden>
   <dialog class="modal" id="modalBackdrop" aria-labelledby="modalTitle"><form id="modalForm"><header><h2 id="modalTitle"></h2><button type="button" id="modalClose" aria-label="Close">×</button></header><div id="modalBody"></div><footer><button class="secondary" type="button" id="modalCancel">Cancel</button><button class="primary" id="modalApply">Insert</button></footer></form></dialog>

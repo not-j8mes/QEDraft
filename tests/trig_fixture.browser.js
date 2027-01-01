@@ -56,7 +56,7 @@ try {
  const spaceSize=itemBar(page).locator('.space-amount input')
  await spaceSize.fill(await spaceSize.getAttribute('name')==='lines'?'4':'1')
  await applyHeaders(page)
- const draftDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Save a copy',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="export"]').click(); const draft=await draftDownload
+ const draftDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Export',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="export"]').click(); const draft=await draftDownload
  await draft.saveAs(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`)
  const saved=JSON.parse(readFileSync(`${out}/MCR3U Trigonometry Part 1 - linked labels.qedraft`,'utf8'))
  let assessmentMarks=0;const visit=node=>{if(!node||typeof node!=='object')return;if(node.type==='assessmentMark')assessmentMarks++;for(const value of Object.values(node))Array.isArray(value)?value.forEach(visit):visit(value)};visit(saved)
@@ -66,7 +66,7 @@ try {
  const q2Space=savedQuestions[1].content.content.find(node=>node.type==='workingSpace')
  assert.equal(q2Space?.attrs?.height,96)
  assert.equal(savedQuestions[8].content.content.length,2)
- const wordDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Save a copy',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="exportWord"]').click(); const word=await wordDownload
+ const wordDownload=page.waitForEvent('download'); await page.locator('.top-actions').getByRole('button',{name:'Export',exact:true}).click(); await page.locator('.menu-wrap.open [data-action="exportWord"]').click(); const word=await wordDownload
  await word.saveAs(`${out}/MCR3U Trigonometry Part 1 - linked labels.docx`)
  await page.evaluate(()=>{window.print=()=>{}}); await page.locator('#printBtn').click()
  await page.locator('#reviewPrint:enabled').waitFor()

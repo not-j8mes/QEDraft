@@ -61,6 +61,27 @@ export function createPageOverlay({isEditing,finishEditing,getSelected}) {
     const {x,y}=origin(),box=node.getBoundingClientRect()
     return {left:box.left-x,right:box.right-x,top:box.top-y,bottom:box.bottom-y}
   }
+  const spread=()=>viewport.firstElementChild.classList.contains('spread')
+  /** Where something is on each page that it is on, from the first to the last. With pages side by side, what is on two
+   * of them has no box of its own: the text in it is drawn where its page is. */
+  function parts(node) {
+    const box=measure(node)
+    if (!spread() || node.closest('.page-shift')) return [box]
+    const shifted=[...node.querySelectorAll('.page-shift')]
+    if (!shifted.length) return [box]
+    const papers=sheets(),found=new Map()
+    for (const own of shifted.map(measure)) {
+      const at=paperAt((own.left+own.right)/2,Math.min(own.bottom,own.top+2),papers)
+      if (at<0) continue
+      const all=found.get(at)
+      found.set(at,all ? {...all,top:Math.min(all.top,own.top),bottom:Math.max(all.bottom,own.bottom)}
+        : {left:papers[at].left+box.left-papers[0].left,right:papers[at].left+box.right-papers[0].left,top:own.top,bottom:own.bottom})
+    }
+    return found.size ? [...found].sort(([a],[b])=>a-b).map(([,part])=>part) : [box]
+  }
+  const sheets=()=>[...$('sheets').children].map(measure)
+  /** Which page a place is on, or -1. */
+  const paperAt=(x,y,papers=sheets())=>papers.findIndex(box=>x>=box.left-2 && x<=box.right+2 && y>=box.top-2 && y<=box.bottom+2)
   function point(event) {
     const {x,y}=origin()
     return {x:event.clientX-x,y:event.clientY-y}
@@ -122,7 +143,11 @@ export function createPageOverlay({isEditing,finishEditing,getSelected}) {
     return places.map(place=>({place,covered:cover(place)})).reduce((best,next)=>next.covered<best.covered?next:best).place
   }
   /** Where the margins of the page begin: left of everything printed, and right of it. */
-  const margins=()=>[Math.min(...boxes().map(box=>box.left)),Math.max(...boxes().map(box=>box.right))]
+  const margins=({left,top})=>{
+    const papers=spread() ? sheets() : [],at=papers.length ? papers[paperAt(left,top,papers)] : null
+    const near=at ? boxes().filter(box=>box.left>=at.left-2 && box.right<=at.right+2) : boxes()
+    return [Math.min(...near.map(box=>box.left)),Math.max(...near.map(box=>box.right))]
+  }
   function placeTools() {
     const on=isEditing()
     for (const tool of tools) tool.place(on,target)
@@ -372,12 +397,14 @@ export function createPageOverlay({isEditing,finishEditing,getSelected}) {
     refresh()
   })
   // A menu that closes lets the pointer choose again.
-  new MutationObserver(refresh).observe(root,{subtree:true,attributeFilter:['aria-expanded']})
+  // One that was closed already is closed again by every press, and that is no reason to take a tool from under it.
+  new MutationObserver(list=>{if (list.some(({target,oldValue})=>/** @type {any} */(target).getAttribute('aria-expanded')!==oldValue)) refresh()})
+    .observe(root,{subtree:true,attributeOldValue:true,attributeFilter:['aria-expanded']})
   new ResizeObserver(refresh).observe(viewport)
   // The tools are gone while the page is closed, in Clean view and in Review. Afterwards they find their places again.
   new MutationObserver(refresh).observe($('pdfPreview'),{attributeFilter:['class','inert']})
   return {
-    viewport,root,measure,point,visible,refresh,follow,show,choose,fade,rest,clear,least,margins,beneath,place:placeAll,readout:measureOut,hideReadout,
+    viewport,root,measure,parts,sheets,paperAt,point,visible,refresh,follow,show,choose,fade,rest,clear,least,margins,beneath,place:placeAll,readout:measureOut,hideReadout,
     add(tool) {tools.push(tool)},
     /** Puts back whatever is being dragged. */
     cancel:()=>stop(),

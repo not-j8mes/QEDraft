@@ -8,6 +8,8 @@ const browser=await chromium.launch({executablePath:process.env.QEDRAFT_CHROME_P
 const origin=process.env.QEDRAFT_TEST_URL||'http://127.0.0.1:5173/'
 const problems=[]
 export const mod=process.platform==='darwin'?'Meta':'Control'
+/** On a Mac the End key scrolls. */
+export const lineEnd=process.platform==='darwin'?'Meta+ArrowRight':'End'
 export const phone={viewport:{width:390,height:800},hasTouch:true,isMobile:true}
 
 const doc=(...content)=>({type:'doc',content:content.length?content:[{type:'paragraph'}]})
@@ -27,20 +29,32 @@ export async function stored(page) {
     return library.documents.find(item=>item.id===library.active).assessment.sections[0].questions
   })
 }
+/** All of the open test as it was saved. */
+export async function storedTest(page) {
+  await page.waitForFunction(()=>document.querySelector('#saveState').dataset.state==='saved')
+  return page.evaluate(()=>{
+    const library=JSON.parse(localStorage.getItem('qedraft.library.v1'))
+    return library.documents.find(item=>item.id===library.active)
+  })
+}
 export const words=({content})=>content.content.map(block=>(block.content||[]).map(item=>item.text||'').join('')).join(' ')
 /** Opens the app with these questions and shows the printed page. Tools do not fade, so they can be looked at right away. */
-export async function open(questions,options={}) {
+/** @param {any} [more] Other parts of the test, such as its title or paper. */
+export async function open(questions,options={},{sections=[{title:'',questions}],page:paper={},...more}={}) {
   const page=await browser.newPage({viewport:{width:1480,height:950},reducedMotion:'reduce',...options})
   page.setDefaultTimeout(10_000)
   page.on('pageerror',error=>problems.push(error.message))
   await page.goto(origin)
-  await page.locator('#editor .ProseMirror').waitFor()
-  const value={format:'qedraft',version:1,title:'On the page',page:{},doc:doc(),assessment:{preface:[],numbering:'%1.',sections:[{title:'',questions}]}}
+  await page.locator('#editor .ProseMirror, [data-view=document] #printEditor .ProseMirror').first().waitFor()
+  const value={format:'qedraft',version:1,title:'On the page',page:paper,doc:doc(),assessment:{preface:[],numbering:'%1.',...more,sections}}
   await page.evaluate(()=>document.querySelector('[data-action=import]').click())
   await page.locator('#fileInput').setInputFiles({name:'page.qedraft',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))})
   await page.waitForFunction(()=>document.querySelector('#docName').value==='On the page')
   await stored(page)
-  await showPage(page)
+  if (await page.locator('.app-shell').getAttribute('data-view')==='document') {
+    await frames(page)
+    await frames(page)
+  } else await showPage(page)
   return page
 }
 export async function showPage(page) {

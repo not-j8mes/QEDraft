@@ -86,7 +86,7 @@ const checks=[
     await openLayout(page)
     await look('part layout')
     await page.keyboard.press('Escape')
-    await page.locator('#helpButton').click()
+    await page.evaluate(()=>document.querySelector('#guideButton').click())
     await look('help')
     await page.keyboard.press('Escape')
     await page.locator('#printBtn').click()

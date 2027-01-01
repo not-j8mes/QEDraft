@@ -398,6 +398,7 @@ function validateAssessment(value,schema) {
       layout:choose(value.titleDesign.layout,['Classic','Stacked','Compact'],'Classic'),
       items:value.titleDesign.items.filter(item=>item&&titleSpecs.some(([key])=>key===item.key)).slice(0,titleSpecs.length).map(item=>({
         key:item.key,value:text(item.value,3500),enabled:item.enabled===true,bold:item.bold===true,...(item.underline===true?{underline:true}:{}),linked:item.linked===true,
+        ...(item.plain===true?{plain:true}:{}),...(Array.isArray(item.rich)?{rich:validateDocument({type:'doc',content:[{type:'paragraph',content:item.rich}]},schema).content[0].content||[]}:{}),
         alignment:choose(item.alignment,['auto','left','center','right'],'auto'),size:text(item.size,3),
       })),
     } : undefined,

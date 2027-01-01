@@ -48,9 +48,11 @@ function settingRow(name,content,input) {
  * The settings of one question or part, in a small panel that opens beside the button for them. What is used most comes
  * first, and marks and numbering wait behind a line of their own. Everything in it is saved as it changes.
  * @param {{getRow:(id:string)=>any,getOpener:(id:string)=>any,getAssessment:()=>any,getPages:()=>any[],update:()=>void,
- *   arrange:(parent:any)=>void,setLayout:(parent:any,preset:string)=>void,setSpan:(entry:any,span:number|'full')=>void}} options
+ *   arrange:(parent:any)=>void,setLayout:(parent:any,preset:string)=>void,setSpan:(entry:any,span:number|'full')=>void,
+ *   isDocked?:()=>boolean,leave?:()=>void}} options
+ * Beside the pages it is docked: it always shows the selected question, and `leave` goes back to writing.
  */
-export function createQuestionSettings({getRow,getOpener,getAssessment,getPages,update,arrange,setLayout,setSpan}) {
+export function createQuestionSettings({getRow,getOpener,getAssessment,getPages,update,arrange,setLayout,setSpan,isDocked=()=>false,leave=()=>{}}) {
   const host=$('questionSettings'),panel=$('questionPanel'),content=$('propertyFields')
   let id=null,built=null,ownNumbering=false,moreOpen=false
   const opener=()=>id && getOpener(id)
@@ -60,6 +62,7 @@ export function createQuestionSettings({getRow,getOpener,getAssessment,getPages,
   // Under its button, or over it where there is more room. It stays inside the writing panel.
   function place() {
     const button=opener()
+    if (isDocked()) {host.removeAttribute('style');return}
     if (host.hidden || !button) return
     const area=panel.getBoundingClientRect(),at=button.getBoundingClientRect(),gap=6,edge=8
     const below=area.bottom-at.bottom-gap-edge,above=at.top-area.top-gap-edge
@@ -83,7 +86,7 @@ export function createQuestionSettings({getRow,getOpener,getAssessment,getPages,
       more.id='subquestionLayout'
       // The dialog takes over from here, and goes back to the button that opened these.
       more.onclick=()=>{
-        close(true)
+        if (!isDocked()) close(true)
         arrange(question)
       }
       rows.push(settingRow('Layout',[layout,more],layout))
@@ -227,23 +230,35 @@ export function createQuestionSettings({getRow,getOpener,getAssessment,getPages,
     if (event.defaultPrevented) return
     if (event.key==='Escape') {
       event.preventDefault()
-      close(true)
+      if (isDocked()) leave()
+      else close(true)
     }
     // It is the last thing in the panel, but belongs to its button, so Tab goes on from there.
-    if (event.key!=='Tab') return
+    if (event.key!=='Tab' || isDocked()) return
     const stops=[...host.querySelectorAll('button,input,select,summary')].filter(node=>!node.disabled && node.checkVisibility())
     if (event.target!==(event.shiftKey?stops[0]:stops.at(-1))) return
     event.preventDefault()
     close(true)
   })
   document.addEventListener('pointerdown',event=>{
-    if (host.hidden || host.contains(event.target) || opener()?.contains(event.target) || event.target.closest('dialog')) return
+    if (isDocked() || host.hidden || host.contains(event.target) || opener()?.contains(event.target) || event.target.closest('dialog')) return
     close()
   })
   $('questionScroll').addEventListener('scroll',place,{passive:true})
   new ResizeObserver(place).observe(panel)
   return {
     open,close,
+    /** Shows the settings of this question where they are docked, or puts them away. */
+    dock(next) {
+      const entry=next && getRow(next)
+      if (!entry) return close()
+      if (id!==next) {
+        built=null
+        id=next
+      }
+      host.hidden=false
+      show(entry)
+    },
     toggle(next) {
       if (id===next) close(true)
       else open(next)
@@ -252,7 +267,7 @@ export function createQuestionSettings({getRow,getOpener,getAssessment,getPages,
     sync() {
       if (host.hidden) return
       const entry=getRow(id)
-      if (entry && getOpener(id)) show(entry)
+      if (entry && (isDocked() || getOpener(id))) show(entry)
       else close()
     },
     refreshPages() {
