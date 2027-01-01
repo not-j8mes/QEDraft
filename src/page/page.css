@@ -1,0 +1,83 @@
+/* What is on paper. The page that is written on, the small pictures of it and the printed one all use only this file. */
+.sheet-text, .band { color: #000; font-family: var(--font, Arial), sans-serif; line-height: 1.25; text-rendering: geometricPrecision; font-kerning: normal; }
+.sheet-text { font-size: var(--size, 12pt); overflow-wrap: break-word; tab-size: 48px; }
+.sheet-text :is(p, h1, h2, h3, ul, ol) { margin: 0 0 8px; }
+.sheet-text :is(p, h1, h2, h3, .section) { white-space: pre-wrap; white-space: break-spaces; }
+.sheet-text h1 { font-size: 1.7em; line-height: 1.15; }
+.sheet-text h2 { font-size: 1.25em; line-height: 1.2; }
+.sheet-text h3 { font-size: 1.08em; }
+.sheet-text :is(p, h1, h2, h3, .section):empty::before { content: "\200b"; }
+.sheet-text .section { margin: 6px 0 12px; font-size: 1.15em; font-weight: 700; }
+.title-row { display: flex; gap: 24px; }
+.title-row > p { flex: 1 1 0; min-width: 0; }
+.sheet-text :is(ul, ol) { padding-left: 1.7em; }
+.sheet-text li > :is(p, ul, ol):last-child { margin-bottom: 3px; }
+.sheet-text ol[type="a"] { list-style-type: lower-alpha; }
+.sheet-text ol[type="A"] { list-style-type: upper-alpha; }
+.sheet-text :is(ul, ol)[data-columns="2"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2em; }
+.sheet-text :is(ul, ol)[data-columns="3"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 2em; }
+.sheet-text :is(ul, ol)[data-columns="4"] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 2em; }
+
+.question { position: relative; display: flow-root; margin: 0 0 var(--question-gap, 14px); padding-left: var(--label-room, 2.35em); }
+.question .question { margin-bottom: 0; }
+.question-label { position: absolute; top: var(--drop, 0); left: 0; white-space: nowrap; user-select: none; font-weight: var(--label-weight, 400); }
+.mark { user-select: none; white-space: nowrap; font-weight: var(--mark-weight, 400); }
+.question > .mark { float: right; margin: var(--drop, 0) 0 0 1em; }
+.question-content { --drop: initial; --label-room: initial; }
+.mark.below { display: block; text-align: right; }
+.question-content > :last-child { margin-bottom: 0; }
+/* With no words of its own, the number of a question is beside its first part. */
+.bare:not(.working) > .question-content > p:first-child { height: 0; margin: 0; overflow: hidden; }
+.parts { display: grid; grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr)); row-gap: var(--part-gap, 8px); clear: both; }
+.parts > .wide { grid-column: 1 / -1; }
+.parts.ruled { border: 1px solid #000; column-gap: 0 !important; row-gap: 0 !important; }
+.parts.ruled > .question { padding: 6px 8px 8px calc(var(--label-room, 2.35em) + 8px); outline: .5px solid #000; }
+.parts.ruled > .question > .question-label { top: calc(var(--drop, 0px) + 6px); left: 8px; }
+
+.sheet-text *, .sheet-text *::before, .sheet-text *::after, .ProseMirror, .band, .band *, .print-page, .print-page * { box-sizing: border-box; }
+/* The letters of an equation are as tall as the letters beside it. */
+.math > .ML__latex, .math-block > .ML__latex { font-size: 1.12em; }
+.math { display: inline-block; max-width: 100%; white-space: nowrap; vertical-align: baseline; }
+.math-block { margin: 6px 0 10px; text-align: center; white-space: nowrap; }
+.diagram, .answer-space, .picture { max-width: 100%; margin: 7px 0; }
+.diagram svg, .picture img { display: block; width: 100%; height: auto; max-height: var(--body); object-fit: contain; }
+.picture { width: fit-content; }
+.picture img { width: auto; max-width: 100%; }
+.picture[style*="width"] img { width: 100%; }
+:is(.diagram, .picture)[data-align="center"] { margin-inline: auto; }
+:is(.diagram, .picture)[data-align="right"] { margin-left: auto; }
+.answer-space { clear: both; }
+.answer-space .piece { overflow: hidden; }
+.answer-space svg { display: block; }
+.answer-blank { display: inline-block; width: 1.5in; height: 1em; border-bottom: 1px solid #000; vertical-align: -.15em; }
+.page-break { height: 0; margin: 0; }
+.page-break > span { display: none; }
+.sheet-text table { width: 100%; margin: 4px 0 10px; border-collapse: collapse; table-layout: fixed; }
+.sheet-text :is(td, th) { position: relative; padding: 4px 7px; border: 1px solid #000; vertical-align: top; text-align: left; }
+.sheet-text th { font-weight: 700; background: #eee; print-color-adjust: exact; }
+.sheet-text :is(td, th) > :last-child { margin-bottom: 0; }
+
+/* The room between what is on one page and what is on the next. */
+.gap { display: block; pointer-events: none; user-select: none; }
+.gap-grid { grid-column: 1 / -1; }
+tr.gap { display: table-row; }
+.sheet-text tr.gap > td { padding: 0; border: 0; }
+
+.band { position: absolute; left: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; width: var(--pw); padding: 0 var(--mr) 0 var(--ml); font-size: 9pt; }
+.band-header { top: var(--band-edge); }
+.band-footer { bottom: var(--band-edge); }
+.band-cell { min-height: 1.25em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.band-cell:nth-child(2) { text-align: center; }
+.band-cell:nth-child(3) { text-align: right; }
+
+.print-page { position: relative; width: var(--pw); height: var(--ph); overflow: hidden; background: #fff; }
+.print-page .placed { position: absolute; left: var(--ml); display: flow-root; width: calc(var(--pw) - var(--ml) - var(--mr)); }
+.slot { opacity: 0; }
+
+@media print {
+  html, body { margin: 0 !important; background: #fff !important; height: auto !important; overflow: visible !important; }
+  body > :not(#print) { display: none !important; }
+  #print { display: block !important; }
+  .print-page { break-after: page; break-inside: avoid; }
+  .print-page:last-child { break-after: auto; }
+}

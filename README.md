@@ -1,24 +1,29 @@
 # QEDraft
 
-QEDraft is a browser-based mathematics test editor. The printed pages are where a test is written: the title, the questions, their marks, answer spaces, equations and graphs are all changed in place.
+QEDraft is a browser-based mathematics test editor for teachers. The test is written directly on its printed pages: the title, the questions, their parts and marks, equations, graphs, tables, pictures and answer spaces are all changed where they are on the paper.
 
-It saves the library in local storage for the current browser profile and site. Use **Export → QEDraft file** to keep an editable backup.
+Tests are kept in the browser, for the current browser profile and site. Nothing is sent anywhere. Use **Export → QEDraft file** to keep an editable backup, or to move a test to another computer.
 
-## Two editors, one test
+## How it works
 
-| | Document Editor | Question Editor |
-| --- | --- | --- |
-| For | The whole test, on its pages | One question at a time |
-| Opens with | The switch in the header, or `?view=document` | The switch in the header, or `?view=question` |
+**A test is one document.** The same ProseMirror document is written in, saved and printed. Its schema is in `src/model/schema.js`. Question numbers, letters, marks and totals are worked out from it in `src/model/derive.js` and are never saved, so they cannot be out of step.
 
-Both change the same saved test and share one undo history, so going from one to the other changes nothing. The browser remembers which one was open last. Tests saved by earlier versions open as they are. The saved format has two optional additions, `rich` and `plain` in the lines of the title, for formatting that is given to a title on the page.
+**There is one layout.** `src/page/layout.js` keeps the whole test in one column and puts a gap into it wherever a page ends. Print, the review before printing and the small pages in the sidebar show that same column through a window for each page, so paper always matches the screen. Everything that helps with writing is drawn in a layer of its own over the pages and cannot print.
 
-### How a page is written on
+**Question mode** shows one question of the same document without the rest. It has no data of its own.
 
-- `authoring.js` composes the test into one document, and `pagination.js` lays that out on pages. The pages on screen, in Review & print and on paper come from the same layout.
-- `page-regions.js` knows which parts of that document are words of the test. `page-writing.js` lets only those change, and puts them back into the test. Numbers, letters, marks and totals stay generated.
-- Everything drawn over the page (`page-overlay.js`, `page-context.js`, `page-space.js`, `page-move.js`, `page-insert.js`, `page-running.js`) is in `#pageTools`, outside the document. Printing uses clean copies of the pages, so none of it can print.
-- `view-layout.js` arranges the sidebar, the properties and the maths bar around the pages. `page-list.js` draws the list of pages, and `page-inspector.js` the properties.
+| Folder | What is in it |
+| --- | --- |
+| `src/model/` | The document, its numbers and marks, files, the browser's database and the checks before printing |
+| `src/page/` | Pages, headers and footers, how each block is drawn, and the styles that reach the paper |
+| `src/edit/` | Changes to questions and pages, what the keys do, and pasting |
+| `src/math/`, `src/graphics/` | Equations and their symbols, graphs and diagrams |
+| `src/ui/` | The bars, sidebar, properties, menus, dialogs and the tools over the page |
+| `src/styles/` | The look of the window. None of it reaches the paper |
+
+`src/app.js` joins these into one open test, `src/commands.js` has everything that can be done to it, and `src/shell.js` has the modes, zoom, keys and files of the window. `src/word.js` writes Word files.
+
+Tests and `.qedraft` files made before this version have a different format and cannot be opened. Tests that an earlier version saved in the browser are left where they are.
 
 ## Local development
 
@@ -26,19 +31,25 @@ Use Node.js 24 to match CI. Run `npm ci` to install the locked dependencies, the
 
 | Command | Purpose |
 | --- | --- |
-| `npm run check` | Run ESLint, TypeScript checks, Node tests and a production build |
-| `npm run test:browser` | Build in a temporary directory and run all Chrome suites |
-| `npm run test:browser -- large-test math-editor` | Run selected suites against a temporary build |
-| `npm run build` | Generate the static site in `dist/` |
+| `npm run check` | Run ESLint, TypeScript checks, unit tests and a production build |
+| `npm test` | Run the unit tests beside the code in `src/` |
+| `npm run test:browser` | Build in a temporary folder and run all browser suites in Chrome |
+| `npm run test:browser -- print writing` | Run only the named suites |
+| `npm run build` | Make the static site in `dist/` |
 
-The `document-*` suites test the Document Editor. The other suites open the Question Editor unless they ask for something else.
+The browser suites are in `tests/`:
 
-Browser tests use Chrome or Chromium. Set `QEDRAFT_CHROME_PATH` if the executable is in a custom location. Set `QEDRAFT_TEST_JOBS=1` to run suites sequentially when investigating timing issues.
+| Suite | What it goes through |
+| --- | --- |
+| `writing` | A whole test written on the page, mostly with the keys, and equations |
+| `arranging` | Moving questions, parts and pages, page breaks and what is too tall for a page |
+| `content` | Answer spaces, graphs, pictures, tables, choices, headers, copying and pasting |
+| `files` | Saving, My tests, the question bank, templates, files, Word and two open tabs |
+| `views` | Window sizes, text sizes, both themes, question mode, zoom and accessibility |
+| `print` | That paper matches the screen, and that nothing for editing is on it |
 
-The files in `output/pdf/` include reference documents used by the tests. Keep them when cleaning generated build files. To inspect new exports, point `QEDRAFT_OUTPUT` at a separate, existing temporary directory.
+They use the installed Chrome. Set `QEDRAFT_CHROME_PATH` to use another Chrome or Chromium, `QEDRAFT_TEST_JOBS=1` to run one suite at a time, and `QEDRAFT_SHOTS` to an existing folder to get a picture of every step that fails.
 
-## Performance checks
+To run one suite against the dev server, start `npm run dev` and run `node tests/writing.browser.js`.
 
-A blank document loads the app and editor scripts. Equation rendering loads MathLive and its stylesheet on demand. Function graphs load Compute Engine, and Word export loads the document writer. Check the browser network panel on a fresh profile when changing these imports.
-
-To inspect typing latency, start the dev server on port 5173 and run `node tests/large-test.browser.js` in another terminal. This reports median and 95th percentile input-to-frame times. Compare runs on the same machine with other tests stopped.
+`output/pdf/` has reference documents from earlier versions. Keep them when cleaning up build files.

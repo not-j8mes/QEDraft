@@ -18,10 +18,9 @@
     "skipLibCheck": true
   },
   "include": [
-    "*.js",
-    "types.d.ts"
+    "src"
   ],
   "exclude": [
-    "*.test.js"
+    "src/**/*.test.js"
   ]
 }
