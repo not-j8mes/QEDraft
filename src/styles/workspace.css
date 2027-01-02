@@ -1,0 +1,57 @@
+/* The workspace around the paper, and what is drawn over the paper while it is being written. None of it prints. */
+#print { display: none; }
+.canvas { position: relative; overflow: auto; background: var(--bg-canvas); overscroll-behavior: contain; outline: none; }
+.stage { position: relative; margin: 12px auto 48px; }
+.scaled { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.sheets, .bands, .overlay { position: absolute; top: 0; left: 0; }
+.sheet { position: absolute; width: var(--pw); background: #fff; box-shadow: var(--shadow-page); }
+.bands { pointer-events: none; }
+.bands .band { pointer-events: auto; }
+.band-sheet { position: absolute; width: var(--pw); height: var(--ph); }
+
+/* The editor covers the sheets and their margins, so a press anywhere on the paper finds the nearest words. */
+#paper > .ProseMirror { position: relative; padding: var(--mt) var(--mr) var(--mb) var(--ml); outline: none; caret-color: #0b4fa8; cursor: text; }
+#paper ::selection { background: rgba(37, 99, 176, .24); }
+.measuring .gap { display: none !important; }
+.measuring :is(.shift, .shift-label > .question-label, .shift-label > .mark), .unshifted :is(.shift, .shift-label > .question-label, .shift-label > .mark) { transform: none !important; }
+:is(.measuring, .unshifted) .shift-line { left: 0 !important; top: 0 !important; }
+.narrow .wide { grid-column: auto !important; }
+.shift, .shift-label > .question-label, .shift-label > .mark { transform: translate(var(--dx), var(--dy)); }
+.shift-line { position: relative; left: var(--dx); top: var(--dy); }
+.away { display: none !important; }
+
+/* The number of the question that is being worked on. */
+#paper .working > .question-label { border-radius: 2px; background: #dbe9fa; box-shadow: 0 0 0 3px #dbe9fa; color: #174a87; }
+
+/* What the pointer is over, and what a press there opens. */
+#paper .near { border-radius: 2px; background: #e6effa; box-shadow: 0 0 0 3px #e6effa; color: #174a87; }
+#paper .mark { cursor: pointer; }
+#paper > .ProseMirror[data-reach=label] { cursor: pointer; }
+
+#paper .slot { opacity: 1; outline: 1px dashed #7c8ba0; border-radius: 2px; }
+#paper .math { cursor: pointer; border-radius: 3px; }
+#paper :is(.math, .math-block):hover { background: rgba(37, 102, 176, .07); }
+#paper :is(.math, .math-block).ProseMirror-selectednode { background: rgba(37, 102, 176, .13); outline: 1.5px solid var(--page-line); outline-offset: 2px; }
+#paper :is(.math, .math-block).editing { cursor: text; background: rgba(37, 102, 176, .06); outline: 1.5px solid var(--page-line); outline-offset: 2px; }
+#paper .math:empty, #paper .math-block:empty { min-width: 1em; min-height: 1em; }
+#paper math-field { display: inline-block; min-width: 1.4em; padding: 0; border: 0; outline: 0; background: transparent; color: #000; font-size: inherit; line-height: inherit;
+  --_selection-background-color: rgba(37, 99, 176, .26); --_contains-highlight-background-color: transparent; --_text-highlight-background-color: transparent; --_caret-color: #0b4fa8; --_smart-fence-color: currentColor; }
+#paper math-field::part(menu-toggle), #paper math-field::part(virtual-keyboard-toggle) { display: none; }
+#paper math-field::part(content), #paper math-field::part(container) { padding: 0; }
+#paper :is(.diagram, .picture, .answer-space) { cursor: pointer; }
+#paper :is(.diagram, .picture, .answer-space):hover { outline: 1.5px solid var(--page-select); outline-offset: 2px; background: rgba(37, 102, 176, .055); }
+#paper :is(.diagram, .picture, .answer-space).ProseMirror-selectednode { outline: 1.5px solid var(--page-line); outline-offset: 2px; }
+#paper .answer-space[data-kind="blank"] .piece { outline: 1px dashed #c3ccd8; outline-offset: -1px; }
+#paper .page-break { position: relative; z-index: 1; cursor: pointer; }
+#paper .page-break > span { position: absolute; top: 2px; left: 0; right: 0; display: flex; align-items: center; gap: 8px; color: var(--page-muted); font: 500 11px/1 var(--font-ui); white-space: nowrap; }
+#paper .page-break > span::after, #paper .page-break > span::before { content: ""; flex: 1; border-top: 1px dashed #b4bfcd; }
+#paper .page-break.ProseMirror-selectednode > span { color: var(--page-line); }
+#paper .selectedCell { background: rgba(37, 102, 176, .12); }
+#paper .column-resize-handle { position: absolute; top: 0; right: -2px; bottom: 0; width: 3px; background: var(--page-line); pointer-events: none; }
+#paper .resize-cursor { cursor: col-resize; }
+#paper .found { background: #ffe8a3; }
+#paper .found.now { background: #ffc94d; }
+/* What goes in an empty place, for the one who is writing. */
+#paper [data-hint] { position: relative; }
+#paper :is(p, h1, h2, h3, .section)[data-hint]::before { content: attr(data-hint); position: absolute; inset-inline: 0; color: #8b97a6; font-weight: 400; font-style: italic; pointer-events: none; }
+.one-question#paper > .ProseMirror, #paper > .one-question { padding-bottom: 72px !important; }

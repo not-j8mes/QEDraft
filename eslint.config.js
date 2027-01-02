@@ -11,7 +11,7 @@ export default [
       'no-unused-vars':['error',{args:'none',caughtErrors:'none'}],
     },
   },
-  {files:['*.js'],languageOptions:{globals:globals.browser}},
+  {files:['src/**/*.js'],languageOptions:{globals:globals.browser}},
   // Tests run in Node and pass functions to a browser page.
-  {files:['*.test.js','tests/*.js','*.config.js'],languageOptions:{globals:{...globals.browser,...globals.node}}},
+  {files:['src/**/*.test.js','tests/*.js','*.config.js'],languageOptions:{globals:{...globals.browser,...globals.node}}},
 ]

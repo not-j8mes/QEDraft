@@ -8,25 +8,18 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {build,preview} from 'vite'
 
-const root=fileURLToPath(new URL('..',import.meta.url))
-const wanted=new Set(process.argv.slice(2))
-const discovered=readdirSync(join(root,'tests')).filter(name=>name.endsWith('.browser.js'))
-const names=new Set(discovered.map(name=>name.replace('.browser.js','')))
-const unknown=[...wanted].filter(name=>!names.has(name))
+const root=fileURLToPath(new URL('..',import.meta.url)),ending='.browser.js'
+const all=readdirSync(join(root,'tests')).filter(name=>name.endsWith(ending)).map(name=>name.slice(0,-ending.length))
+const wanted=process.argv.slice(2),unknown=wanted.filter(name=>!all.includes(name))
 if (unknown.length) {
   console.error('Unknown browser suites: '+unknown.join(', '))
   process.exit(1)
 }
-const suites=discovered.filter(name=>!wanted.size||wanted.has(name.replace('.browser.js','')))
-if (!suites.length) throw new Error('No matching browser suites.')
-const jobs=Math.max(1,Number(process.env.QEDRAFT_TEST_JOBS)||4)
-const output=mkdtempSync(join(tmpdir(),'qedraft-tests-'))
-const outDir=join(output,'app')
-let server,env
-const failed=[]
-const run=name=>new Promise(resolve=>{
-  const started=Date.now()
-  const child=spawn(process.execPath,[join('tests',name)],{cwd:root,env,timeout:120_000})
+const suites=wanted.length ? wanted : all,queue=[...suites],failed=[]
+const jobs=Math.max(1,Number(process.env.QEDRAFT_TEST_JOBS)||3)
+const output=mkdtempSync(join(tmpdir(),'qedraft-tests-')),outDir=join(output,'app')
+const run=(name,env)=>new Promise(resolve=>{
+  const started=Date.now(),child=spawn(process.execPath,[join('tests',name+ending)],{cwd:root,env,timeout:120_000})
   let log=''
   child.stdout.on('data',data=>{log+=data})
   child.stderr.on('data',data=>{log+=data})
@@ -36,12 +29,13 @@ const run=name=>new Promise(resolve=>{
     resolve()
   })
 })
-const queue=[...suites]
+let server
 try {
-  await build({root,logLevel:'error',build:{outDir,emptyOutDir:true,chunkSizeWarningLimit:10_000}})
+  // The mode only adds the handle that the suites read the test through.
+  await build({root,mode:'test',logLevel:'error',build:{outDir,emptyOutDir:true,chunkSizeWarningLimit:10_000}})
   server=await preview({root,logLevel:'error',build:{outDir},preview:{host:'127.0.0.1',port:5190}})
-  env={...process.env,QEDRAFT_TEST_URL:server.resolvedUrls.local[0],QEDRAFT_OUTPUT:process.env.QEDRAFT_OUTPUT||output}
-  await Promise.all(Array.from({length:jobs},async()=>{while (queue.length) await run(queue.shift())}))
+  const env={...process.env,QEDRAFT_TEST_URL:server.resolvedUrls.local[0]}
+  await Promise.all(Array.from({length:jobs},async()=>{while (queue.length) await run(queue.shift(),env)}))
 } finally {
   try {await server?.close()}
   finally {rmSync(output,{recursive:true,force:true})}
