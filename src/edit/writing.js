@@ -16,7 +16,7 @@ const hintOf=(node,parent,index,own)=>{
   if (type==='section') return 'Name of this section'
   if (type==='heading') return node.attrs.level===1 ? 'Title of the test' : 'Heading'
   if (holder==='question' && !index) {
-    if (parent.childCount===1) return own>1 ? 'Type this part' : 'Type the question'
+    if (parent.childCount===1 || parent.content.content.slice(1).every(child=>child.type.name==='answerSpace')) return own>1 ? 'Type this part' : 'Type the question'
     if (hasParts(parent) && parent.childCount===2) return 'Words before the parts, if there are any'
   }
   return ''
@@ -97,7 +97,7 @@ export const Writing=Extension.create({
   name:'writing',
   // Before the keys of the lists and the tables.
   priority:1000,
-  addOptions:()=>({addPicture:(_file,_pos)=>{},droppedPictures:_count=>{},openMath:(_pos,_options)=>{},pageBreak:()=>true,editMarks:_id=>{}}),
+  addOptions:()=>({addPicture:(_file,_pos)=>{},droppedPictures:_count=>{},openMath:(_pos,_options)=>{},pageBreak:()=>true,editMarks:_id=>{},pasted:_event=>{}}),
   addKeyboardShortcuts() {
     const editor=/** @type {any} */(this.editor)
     const go=(pos,bias)=>{
@@ -200,6 +200,8 @@ export const Writing=Extension.create({
         clipboardSerializer:new Copied(DOMSerializer.nodesFromSchema(this.editor.schema),DOMSerializer.marksFromSchema(this.editor.schema)),
         transformPastedHTML:html=>tidyHTML(html,options.droppedPictures),
         handlePaste(_,event) {
+          // Before the lists, which take words with numbers for themselves.
+          options.pasted(event)
           const files=[...event.clipboardData?.files||[]].filter(file=>file.type.startsWith('image/'))
           // Word puts a picture of the words beside the words themselves.
           if (!files.length || event.clipboardData?.getData('text/plain').trim()) return false

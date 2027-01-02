@@ -44,3 +44,27 @@ test('a file that could do harm or cannot be read is refused',()=>{
   assert.throws(()=>readFile('{'),/not a QEDraft file/)
   assert.throws(()=>readFile('{"format":"qedraft","version":1}'),/earlier version/)
 })
+
+test('graph curves, points and intersection settings round trip and old graphs keep their expression',()=>{
+  const graph=attrs=>({type:'diagram',attrs:{kind:'Function graph',expression:'x^2',...attrs}})
+  const old=readFile(file(freshQuestion(text('Graph'),graph({}))))
+  const attrs=old.doc.content[0].content[1].attrs
+  assert.equal(attrs.expression,'x^2')
+  assert.deepEqual(attrs.curves,[])
+  assert.deepEqual(attrs.points,[])
+  assert.equal(attrs.intersections,false)
+  const richer=readFile(file(freshQuestion(text('Graph'),graph({curves:[{expression:'x+1',label:'g(x)'}],points:[{x:1,y:2,label:'A'}],intersections:true}))))
+  assert.deepEqual(readFile(writeFile(richer)).doc,richer.doc)
+  for (const bad of [{curves:[null]},{curves:Array(6).fill({expression:'x',label:'g'})},{points:[{x:'bad',y:0,label:'A'}]},{points:[{x:0,y:0,label:'x'.repeat(41)}]}])
+    assert.throws(()=>readFile(file(freshQuestion(text('Graph'),graph(bad)))),/invalid/)
+})
+
+test('labels and lines of a figure round trip, and older figures stay as they were',()=>{
+  const figure=attrs=>({type:'diagram',attrs:{kind:'Triangle',...attrs}})
+  const old=readFile(file(freshQuestion(text('T'),figure({})))).doc.content[0].content[1].attrs
+  assert.deepEqual([old.vertices,old.edges,old.segments],[[],[],[]])
+  const rich=readFile(file(freshQuestion(text('T'),figure({vertices:[{x:.2,y:.1,label:'A',mark:'right',angle:'90°'}],edges:[{label:'5 cm',dashed:true}],segments:[{from:{v:0},to:{e:1,t:.5},label:'h',right:true}]}))))
+  assert.deepEqual(readFile(writeFile(rich)).doc,rich.doc)
+  for (const bad of [{vertices:[null]},{vertices:'x'},{edges:[{label:4}]},{segments:[{from:{v:0}}]},{segments:[{from:{v:-1},to:{v:1}}]},{vertices:Array(13).fill({})},{edges:[{label:'x'.repeat(41)}]}])
+    assert.throws(()=>readFile(file(freshQuestion(text('T'),figure(bad)))),/invalid/)
+})

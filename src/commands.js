@@ -1,7 +1,7 @@
 // Everything that can be done to a test, once. The toolbar, the menus, the keys and the tools on the page all use these.
 import {NodeSelection} from '@tiptap/pm/state'
 import {
-  addNext,addPart,addQuestion,addSpace,canStep,current,duplicate,find,hasParts,insertBlock,move,remove,selectedNode,setAttrs,setParts,setSelected,step,writeIn,
+  addNext,addPart,addQuestion,addSpace,canStep,current,duplicate,find,hasParts,insertBlock,move,remove,repeatLayout,selectedNode,setAttrs,setParts,setSelected,step,twoColumns,writeIn,
 } from './edit/structure.js'
 import {graphicDefaults,graphicKinds} from './graphics/draw.js'
 import {pictureSource} from './images.js'
@@ -82,9 +82,11 @@ export function createCommands(app) {
       put(freshQuestion())
       app.focus()
     }},
+    pasteQuestions:{label:'Paste questions…',icon:'paste',run:()=>{done();app.dialogs.importer()}},
+    importFile:{label:'Import Word or PDF…',icon:'file-text',run:()=>{done();app.dialogs.importFile()}},
     next:{label:'Question or part after this one',icon:'plus',run:()=>{done();addNext(editor);app.focus()}},
     /** After a part comes the next one. */
-    part:{label:'Part',icon:'add-part',can:id=>Boolean(find(editor.state.doc,idOf(id))),run:id=>{
+    part:{label:'Add part',icon:'add-part',can:id=>Boolean(find(editor.state.doc,idOf(id))),run:id=>{
       done()
       const place=find(editor.state.doc,idOf(id)),added=place?.level>1 ? addQuestion(editor,{after:idOf(id)}) : addPart(editor,idOf(id))
       app.focus()
@@ -109,7 +111,7 @@ export function createCommands(app) {
     words:{label:'Instructions',icon:'text',run:()=>{
       done()
       const {$from}=editor.state.selection
-      put({type:'paragraph'},spot===null ? {at:$from.depth ? $from.after(1) : editor.state.selection.to} : {})
+      put(spot===null ? {type:'paragraph'} : {type:'paragraph',attrs:{keepWithNext:true}},spot===null ? {at:$from.depth ? $from.after(1) : editor.state.selection.to} : {})
       app.focus()
     }},
     paragraphAt:{label:'Words',icon:'text',run:()=>{put({type:'paragraph'});app.focus()}},
@@ -134,10 +136,10 @@ export function createCommands(app) {
       app.focus()
       app.emit('inspect')
     }},
-    choices:{label:'Multiple-choice answers',icon:'choices',run:(columns=1)=>{
+    choices:{label:'Multiple-choice answers',icon:'choices',run:(columns=1,kind='letters')=>{
       done()
-      const item={type:'listItem',content:[{type:'paragraph'}]}
-      put({type:'orderedList',attrs:{type:'A',columns},content:[item,item,item,item]})
+      const options=kind==='trueFalse' ? ['True','False'] : ['','','','']
+      put({type:'orderedList',attrs:{type:'A',columns},content:options.map(text=>({type:'listItem',content:[{type:'paragraph',...(text ? {content:[{type:'text',text}]} : {})}]}))})
       app.focus()
     }},
     columns:{label:'Columns of this list',run:columns=>chain().updateAttributes(editor.isActive('orderedList')?'orderedList':'bulletList',{columns}).run()},
@@ -150,6 +152,12 @@ export function createCommands(app) {
     }},
     pageBreak:{label:'Page break',icon:'page-break',run:()=>{done();if (spot===null) app.pageBreak();else put({type:'pageBreak'},{select:false});app.focus()}},
 
+    repeatLayout:{label:'Add another like this',icon:'plus',run:id=>{
+      done()
+      const added=repeatLayout(editor,idOf(id))
+      if (added) app.reveal(added)
+      app.focus()
+    }},
     duplicate:{label:'Duplicate',icon:'duplicate',run:id=>{
       done()
       const node=selectedNode(editor.state)
@@ -173,6 +181,13 @@ export function createCommands(app) {
       app.focus()
     }},
     marks:{label:'Marks',run:(id,marks)=>setAttrs(editor,idOf(id),{marks})},
+    /** The usual layout of a question with parts, all at once. */
+    twoColumns:{label:'Two columns with answer space',icon:'columns',run:id=>{
+      done()
+      const first=twoColumns(editor,idOf(id))
+      if (first) app.reveal(first)
+      app.focus()
+    }},
     partColumns:{label:'Parts beside each other',run:(id,columns)=>setParts(editor,idOf(id),{columns})},
     attrs:{label:'Question settings',run:(id,attrs)=>setAttrs(editor,idOf(id),attrs)},
     parts:{label:'Layout of the parts',run:(id,attrs)=>setParts(editor,idOf(id),attrs)},
@@ -185,7 +200,7 @@ export function createCommands(app) {
     if (!(before instanceof NodeSelection)) return
     try {setSelected(editor,{src:await pictureSource(file)})} catch (error) {app.fail(error.message)}
   }
-  return Object.assign(commands,{
+  const more={
     /** The size of the text at the cursor, in points. */
     get sizeNow() {return parseFloat(textStyle().fontSize)||(editor.isActive('heading',{level:1}) ? Math.round(app.style.size*1.7) : app.style.size)},
     get fontNow() {return (textStyle().fontFamily||app.style.font).replace(/['"]/g,'')},
@@ -194,5 +209,7 @@ export function createCommands(app) {
     /** Runs a command for a place between two blocks. @param {number|null} at @param {()=>void} run */
     at(at,run) {spot=at;try {run()} finally {spot=null}},
     hasParts:id=>{const place=find(editor.state.doc,idOf(id));return Boolean(place) && hasParts(place.node)},
-  })
+  }
+  // Copied with their getters, so that the font and the size are always those of this moment.
+  return /** @type {typeof commands & typeof more} */(Object.defineProperties(commands,/** @type {any} */(Object.getOwnPropertyDescriptors(more))))
 }

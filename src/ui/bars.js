@@ -4,9 +4,10 @@ import {icon} from './icons.js'
 import {closeMenu,openMenu,openPanel} from './menu.js'
 import {choice,enable,group,press,tool,write} from './parts.js'
 import {fonts} from '../model/file.js'
-import {quickMath,symbolGroups} from '../math/catalog.js'
-import {graphicKinds,graphs,sizes,spaceIcons,spaceNames} from '../commands.js'
-import {createPalette,mathTile} from './palette.js'
+import {symbolGroups} from '../math/catalog.js'
+import {graphicKinds,graphs,sizes} from '../commands.js'
+import {createPalette} from './palette.js'
+import {inches} from './frame.js'
 
 // Words that were copied have their colour as rgb().
 const hex=color=>color.replace(/^rgb\((\d+), (\d+), (\d+)\)$/,(_,...parts)=>'#'+parts.slice(0,3).map(part=>Number(part).toString(16).padStart(2,'0')).join(''))
@@ -17,7 +18,9 @@ const count=(number,name)=>`${number} ${name}${number===1?'':'s'}`
 export function createHeader(app) {
   const {commands,keys}=app,host=$('header')
   const logo=element('div','logo')
-  logo.append('QEDraft',element('span','','.'))
+  const brand=element('span','brand-icon')
+  brand.append(icon('files'))
+  logo.append(brand,'QEDraft')
   const title=element('input','test-title')
   title.setAttribute('aria-label','Name of the test')
   title.maxLength=200
@@ -31,18 +34,16 @@ export function createHeader(app) {
   saved.type='button'
   saved.onclick=()=>app.saved.kind==='error' ? app.save() : app.dialogs.library()
   const totals=element('div','totals')
-  const undo=tool({...commands.undo,keys:keys.text('undo')}),redo=tool({...commands.redo,keys:keys.text('redo')})
-  const mode=choice('View',[{value:'document',label:'Document'},{value:'question',label:'Question'}],value=>app.setMode(value),'mode')
-  mode.children[0].title='The whole test, as it prints'
-  mode.children[1].title='One question at a time'
-  const tests=tool({label:'My tests',icon:'open',text:true,className:'wide',run:()=>app.dialogs.library()})
-  const exporting=tool({label:'Export',icon:'download',text:true,menu:true,className:'wide',run:()=>openMenu(exporting,[
+  const undo=tool({...commands.undo,text:true,keys:keys.text('undo')}),redo=tool({...commands.redo,text:true,keys:keys.text('redo')})
+  const tests=tool({label:'My tests',icon:'open',text:true,className:'my-tests',run:()=>app.dialogs.library()})
+  const exporting=tool({label:'Print / Export',icon:'print',text:true,menu:true,className:'primary',keys:keys.text('print'),run:event=>openMenu(exporting,[
+    {label:'Print',icon:'print',run:()=>app.dialogs.review()},
     {label:'PDF',icon:'print',hint:'Choose “Save as PDF”',run:()=>app.dialogs.review()},
     {label:'Word document',icon:'file-text',run:()=>app.exportWord()},
     {label:'QEDraft file',icon:'file-down',hint:'To keep or share',run:()=>app.download()},
     {line:true},
     {label:'Save as a template',icon:'copy',run:()=>app.dialogs.saveTemplate()},
-  ],{side:'end',label:'Export'})})
+  ],{side:'end',label:'Print / Export',keyboard:!event.detail})})
   const settings=tool({label:'Settings',icon:'settings',menu:false,run:()=>openMenu(settings,[
     {label:'Settings',icon:'settings',run:()=>app.dialogs.settings()},
     {label:'Page setup and style',icon:'properties',run:()=>app.inspect('test')},
@@ -51,18 +52,15 @@ export function createHeader(app) {
     {label:'Open the example',icon:'book',run:()=>app.openExample()},
   ],{side:'end',label:'Settings'})})
   settings.setAttribute('aria-haspopup','menu')
-  const print=tool({label:'Print',icon:'print',text:true,className:'primary',keys:keys.text('print'),run:()=>app.dialogs.review()})
   const left=element('div','header-left'),right=element('div','header-right')
-  left.append(logo,title,saved)
-  right.append(tests,exporting,settings,print)
-  const middle=element('div','header-middle')
-  middle.append(mode,totals,group('Undo and redo',undo,redo))
-  host.append(left,middle,right)
+  left.append(logo,title,totals)
+  right.append(saved,group('Undo and redo',undo,redo),tests,exporting,settings)
+  host.append(left,right)
 
   const showSaved=({kind,message})=>{
     if (saved.title===message) return
     saved.dataset.kind=kind
-    saved.replaceChildren(element('i'),element('span','',message.startsWith('Saved') ? 'Saved' : message))
+    saved.replaceChildren(icon(kind==='error'?'alert':kind==='saved'?'cloud-check':'cloud'),element('span','',message.startsWith('Saved') ? 'Saved' : message))
     saved.title=message
     saved.setAttribute('aria-label',message)
   }
@@ -76,11 +74,10 @@ export function createHeader(app) {
     const {count:questions,total}=app.facts,text=`${count(questions,'question')}|${count(total,'mark')}`
     if (totals.dataset.text!==text) {
       totals.dataset.text=text
-      totals.replaceChildren(element('span','',count(questions,'question')),element('strong','',count(total,'mark')))
+      totals.replaceChildren(icon('file-text'),`Test · ${count(questions,'question')} · ${count(total,'mark')}`)
     }
     enable(undo,app.canUndo())
     enable(redo,app.canRedo())
-    mode.show(app.pages.snapshot.focused ? 'question' : 'document')
   })
 }
 
@@ -132,7 +129,7 @@ export function createToolbar(app) {
   const size=tool({label:'Text size',text:'12',menu:true,className:'size',run:event=>openMenu(size,[
     ...sizes.map(value=>({label:String(value),checked:commands.sizeNow===value,run:()=>commands.size.run(value)})),
   ],{label:'Text size',keyboard:!event.detail})})
-  const textMore=tool({label:'More text tools',icon:'text',menu:true,run:event=>openMenu(textMore,[
+  const textMore=tool({label:'More text tools',icon:'text',text:'Text',menu:true,run:event=>openMenu(textMore,[
     item('paragraph'),item('title'),item('heading'),item('subheading'),{line:true},
     item('superscript'),item('subscript'),item('strike'),item('highlight'),
     {label:'Color',icon:'edit',sub:colors.map(([label,value])=>({label,checked:hex(editor.getAttributes('textStyle').color||'')===value,run:()=>commands.color.run(value)}))},
@@ -146,7 +143,6 @@ export function createToolbar(app) {
   ],{label:'Lists and spacing',keyboard:!event.detail})})
 
   const equation=button('equation',{text:true,className:'equation',keys:keys.text('equation')})
-  const quick=quickMath.slice(0,3).map(entry=>mathTile(entry,()=>app.equations.insert(entry)))
   const palette=(label,options)=>{
     const made=tool({label,text:options.text,icon:options.icon,menu:true,className:'maths',run:event=>{
       const panel=createPalette(app,options)
@@ -155,19 +151,18 @@ export function createToolbar(app) {
     }})
     return made
   }
+  const structures=palette('Maths structures',{icon:'brackets'})
   const symbols=palette('Symbols',{text:true,icon:'sigma',start:'Symbols'})
   const greek=palette('Greek letters',{text:'αβγ',only:symbolGroups['Greek letters']})
 
-  const table=tool({...commands.table,menu:true,run:()=>{
+  const table=tool({...commands.table,text:true,menu:true,run:()=>{
     if (editor.isActive('table')) {openMenu(table,app.tableItems(),{label:'Table'});return}
     const opened=openPanel(table,tablePicker((rows,cols)=>{opened?.close();commands.table.run(rows,cols)}))
   }})
-  const diagram=tool({label:'Graphs and diagrams',icon:'triangle',menu:true,run:event=>openMenu(diagram,[
+  const diagram=tool({label:'Graphs and diagrams',icon:'triangle',text:'Diagram',menu:true,run:event=>openMenu(diagram,[
     {title:'Graphs'},...graphs.map(kind=>({label:kind,icon:kind==='Graph paper'?'grid':kind==='Number line'?'width':'graph',run:()=>commands.diagram.run(kind)})),
     {title:'Diagrams'},...graphicKinds.filter(kind=>!graphs.includes(kind)).map(kind=>({label:kind,icon:kind==='Triangle'?'triangle':'shapes',run:()=>commands.diagram.run(kind)})),
   ],{label:'Graphs and diagrams',keyboard:!event.detail})})
-  const space=tool({label:'Answer space',icon:'lines',menu:true,text:'Answer space',className:'wide',run:event=>openMenu(space,
-    Object.entries(spaceNames).map(([kind,label])=>({label,icon:spaceIcons[kind],run:()=>commands.space.run(kind)})),{label:'Answer space',keyboard:!event.detail})})
   const insert=tool({label:'Insert',icon:'plus',text:true,menu:true,run:event=>openMenu(insert,app.insertItems(),{label:'Insert',keyboard:!event.detail})})
   const question=button('question',{label:'Add a question',text:'Question',className:'wide',keys:keys.text('question')})
   const part=button('part',{label:'Add a part',text:'Part',className:'wide',run:()=>commands.part.run()})
@@ -176,12 +171,19 @@ export function createToolbar(app) {
   const inspector=tool({label:'Properties',icon:'panel-right',text:true,className:'panel wide',run:()=>app.toggle('inspector')})
   const panels=group('Panels',mathbar,inspector)
   panels.classList.add('panels')
+  const mode=choice('Editor mode',[
+    {value:'document',label:'Document Editor',icon:'edit',text:true},
+    {value:'question',label:'Question Editor',icon:'file-text',text:true},
+  ],value=>app.setMode(value),'mode')
   host.append(
-    group('Font',font,size),
-    group('Text',button('bold',{keys:keys.text('bold')}),button('italic',{keys:keys.text('italic')}),button('underline',{keys:keys.text('underline')}),alignment,spacing,textMore),
-    group('Maths',equation,...quick,symbols,greek),
-    group('Insert',table,button('picture'),diagram,space),
-    group('Questions',question,part,insert),
+    group('Editor',mode),
+    group('Text formatting',font,size,textMore,button('bold',{keys:keys.text('bold')}),button('italic',{keys:keys.text('italic')}),button('underline',{keys:keys.text('underline')})),
+    group('Equations',equation,structures),
+    group('Diagrams and graphs',diagram),
+    group('Tables and images',table,button('picture')),
+    group('Alignment and lists',alignment,spacing),
+    group('Symbols',symbols,greek),
+    group('Insertion',question,part,insert),
     panels,
   )
   // Arrow keys go through the tools, so Tab does not have to.
@@ -192,7 +194,7 @@ export function createToolbar(app) {
     tools[{ArrowLeft:(at-1+tools.length)%tools.length,ArrowRight:(at+1)%tools.length,Home:0,End:tools.length-1}[event.key]]?.focus()
   })
   // With less room, the names of some tools go, the ones with the clearest pictures first.
-  const order=[[mathbar,inspector],[space],[symbols],[part,question],[insert],[equation]]
+  const order=[[mathbar,inspector],[question,part],[textMore,table],[symbols],[diagram],[insert],[equation],[...mode.children]]
   const fit=()=>{
     const names=order.map(tools=>tools.map(made=>made.querySelector('.tool-text')))
     for (const label of names.flat()) label.hidden=false
@@ -203,8 +205,10 @@ export function createToolbar(app) {
   }
   new ResizeObserver(fit).observe(host)
   app.on('settings',fit)
+  app.on('update',()=>{if (host.scrollWidth>host.clientWidth) fit()})
   document.fonts.ready.then(fit)
   app.on('update',()=>{
+    mode.show(app.pages.snapshot.focused ? 'question' : 'document')
     for (const check of watched) check()
     write(font,commands.fontNow)
     write(size,commands.sizeNow)
@@ -222,30 +226,35 @@ export function createToolbar(app) {
 /** @param {any} app */
 export function createStatus(app) {
   const host=$('status')
-  const paper=tool({label:'Page setup',text:'Letter',className:'quiet',run:()=>app.inspect('test')})
   const words=element('span','status-words')
   words.setAttribute('role','status')
   const before=tool({label:'Previous page',icon:'chevron-left',run:()=>app.turn(-1)}),after=tool({label:'Next page',icon:'chevron-right',run:()=>app.turn(1)})
-  const page=tool({label:'Go to a page',text:'Page 1 of 1',className:'quiet',run:event=>{
+  const page=tool({label:'Go to a page',text:'Page 1 of 1',menu:true,className:'quiet',run:event=>{
     const {focused,pages,current}=app.pages.snapshot
     if (focused) {app.questionMenu(page);return}
     openMenu(page,pages.map(item=>({label:'Page '+item.number,checked:item.number===current,run:()=>app.pages.goTo(item.number)})),{label:'Pages',keyboard:!event.detail})
   }})
+  // How much more goes on this page, always in view while the test is written.
+  const room=tool({label:'Room left on this page',text:'0 in left',className:'quiet room',run:()=>app.pages.goTo(app.pages.snapshot.current)})
   const less=tool({label:'Zoom out',icon:'minus',run:()=>app.zoomBy(-1)}),more=tool({label:'Zoom in',icon:'plus',run:()=>app.zoomBy(1)})
   const zoom=tool({label:'Zoom',text:'100%',menu:true,className:'quiet zoom',run:event=>openMenu(zoom,[
-    {label:'Page width',checked:app.settings.zoom==='width',run:()=>app.setZoom('width')},
-    {label:'Whole page',checked:app.settings.zoom==='page',run:()=>app.setZoom('page')},{line:true},
     ...[50,75,90,100,125,150,200].map(value=>({label:value+'%',checked:app.settings.zoom===value,run:()=>app.setZoom(value)})),
   ],{side:'end',label:'Zoom',keyboard:!event.detail})})
-  const fit=choice('Fit',[{value:'width',label:'Page width',icon:'width'},{value:'page',label:'Whole page',icon:'whole'}],value=>app.setZoom(value))
-  const across=choice('Pages beside each other',[{value:1,label:'One page',icon:'file'},{value:2,label:'Two pages',icon:'columns'}],value=>app.setAcross(value))
-  const middle=element('div','status-middle'),right=element('div','status-right')
-  middle.append(before,page,after)
-  right.append(less,zoom,more,fit,across)
-  host.append(paper,words,middle,right)
+  const fit=tool({label:'Fit',icon:'whole',text:true,menu:true,run:event=>openMenu(fit,[
+    {label:'Page width',checked:app.settings.zoom==='width',run:()=>app.setZoom('width')},
+    {label:'Whole page',checked:app.settings.zoom==='page',run:()=>app.setZoom('page')},
+  ],{label:'Fit',keyboard:!event.detail})})
+  const across=tool({label:'Page view',icon:'file',menu:true,run:event=>openMenu(across,[
+    {label:'One page',icon:'file',checked:app.pages.across===1,disabled:Boolean(app.pages.snapshot.focused),run:()=>app.setAcross(1)},
+    {label:'Two pages',icon:'columns',checked:app.pages.across===2,disabled:Boolean(app.pages.snapshot.focused),run:()=>app.setAcross(2)},
+    {line:true},{label:'Page setup',icon:'settings',hint:`${app.page.paper}, ${app.page.landscape?'landscape':'portrait'}`,run:()=>app.inspect('test')},
+  ],{label:'Page view',keyboard:!event.detail})})
+  const middle=group('Page navigation',before,page,after,room),right=group('Page view and zoom',fit,less,zoom,more,across)
+  middle.classList.add('status-middle')
+  right.classList.add('status-right')
+  host.append(words,middle,right)
   function update() {
     const {pages,current,focused}=app.pages.snapshot
-    write(paper,`${app.page.paper}, ${app.page.landscape?'landscape':'portrait'}`)
     if (focused) {
       const ids=app.mainQuestions(),at=ids.indexOf(focused)
       write(page,`Question ${at+1} of ${ids.length}`)
@@ -260,12 +269,18 @@ export function createStatus(app) {
       enable(before,current>1)
       enable(after,current<pages.length)
     }
+    const {moved,overflows}=app.pages.snapshot,gone=moved.find(item=>item.page===current),name=gone && app.facts.questions.get(gone.id)?.label.replace(/[.)]$/,'')
+    room.hidden=Boolean(focused) || !pages[current-1]
+    if (!room.hidden) {
+      const over=overflows.some(item=>item.page===current)
+      room.classList.toggle('tight',Boolean(gone) || over)
+      write(room,over ? 'Too tall for this page' : name ? `${name} needs ${inches(gone.short,app.settings.unit)} more` : inches(pages[current-1].room,app.settings.unit)+' left',
+        name ? `Question or part ${name} went to the next page` : 'Room left on this page')
+    }
     before.setAttribute('aria-label',before.title)
     after.setAttribute('aria-label',after.title)
     write(zoom,Math.round(app.pages.zoom*100)+'%')
-    fit.show(app.settings.zoom)
-    across.show(app.pages.across)
-    for (const button of across.children) enable(button,!focused)
+    enable(fit,!focused)
     const note=app.equations.open ? 'Enter finishes the equation, Esc puts it back' : ''
     if (words.textContent!==note) words.textContent=note
   }

@@ -2,7 +2,7 @@ import {defineConfig} from 'vite'
 
 export default defineConfig({
   base:'./',
-  optimizeDeps:{include:['docx']},
+  optimizeDeps:{include:['docx','fflate','pdfjs-dist']},
   build:{
     assetsInlineLimit:0,
     rolldownOptions:{

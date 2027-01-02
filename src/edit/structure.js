@@ -1,6 +1,7 @@
 // Everything that changes which questions a test has, where they are and what belongs to them. Each of these is one step
 // for Undo.
 import {Fragment} from '@tiptap/pm/model'
+import {closeHistory} from '@tiptap/pm/history'
 import {NodeSelection,Selection} from '@tiptap/pm/state'
 import {newId} from '../model/file.js'
 import {deepest} from '../model/schema.js'
@@ -77,6 +78,65 @@ export function addQuestion(editor,{after='',content=null,node=null,before=false
   })
   return id
 }
+/** Inserts a bank selection in the chosen order, as one isolated undo step. */
+export function addQuestions(editor,nodes,{after=''}={}) {
+  if (!nodes.length || nodes.some(node=>node.type.name!=='question')) return []
+  const {state,view}=editor,place=after ? find(state.doc,after) : null
+  if (place && place.level!==1) return []
+  const copies=nodes.map(copyOf),pos=place ? place.pos+place.node.nodeSize : state.doc.content.size
+  const tr=closeHistory(state.tr).insert(pos,Fragment.from(copies))
+  // Continue at the end of the final inserted prompt, never in the previous question.
+  const last=pos+copies.slice(0,-1).reduce((sum,node)=>sum+node.nodeSize,0)
+  write(tr,last+1+copies.at(-1).firstChild.content.size+1)
+  view.dispatch(tr)
+  view.dispatch(closeHistory(editor.state.tr))
+  return copies.map(node=>node.attrs.id)
+}
+/** Puts reviewed questions, sections and words into the test as one step. A question that nothing was written in gives its
+ * place to them, and an empty title gets the one that came with them. @returns {string[]} The new main questions. */
+export function insertTest(editor,nodes,{after='',title=''}={}) {
+  if (!nodes.length) return []
+  const {state,view}=editor,tr=closeHistory(state.tr)
+  let place=after ? find(state.doc,after) : null
+  if (!place) state.doc.forEach((node,pos)=>{if (isQuestion(node) && isBlank(node) && pos+node.nodeSize===state.doc.content.size) place=find(state.doc,node.attrs.id)})
+  const from=place ? isBlank(place.node) ? place.pos : place.pos+place.node.nodeSize : state.doc.content.size
+  tr.replaceWith(from,place ? place.pos+place.node.nodeSize : from,nodes)
+  const ids=nodes.filter(isQuestion).map(node=>node.attrs.id),first=ids.length ? find(tr.doc,ids[0]).pos+1 : from+1
+  tr.setSelection(Selection.near(tr.doc.resolve(first),1))
+  if (title) {
+    let at=-1
+    tr.doc.forEach((node,pos)=>{if (at<0 && node.type.name==='heading' && node.attrs.level===1 && !node.content.size) at=pos})
+    if (at>=0) tr.insertText(title.slice(0,200),at+1)
+  }
+  view.dispatch(tr.scrollIntoView())
+  view.dispatch(closeHistory(editor.state.tr))
+  return ids
+}
+/** Keeps response structure and sizing, while clearing all question content and marks. */
+export function layoutOf(node) {
+  if (node.type.name==='answerSpace') return node
+  if (node.isTextblock) return node.type.create(node.attrs)
+  const content=[]
+  node.forEach(child=>{const empty=layoutOf(child);if (empty) content.push(empty)})
+  if (node.type.name==='question') {
+    if (!content.length || !content[0].isTextblock) content.unshift(node.type.schema.nodes.paragraph.create())
+    return node.type.create({...node.attrs,id:newId(),marks:null,start:null,category:'',newPage:false},content)
+  }
+  if (['parts','orderedList','bulletList','listItem','table','tableRow','tableCell','tableHeader','row'].includes(node.type.name))
+    return node.type.create(node.attrs,content.length ? content : node.type.schema.nodes.paragraph.create())
+  return null
+}
+/** Reuses a question's layout, and leaves the cursor in its first empty prompt. */
+export function repeatLayout(editor,id) {
+  const place=find(editor.state.doc,id)
+  if (!place || place.node.type.name!=='question') return ''
+  const next=layoutOf(place.node),pos=place.pos+place.node.nodeSize
+  const tr=closeHistory(editor.state.tr).insert(pos,next)
+  write(tr,pos+1)
+  editor.view.dispatch(tr)
+  editor.view.dispatch(closeHistory(editor.state.tr))
+  return next.attrs.id
+}
 /** The main question that the cursor is in or after, so a new one goes after it. */
 export function mainQuestion(state) {
   const at=state.selection.$from
@@ -109,7 +169,11 @@ export function addNext(editor) {
 }
 export function duplicate(editor,id) {
   const place=find(editor.state.doc,id)
-  return place ? addQuestion(editor,{after:id,node:place.node}) : ''
+  if (!place) return ''
+  editor.view.dispatch(closeHistory(editor.state.tr))
+  const added=addQuestion(editor,{after:id,node:place.node})
+  editor.view.dispatch(closeHistory(editor.state.tr))
+  return added
 }
 export function remove(editor,id) {
   return run(editor,(tr,{doc})=>{
@@ -193,6 +257,34 @@ export const setParts=(editor,id,attrs)=>run(editor,(tr,{doc})=>{
   if (!group) return false
   tr.setNodeMarkup(place.pos+place.node.nodeSize-1-group.nodeSize,undefined,{...group.attrs,...attrs})
 })
+/** Two columns of parts with room for an answer under each of them, in one step. A question with no parts gets two. Room
+ * and choices that a part already has stay, and the new room is like the first that is there.
+ * @returns {string} The part to write in. */
+export function twoColumns(editor,id,space={kind:'blank',height:144}) {
+  const {state,view}=editor,{schema}=state
+  let place=find(state.doc,id)
+  // In a part that has none of its own, this is about the parts beside it.
+  if (place?.level>1 && !partsOf(place.node)) place=find(state.doc,state.doc.resolve(place.pos).node(-1).attrs.id)
+  if (!place || place.node.type.name!=='question' || place.level>=deepest) return ''
+  const group=partsOf(place.node),old=group ? group.content.content : [make(schema),make(schema)]
+  const answered=node=>{
+    let found=null
+    node.descendants(child=>{
+      if (!found && (child.type.name==='answerSpace' || child.type.name==='orderedList' && child.attrs.type==='A')) found=child
+      return !found
+    })
+    return found
+  }
+  const like=old.map(answered).find(node=>node?.type.name==='answerSpace'),room=()=>schema.nodes.answerSpace.create(like?.attrs||space)
+  const parts=old.map(part=>answered(part) || partsOf(part) ? part : part.copy(part.content.addToEnd(room())))
+  const end=place.pos+place.node.nodeSize-1,next=schema.nodes.parts.create({...group?.attrs,columns:2},parts)
+  const tr=closeHistory(state.tr).replaceWith(end-(group?.nodeSize||0),end,next)
+  const first=parts.find(part=>part.attrs.id===id) || parts.find(part=>!part.firstChild.content.size) || parts[0],at=find(tr.doc,first.attrs.id)
+  tr.setSelection(Selection.near(tr.doc.resolve(at.pos+1+at.node.firstChild.nodeSize-1),-1)).scrollIntoView()
+  view.dispatch(tr)
+  view.dispatch(closeHistory(editor.state.tr))
+  return first.attrs.id
+}
 /** Changes the thing that is selected and keeps it selected. */
 export const setSelected=(editor,attrs)=>run(editor,(tr,{selection})=>{
   if (!(selection instanceof NodeSelection)) return false

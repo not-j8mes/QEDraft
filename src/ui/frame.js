@@ -1,13 +1,17 @@
 // What is drawn over the page for the thing that is being worked on: its outline, its tools, the handles that change its
 // size, and the button that puts something between two blocks. None of it is on paper.
-import {NodeSelection} from '@tiptap/pm/state'
+import {NodeSelection,TextSelection} from '@tiptap/pm/state'
 import {$,element} from './dom.js'
 import {icon} from './icons.js'
 import {menuOpen,openMenu} from './menu.js'
 import {choice,enable,press,tool,write} from './parts.js'
 import {canMove,current,find,move,selectedNode,selectQuestion,writeIn} from '../edit/structure.js'
 import {spaceIcons,spaceNames} from '../commands.js'
+import {openChoicePicker,openSpacePicker} from './responses.js'
 import {isMath} from '../math/equations.js'
+import {createPoints} from './points.js'
+import {followPress} from './press.js'
+import {letterAt,reachOf} from './reach.js'
 
 /** How far a drag goes before an answer space gets another line. */
 const steps={lines:24,grid:16,axes:12,blank:12}
@@ -16,6 +20,8 @@ export function spaceSize({kind,height},unit) {
   const long=unit==='cm' ? Number((height/96*2.54).toFixed(1))+' cm' : Number((height/96).toFixed(2))+' in'
   return kind==='lines' ? `${Math.max(1,Math.floor((height-23)/24)+1)} line${height<47?'':'s'}, ${long}` : long
 }
+/** A length on paper in words. */
+export const inches=(pixels,unit)=>unit==='cm' ? (pixels/96*2.54).toFixed(1)+' cm' : (pixels/96).toFixed(2)+' in'
 /** Reads marks as they are typed. Nothing is no marks of its own. */
 function readMarks(text) {
   const value=text.trim().replace(',','.')
@@ -66,16 +72,26 @@ export function createFrame(app) {
   const handles=['s','e','se'].map(way=>{const made=element('div','handle handle-'+way);made.dataset.way=way;return made})
   grip.type=add.type='button'
   grip.append(icon('grip'))
-  grip.tabIndex=add.tabIndex=-1
+  grip.tabIndex=-1
+  add.tabIndex=0
   grip.title='Drag to move. Press for more.'
   grip.setAttribute('aria-label','Move this question')
-  add.append(icon('plus'))
+  const addLabel=element('span','insert-label','Question')
+  add.append(icon('plus'),addLabel)
   add.title='Put something here'
   add.setAttribute('aria-label','Put something here')
   bar.setAttribute('role','toolbar')
-  overlay.append(frame,line,...handles,grip,add,bar,badge)
-  for (const part of [frame,grip,bar,badge,line,add,...handles]) part.hidden=true
-  let typing=false,dragging=false,hovered=null,insertAt=null,shownBar='',target=null
+  const actions=tool({label:'Question actions on the page',icon:'more',run:()=>app.questionMenu(actions,idNow())})
+  actions.classList.add('frame-actions')
+  actions.setAttribute('aria-haspopup','menu')
+  const guide=element('div','insert-guide')
+  const reachBox=element('div','reach')
+  overlay.append(reachBox,frame,line,...handles,grip,actions,guide,add,bar,badge)
+  for (const part of [reachBox,frame,grip,actions,bar,badge,line,add,guide,...handles]) part.hidden=true
+  let insertY=0,typing=false,dragging=false,hovered=null,insertAt=null,shownBar='',target=null
+  /** Draws the handle and the size again while a size is being changed. @type {(()=>void)|null} */
+  let sizing=null
+  let insertDoc=editor.state.doc,insertSelection=editor.state.selection
 
   const at=rect=>{const base=stage.getBoundingClientRect();return {left:rect.left-base.left,top:rect.top-base.top,width:rect.width,height:rect.height,right:rect.right-base.left,bottom:rect.bottom-base.top}}
   /** @param {any} dom @param {{left:number,top:number,width?:number,height?:number}} box */
@@ -85,6 +101,8 @@ export function createFrame(app) {
     if (width!==undefined) dom.style.width=width+'px'
     if (height!==undefined) dom.style.height=height+'px'
   }
+
+  const points=createPoints(app,overlay,at)
 
   // The tools of each kind of thing ------------------------------------------
   const button=(name,options={})=>{
@@ -100,25 +118,31 @@ export function createFrame(app) {
   const bars={
     question() {
       const name=tool({label:'What to do with this question',text:'Question 1',menu:true,className:'strong',run:()=>app.questionMenu(name,idNow())})
-      const marks=marksField(app,idNow),marksName=element('label','marks-label'),part=button('part',{text:'Part',run:()=>commands.part.run(idNow())})
+      const marks=marksField(app,idNow),marksName=element('label','marks-label'),part=button('part',{text:'Add part',keys:app.keys.text('part'),run:()=>commands.part.run(idNow())})
+      const nested=button('partInside',{text:'Nested part',run:()=>commands.partInside.run(idNow())})
       marksName.append(marks,'marks')
       const layout=tool({label:'How the parts are laid out',icon:'parts',menu:true,run:()=>{
         const place=find(editor.state.doc,idNow()),columns=place?.node.lastChild?.attrs.columns||1
-        openMenu(layout,[{title:'Parts'},...[1,2,3,4].map(count=>({label:count===1?'Below each other':`${count} beside each other`,checked:columns===count,run:()=>commands.partColumns.run(idNow(),count)}))],{label:'Parts'})
+        openMenu(layout,[commands.item('twoColumns',idNow()),{title:'Parts'},...[1,2,3,4].map(count=>({label:count===1?'Below each other':`${count} beside each other`,checked:columns===count,run:()=>commands.partColumns.run(idNow(),count)}))],{label:'Parts'})
       }})
-      const space=tool({label:'Add an answer space',icon:'lines',text:'Answer space',menu:true,run:()=>openMenu(space,
-        Object.entries(spaceNames).map(([kind,label])=>({label,icon:spaceIcons[kind],run:()=>commands.space.run(kind,idNow())})),{label:'Answer space'})})
+      const beside=button('twoColumns',{run:()=>commands.twoColumns.run(idNow())})
+      const space=tool({label:'Add answer space',icon:'lines',text:'Space',menu:true,run:()=>openSpacePicker(app,space,{id:idNow()})})
+      const choices=tool({label:'Multiple-choice answers',icon:'choices',menu:true,run:()=>openChoicePicker(app,choices)})
       const more=tool({label:'Question settings',icon:'properties',run:()=>app.inspect('selection')})
-      const items=[name,marksName,split(),part,layout,space]
-      const rest=[split(),button('duplicate',{run:()=>commands.duplicate.run(idNow())}),button('up'),button('down'),more,button('remove',{label:'Delete this question',run:()=>commands.remove.run(idNow())})]
-      for (const item of rest) item.classList.add('spare')
-      items.push(...rest)
+      const duplicate=button('repeatLayout',{run:()=>commands.repeatLayout.run(idNow())})
+      const items=[name,marksName,split(),part,nested,layout,beside,space,choices,duplicate,more]
       return {items,update() {
         const facts=app.facts.questions.get(idNow())
         if (!facts) return
         write(name,`${facts.level===1?'Question':'Part'} ${facts.label.replace(/[.)]$/,'')}`)
         marks.show()
+        const sibling=facts.level>1
+        write(part,sibling?'Add sibling part':'Add part',sibling?'Add a part after this one':'Add part')
+        app.keys.describe(part,'part',sibling?'Add a part after this one':'Add part')
+        nested.hidden=!sibling || !commands.partInside.can(idNow())
         layout.hidden=!commands.hasParts(idNow())
+        beside.hidden=!layout.hidden
+        more.hidden=app.settings.inspector
         enable(part,commands.part.can(idNow()))
       }}
     },
@@ -218,71 +242,94 @@ export function createFrame(app) {
     return /** @type {any} */({left,top,right,bottom,width:right-left,height:bottom-top})
   }
   function place() {
+    if (insertDoc!==editor.state.doc || !insertSelection.eq(editor.state.selection)) {
+      insertDoc=editor.state.doc
+      insertSelection=editor.state.selection
+      if (add.getAttribute('aria-expanded')!=='true') hideInsert()
+    }
     const working=document.activeElement===view.dom || view.dom.contains(document.activeElement) || overlay.contains(document.activeElement) || app.isTool(document.activeElement) || menuOpen()
     target=dragging || bands.editing() ? null : findTarget()
     const box=target && boxOf(target)
     if (!target || !box || !box.width && !box.height) {
-      for (const part of [frame,grip,bar,...handles]) part.hidden=true
-      showHover()
+      for (const part of [frame,grip,actions,bar,...sizing ? [] : handles]) part.hidden=true
+      points.show(null)
+      if (sizing) sizing()
+      else showHover()
       return
     }
     const spot=at(box)
     frame.hidden=!target.frame
     if (target.frame) {
-      set(frame,{left:spot.left-7,top:spot.top-5,width:spot.width+14,height:spot.height+10})
+      set(frame,{left:spot.left-6,top:spot.top-4,width:spot.width+12,height:spot.height+8})
       frame.classList.toggle('chosen',target.chosen)
     }
-    grip.hidden=!target.frame
-    if (target.frame) set(grip,{left:spot.left-30,top:spot.top-2})
+    grip.hidden=actions.hidden=!target.frame
+    if (target.frame) {
+      set(grip,{left:spot.left-26,top:spot.top-2})
+      // Right of a part that has another one beside it is the letter of that one, so the button goes under the grip.
+      if (target.dom.parentElement?.matches('.beside')) set(actions,{left:spot.left-28,top:spot.top+23})
+      else set(actions,{left:spot.right+7,top:spot.top-2})
+    }
+    // What is inside a question shows which one that is.
+    const owner=target.frame ? null : current(editor.state),around=owner && view.nodeDOM(owner.pos)
+    frame.classList.toggle('around',Boolean(around))
+    if (around instanceof Element) {
+      const spot=at(around.getBoundingClientRect())
+      frame.hidden=false
+      frame.classList.remove('chosen')
+      set(frame,{left:spot.left-6,top:spot.top-4,width:spot.width+12,height:spot.height+8})
+    }
+    points.show(target)
     const resizable=target.kind==='answerSpace' ? ['s'] : target.kind==='diagram' ? ['s','e','se'] : target.kind==='image' ? ['e','se'] : []
     showHandles(target.dom,resizable)
-    bar.hidden=typing && target.kind!=='math' || !working
+    bar.hidden=typing && target.kind!=='math' || !working || points.dragging
     if (!bar.hidden) {
       showBar(target.kind)
-      const view=canvas.getBoundingClientRect(),base=stage.getBoundingClientRect(),{x,y}=freeSpot(box,view)
-      set(bar,{left:x-base.left,top:y-base.top})
-      if (target.frame && box.bottom<view.top+40 || box.top>view.bottom) bar.hidden=true
+      const viewport=canvas.getBoundingClientRect(),base=stage.getBoundingClientRect(),spot=freeSpot(box,viewport)
+      if (spot) set(bar,{left:spot.x-base.left,top:spot.y-base.top})
+      else if (!bar.contains(document.activeElement) && !menuOpen()) bar.hidden=true
     }
     showHover()
+    if (insertAt===null) showSelectedInsert()
   }
-  let held={key:'',way:'above',shift:0,small:false}
-  /** Where the tools cover the least of the words: above the thing or under it, and as near to its start as they can be. */
-  function freeSpot(box,view) {
-    const height=bar.offsetHeight,above=box.top-height-9,below=box.bottom+9,highest=view.top+8,lowest=view.bottom-height-8
-    const clampX=(x,width)=>Math.max(view.left+8,Math.min(x,view.left+canvas.clientWidth-width-8))
-    const wished=width=>target.range || target.kind==='math' ? box.left+box.width/2-width/2 : box.left-7
-    const key=[target.kind,target.id,Math.round(box.width),Math.round(box.height),app.pages.snapshot.revision,app.pages.zoom,above>=highest,below<=lowest,canvas.clientWidth].join()
-    if (held.key!==key) {
-      const rows=[...above>=highest ? [['above',above]] : [],...below<=lowest ? [['below',below]] : []],words=[]
-      for (const dom of editor.view.dom.querySelectorAll('p,h1,h2,h3,.section,.question-label,.mark,.math-block,.diagram,.picture,.piece')) {
-        const own=dom.getBoundingClientRect()
-        if (!own.height || own.bottom<above-4 || own.top>below+height+4) continue
-        if (!dom.matches('p,h1,h2,h3,.section')) {words.push(own);continue}
-        const range=document.createRange()
-        range.selectNodeContents(dom)
-        words.push(...range.getClientRects())
-      }
-      const look=small=>{
-        bar.classList.toggle('small',small)
-        const width=bar.offsetWidth
-        let best=null
-        for (const [way,top] of rows) for (let shift=0;shift<=Math.max(0,box.width-width+14);shift+=14) {
-          const left=clampX(wished(width)+shift,width)
-          const cover=words.reduce((sum,item)=>sum+Math.max(0,Math.min(item.right,left+width)-Math.max(item.left,left))*Math.max(0,Math.min(item.bottom,top+height)-Math.max(item.top,top)),0)
-          // Moving away costs a little, so the tools stay near when nothing is gained.
-          const cost=cover+shift*1.5+(way==='below' ? 40 : 0)
-          if (!best || cost<best.cost) best={way,shift,cost,cover,small}
-          if (!cover) break
-        }
-        return best
-      }
-      // With no room for all the tools, the ones that are also in the menu of the question are left out.
-      const full=look(false),short=full?.cover && target.kind==='question' ? look(true) : null
-      held={key,...(short && short.cover<full.cover*.6 ? short : full)||{way:target.range ? 'below' : 'inside',shift:0,small:false}}
+  function showSelectedInsert() {
+    if (typing || dragging || menuOpen() || !target?.id || app.pages.snapshot.focused) return
+    const main=find(editor.state.doc,app.mainOf(target.id)),dom=main && view.nodeDOM(main.pos)
+    const box=dom instanceof Element ? dom.getBoundingClientRect() : null
+    const sheet=box && [...$('sheets').children].map(dom=>dom.getBoundingClientRect()).find(sheet=>box.bottom>=sheet.top && box.bottom<=sheet.bottom)
+    const viewport=canvas.getBoundingClientRect()
+    if (sheet && box.bottom>viewport.top && box.bottom<viewport.bottom-20) positionInsert(main.pos+main.node.nodeSize,box.bottom+3,sheet)
+  }
+  /** Find room above the selection first, keeping the toolbar clear of the document text. */
+  function freeSpot(box,viewport) {
+    const height=bar.offsetHeight,width=bar.offsetWidth,first=viewport.top+6,last=viewport.bottom-height-6
+    if (box.bottom<viewport.top || box.top>viewport.bottom || last<first || width>canvas.clientWidth-12) return null
+    const start=viewport.left+6,end=viewport.left+canvas.clientWidth-width-6
+    const clamp=x=>Math.max(start,Math.min(x,end))
+    const near=clamp(target.range || target.kind==='math' ? box.left+(box.width-width)/2 : box.left-6)
+    const words=[]
+    for (const dom of editor.view.dom.querySelectorAll('p,h1,h2,h3,.section,.question-label,.mark,.math-block,.diagram,.picture,.answer-space:not([data-kind=blank]) .piece')) {
+      const own=dom.getBoundingClientRect()
+      if (!own.height || own.bottom<first || own.top>viewport.bottom) continue
+      if (!dom.matches('p,h1,h2,h3,.section')) {words.push(own);continue}
+      const range=document.createRange()
+      range.selectNodeContents(dom)
+      words.push(...[...range.getClientRects()].filter(rect=>rect.width))
     }
-    bar.classList.toggle('small',held.small)
-    const y=held.way==='above' ? above : held.way==='below' ? below : highest,width=bar.offsetWidth
-    return {x:clampX(wished(width)+held.shift,width),y:Math.max(highest,Math.min(y,lowest))}
+    const overlaps=(rect,x,y)=>rect.left<x+width && rect.right>x && rect.top<y+height && rect.bottom>y
+    const clear=(x,y)=>!overlaps(box,x,y) && !words.some(rect=>overlaps(rect,x,y))
+    const above=box.top-height-(target.frame ? 19 : 9),below=box.bottom+9
+    const xs=[near,clamp(box.right-width+6),start,end]
+    for (const y of [above,below,first,last]) {
+      if (y<first || y>last) continue
+      for (const x of xs) if (clear(x,y)) return {x,y}
+    }
+    // On a crowded page, look beside the selection and along the workspace edges.
+    for (const y of [Math.max(first,Math.min(box.top,last)),...words.map(rect=>rect.bottom+4).sort((a,b)=>Math.abs(a-above)-Math.abs(b-above))]) {
+      if (y<first || y>last) continue
+      for (const x of xs) if (clear(x,y)) return {x,y}
+    }
+    return null
   }
   function showHandles(dom,ways) {
     const spot=ways.length && dom?.isConnected ? at((dom.querySelector(':scope > .piece:last-child')||dom).getBoundingClientRect()) : null
@@ -300,6 +347,57 @@ export function createFrame(app) {
     showHandles(hovered,hovered?.isConnected ? ['s'] : [])
   }
 
+  // What a press would edit -----------------------------------------------------
+  const reachAt=event=>reachOf(view.dom,event.target,event.clientX,event.clientY,app.pages.zoom)
+  /** @type {Element|null} */
+  let lit=null
+  const light=dom=>{
+    if (lit===dom) return
+    lit?.classList.remove('near')
+    dom?.classList.add('near')
+    lit=dom
+  }
+  function hideReach() {
+    reachBox.hidden=true
+    light(null)
+    delete view.dom.dataset.reach
+  }
+  /** Shows what a press here would open: the question or the line, with its number. */
+  function showReach(event) {
+    if (dragging || typing || event.buttons || event.pointerType==='touch' || menuOpen() || app.equations.open) return hideReach()
+    const reach=reachAt(event)
+    if (!reach) return hideReach()
+    const {kind,question,block}=reach,label=question?.querySelector(':scope > .question-label')||null
+    view.dom.dataset.reach=kind
+    light(kind==='object' ? null : kind==='mark' ? block : label)
+    // A thing that is pressed by itself has an outline of its own. So has the question that is written in already.
+    const shown=question||block,now=kind==='words' && (question ? target?.frame && target.dom===question : block.contains(view.domAtPos(editor.state.selection.from).node))
+    reachBox.hidden=kind==='object' || kind==='mark' || Boolean(now)
+    if (reachBox.hidden) return
+    const box=shown.getBoundingClientRect(),sheet=[...$('sheets').children].map(dom=>dom.getBoundingClientRect()).find(sheet=>event.clientY>=sheet.top && event.clientY<=sheet.bottom && event.clientX>=sheet.left && event.clientX<=sheet.right)
+    // Of a question on two pages, the page under the pointer.
+    const top=Math.max(box.top-4,sheet ? sheet.top+6 : -Infinity),bottom=Math.min(box.bottom+4,sheet ? sheet.bottom-6 : Infinity),spot=at(box)
+    set(reachBox,{left:spot.left-6,top:spot.top+top-box.top,width:box.width+12,height:Math.max(0,bottom-top)})
+    reachBox.classList.toggle('whole',kind==='label')
+  }
+  // A press beside the words goes to the words that were shown. On the words themselves the browser finds the letter.
+  view.dom.addEventListener('mousedown',event=>{
+    hideReach()
+    if (event.button || event.shiftKey || event.metaKey || event.ctrlKey) return
+    const reach=reachAt(event)
+    if (!reach || reach.native || reach.kind==='mark') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    app.equations.finish()
+    if (reach.kind==='label') selectQuestion(editor,reach.question?.dataset.id)
+    else if (reach.block.isConnected) {
+      const pos=letterAt(view,reach.block,event.clientX,event.clientY)
+      view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(pos))))
+      view.focus()
+    }
+    place()
+  },true)
+
   // Changing a size ------------------------------------------------------------
   const posOf=dom=>{
     let found=null
@@ -309,63 +407,114 @@ export function createFrame(app) {
     })
     return found
   }
-  const inches=pixels=>app.settings.unit==='cm' ? (pixels/96*2.54).toFixed(1)+' cm' : (pixels/96).toFixed(2)+' in'
+  const long=pixels=>inches(pixels,app.settings.unit)
   for (const handle of handles) handle.addEventListener('pointerdown',event=>{
-    const pos=posOf(handle.target)
-    if (event.button || pos===null) return
+    const found=posOf(handle.target)
+    if (event.button || found===null) return
     event.preventDefault()
     event.stopPropagation()
-    handle.setPointerCapture(event.pointerId)
-    const {way}=handle.dataset,node=editor.state.doc.nodeAt(pos),{attrs}=node,kind=node.type.name,zoom=app.pages.zoom
+    const {way}=handle.dataset,node=editor.state.doc.nodeAt(found),{attrs}=node,kind=node.type.name,zoom=app.pages.zoom
     const start={width:attrs.width||handle.target.getBoundingClientRect().width/zoom,height:attrs.height},most=handle.target.parentElement.clientWidth
-    const scroll=canvas.scrollTop,listening=new AbortController(),{signal}=listening
-    let next=null
-    dragging=true
-    bar.hidden=frame.hidden=grip.hidden=true
-    const silently=change=>{
+    const names=kind==='answerSpace' ? ['height'] : kind==='image' ? ['width'] : ['width','height'],before=Object.fromEntries(names.map(name=>[name,attrs[name]]))
+    /** @type {number|null} */
+    let pos=found
+    let pointer=event,now=before,scrolled=0,frameAt=0,time=performance.now()
+
+    /** What is being sized, or nothing when it has left the document. */
+    const here=()=>{
+      const own=pos===null ? null : editor.state.doc.nodeAt(pos)
+      return own?.type===node.type ? own : null
+    }
+    // Something else can change the document during the drag, such as an undo.
+    const keepPlace=({transaction})=>{
+      if (!transaction.docChanged || pos===null) return
+      const to=transaction.mapping.mapResult(pos)
+      pos=to.deleted ? null : to.pos
+    }
+    const write=(change,step)=>{
       const tr=editor.state.tr
-      for (const [name,value] of Object.entries(change)) tr.setNodeAttribute(pos,name,value)
-      view.dispatch(tr.setMeta('addToHistory',false))
+      for (const [name,value] of Object.entries(change)) tr.setNodeAttribute(/** @type {number} */(pos),name,value)
+      view.dispatch(step ? tr : tr.setMeta('addToHistory',false))
     }
-    handle.addEventListener('pointermove',move=>{
-      const dx=(move.clientX-event.clientX)/zoom,dy=(move.clientY-event.clientY+canvas.scrollTop-scroll)/zoom
-      if (kind==='answerSpace') {
-        const unit=move.altKey ? 1 : steps[attrs.kind]
-        next={height:Math.max(steps[attrs.kind],Math.min(4000,Math.round((start.height+dy)/unit)*unit))}
-      } else {
-        const snap=value=>move.altKey ? Math.round(value) : Math.round(value/8)*8
-        const width=Math.max(kind==='image'?24:100,Math.min(most,snap(start.width+dx)))
-        next=kind==='image' ? {width} : {...(way!=='s'?{width}:{}),...(way!=='e'?{height:Math.max(65,Math.min(650,snap(start.height+dy)))}:{})}
-      }
-      silently(next)
+    const same=(a,b)=>names.every(name=>a[name]===b[name])
+    /** The size for where the pointer is. It always comes from the size at the press and the way that the pointer and the
+     * person's scrolling went since. Nothing that the layout of the pages does can change it. */
+    const wanted=()=>{
+      const dx=(pointer.clientX-event.clientX)/zoom,dy=(pointer.clientY-event.clientY+scrolled)/zoom,exact=pointer.altKey
+      const size=(from,by,unit,least,most)=>Math.abs(by)<(exact ? .5 : unit/2) ? null : Math.max(least,Math.min(most,Math.round((from+by)/(exact ? 1 : unit))*(exact ? 1 : unit)))
+      if (kind==='answerSpace') return {height:size(start.height,dy,steps[attrs.kind],steps[attrs.kind],4000)??before.height}
+      const width=way==='s' ? null : size(start.width,dx,8,kind==='image'?24:100,most)
+      return {width:width??before.width,...(kind==='image' ? {} : {height:(way==='e' ? null : size(start.height,dy,8,65,650))??before.height})}
+    }
+    const apply=()=>{
+      const next=wanted()
+      if (same(next,now)) return
+      now=next
+      write(now,false)
       app.pages.layout()
-      const dom=view.nodeDOM(pos),box=dom.getBoundingClientRect(),spot=at(box)
-      showHandles(dom,[way])
-      badge.hidden=false
-      badge.textContent=kind==='answerSpace' ? spaceSize({...attrs,...next},app.settings.unit) : `${inches(box.width/zoom)} × ${inches(box.height/zoom)}`
-      set(badge,{left:spot.left+spot.width/2,top:spot.bottom+12})
-      // Near the edge of the window, the page moves along.
-      const view2=canvas.getBoundingClientRect()
-      if (move.clientY>view2.bottom-24) canvas.scrollTop+=14
-      else if (move.clientY<view2.top+24) canvas.scrollTop-=14
-    },{signal})
-    const end=()=>{
-      listening.abort()
-      dragging=false
-      badge.hidden=true
-      if (next) {
-        // The whole drag is one step for Undo.
-        silently(Object.fromEntries(Object.keys(next).map(name=>[name,attrs[name]])))
-        const tr=editor.state.tr
-        for (const [name,value] of Object.entries(next)) tr.setNodeAttribute(pos,name,value)
-        view.dispatch(tr.setSelection(NodeSelection.create(tr.doc,pos)))
-        app.pages.layout()
-      } else view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc,pos)))
-      view.focus()
-      place()
     }
-    handle.addEventListener('pointerup',end,{signal})
-    handle.addEventListener('pointercancel',end,{signal})
+    /** Moves the page, and says how far it really went. */
+    const scroll=by=>{
+      const from=canvas.scrollTop
+      canvas.scrollTop+=by
+      scrolled+=canvas.scrollTop-from
+    }
+    /** Once for each picture on the screen, however many moves came in. */
+    const tick=at=>{
+      frameAt=requestAnimationFrame(tick)
+      const passed=Math.min(50,Math.max(0,at-time)),view2=canvas.getBoundingClientRect(),went=pointer.clientY-event.clientY
+      time=at
+      // Near the edge of the window the page moves along, at the same speed whether the pointer moves or not. A handle that
+      // was there at the press waits until it is pulled further.
+      const past=went>8 ? pointer.clientY-view2.bottom+24 : went<-8 ? pointer.clientY-view2.top-24 : 0
+      if (past*went>0) scroll(Math.sign(past)*passed*(.04+Math.min(1,Math.abs(past)/80)*.21))
+      if (here()) apply()
+    }
+    dragging=true
+    handle.classList.add('held')
+    document.body.dataset.sizing=way
+    sizing=()=>{
+      const dom=here() && view.nodeDOM(/** @type {number} */(pos))
+      if (!(dom instanceof HTMLElement)) {badge.hidden=true;showHandles(null,[]);return}
+      showHandles(dom,[way])
+      const box=dom.getBoundingClientRect(),base=stage.getBoundingClientRect()
+      badge.hidden=same(now,before) && pointer===event
+      badge.textContent=kind==='answerSpace' ? spaceSize({...attrs,...now},app.settings.unit) : `${long(box.width/zoom)} × ${long(box.height/zoom)}`
+      set(badge,{left:pointer.clientX-base.left+16,top:Math.min(pointer.clientY+14,canvas.getBoundingClientRect().bottom-76)-base.top})
+    }
+    editor.on('transaction',keepPlace)
+    place()
+    frameAt=requestAnimationFrame(tick)
+    const signal=followPress(event,{
+      move:next=>{pointer=next;sizing?.()},
+      end:how=>{
+        cancelAnimationFrame(frameAt)
+        if (how!=='escape' && here()) apply()
+        editor.off('transaction',keepPlace)
+        dragging=false
+        sizing=null
+        badge.hidden=true
+        handle.classList.remove('held')
+        delete document.body.dataset.sizing
+        if (here()) {
+          const last=now
+          // The whole drag is one step for Undo, and none when the size is what it was.
+          if (!same(last,before)) write(before,false)
+          const {tr}=editor.state
+          if (how!=='escape' && !same(last,before)) for (const name of names) tr.setNodeAttribute(/** @type {number} */(pos),name,last[name])
+          view.dispatch(tr.setSelection(NodeSelection.create(tr.doc,/** @type {number} */(pos))))
+          app.pages.layout()
+          view.focus()
+        }
+        place()
+      },
+    })
+    // The wheel moves the page during a drag, and that counts as a part of the way.
+    addEventListener('wheel',wheel=>{
+      wheel.preventDefault()
+      wheel.stopPropagation()
+      if (!wheel.ctrlKey) scroll(wheel.deltaY*(wheel.deltaMode===1 ? 16 : wheel.deltaMode===2 ? canvas.clientHeight : 1))
+    },{signal,capture:true,passive:false})
   })
 
   // Moving a question ----------------------------------------------------------
@@ -383,18 +532,16 @@ export function createFrame(app) {
     return where ? {target:near.dataset.id,where,dom:near} : null
   }
   function drag(id,event) {
-    const {clientX:x,clientY:y}=event,listening=new AbortController(),{signal}=listening
-    const dom=view.nodeDOM(find(editor.state.doc,id).pos)
+    const {clientX:x,clientY:y}=event,dom=view.nodeDOM(find(editor.state.doc,id).pos)
     let moving=false,to=null,scrolling=0
     const end=()=>{
-      listening.abort()
       clearInterval(scrolling)
       dragging=false
       line.hidden=badge.hidden=true
       dom.classList?.remove('dragged')
       document.body.classList.remove('dragging')
     }
-    addEventListener('pointermove',next=>{
+    followPress(event,{move:next=>{
       if (!moving && Math.hypot(next.clientX-x,next.clientY-y)<5) return
       if (!moving) {
         moving=dragging=true
@@ -416,19 +563,16 @@ export function createFrame(app) {
       line.classList.toggle('inside',to.where==='inside')
       if (to.where==='inside') set(line,{left:spot.left-4,top:spot.top-3,width:spot.width+8,height:spot.height+6})
       else set(line,{left:spot.left,top:(to.where==='before' ? spot.top-7 : spot.bottom+5),width:spot.width,height:3})
-    },{signal})
-    addEventListener('pointerup',()=>{
+    },end:how=>{
       end()
       if (!moving) return
-      if (to) {
+      if (how==='up' && to) {
         move(editor,id,to)
         app.pages.layout()
         app.reveal(id)
       }
       place()
-    },{signal})
-    addEventListener('pointercancel',()=>{end();place()},{signal})
-    addEventListener('keydown',key=>{if (key.key==='Escape' && moving) {key.preventDefault();key.stopPropagation();end();place()}},{signal,capture:true})
+    }})
     return ()=>moving
   }
   let gripped=()=>false
@@ -442,8 +586,8 @@ export function createFrame(app) {
   grip.onclick=()=>{if (!gripped()) app.questionMenu(grip,idNow())}
   view.dom.addEventListener('pointerdown',event=>{
     typing=false
-    const label=/** @type {any} */(event.target).closest('.question-label')
-    if (label && !event.button && event.pointerType!=='touch') drag(label.parentElement.dataset.id,event)
+    const reach=event.button || event.pointerType==='touch' ? null : reachAt(event)
+    if (reach?.kind==='label') drag(reach.question?.dataset.id,event)
   },true)
 
   // Putting something between two blocks ---------------------------------------
@@ -452,12 +596,25 @@ export function createFrame(app) {
     const {doc}=editor.state,inside=/** @type {any} */(document.elementsFromPoint(event.clientX,event.clientY).find(item=>view.dom.contains(item))?.closest('.question'))
     const found=[]
     const consider=(node,start,dom)=>{
+      let before
       node.forEach((child,offset,index)=>{
-        const box=/** @type {any} */(view.nodeDOM(start+offset))?.getBoundingClientRect?.()
+        const pos=start+offset,box=/** @type {any} */(view.nodeDOM(pos))?.getBoundingClientRect?.()
         if (!box?.height) return
-        // Before the first block of a question there is its number, so nothing goes there.
-        if (index || dom===null) found.push({pos:start+offset,y:box.top-2})
-        if (child.type.name!=='parts') found.push({pos:start+offset+child.nodeSize,y:box.bottom+3})
+        const gap=before ? box.top-before.bottom : 0
+        if (gap>0 && gap<40) found.push({pos,y:before.bottom+gap/2})
+        else {
+          if (index || dom===null) found.push({pos,y:box.top-2})
+          if (before) found.push({pos,y:before.bottom+3})
+        }
+        // Between parts that are beside or below each other, the end of the one that the pointer is at.
+        if (child.type.name==='parts') child.forEach((part,offset)=>{
+          const at=pos+1+offset,cell=/** @type {any} */(view.nodeDOM(at))?.getBoundingClientRect?.(),last=part.lastChild
+          if (!cell?.height || last.type.name==='parts' || event.clientX<cell.left || event.clientX>cell.right) return
+          const end=at+part.nodeSize-1,below=/** @type {any} */(view.nodeDOM(end-last.nodeSize))?.getBoundingClientRect?.()
+          if (below) found.push({pos:end,y:below.bottom+3,also:cell.bottom+3})
+        })
+        before=child.type.name==='parts' ? null : box
+        if (before && index===node.childCount-1) found.push({pos:pos+child.nodeSize,y:box.bottom+3})
       })
     }
     if (inside) {
@@ -465,46 +622,71 @@ export function createFrame(app) {
       if (place) consider(place.node,place.pos+1,inside)
     }
     consider(doc,0,null)
-    const near=found.map(item=>({...item,away:Math.abs(item.y-event.clientY)})).filter(item=>item.away<9).sort((a,b)=>a.away-b.away)[0]
+    const near=found.map(item=>({...item,away:Math.min(...[item.y,item.also??item.y].map(y=>Math.abs(y-event.clientY)))})).filter(item=>item.away<9).sort((a,b)=>a.away-b.away)[0]
     return near||null
   }
   function showInsert(event) {
+    if (event.target===add || add.contains(event.target) || add.getAttribute('aria-expanded')==='true') return
     if (dragging || typing || event.buttons || menuOpen() || app.equations.open || !(event.target instanceof Node) || !view.dom.contains(event.target)) {
-      if (!menuOpen() && event.target!==add && !add.contains(event.target)) add.hidden=true
+      hideInsert()
+      showSelectedInsert()
       return
     }
     const sheet=[...$('sheets').children].map(dom=>dom.getBoundingClientRect()).find(box=>event.clientX>=box.left && event.clientX<=box.right && event.clientY>=box.top && event.clientY<=box.bottom)
+    // On the way to the button, left of the words, the place stays.
+    if (sheet && insertAt!==null && event.clientX<guide.getBoundingClientRect().left && event.clientX>add.getBoundingClientRect().left-12 && Math.abs(event.clientY-insertY)<18) return
     const near=sheet && edgeNear(event)
-    add.hidden=!near
-    if (!near) return
-    insertAt=near.pos
-    const base=stage.getBoundingClientRect(),margin=app.page.left*app.pages.zoom
-    set(add,{left:sheet.left-base.left+Math.max(4,margin-58),top:near.y-base.top-11})
-    add.style.setProperty('--line',sheet.width-margin-app.page.right*app.pages.zoom+'px')
-    add.style.setProperty('--to',margin-Math.max(4,margin-58)+'px')
+    if (!near) {hideInsert();showSelectedInsert();return}
+    positionInsert(near.pos,near.y,sheet)
   }
+  function positionInsert(pos,y,sheet) {
+    insertAt=pos
+    add.hidden=guide.hidden=false
+    const topLevel=!editor.state.doc.resolve(pos).depth
+    addLabel.textContent=topLevel ? 'Question' : 'Insert'
+    add.title=topLevel ? 'Add a question here' : 'Insert here'
+    add.setAttribute('aria-label',add.title)
+    insertY=y
+    const base=stage.getBoundingClientRect(),margin=app.page.left*app.pages.zoom,owner=topLevel ? null : /** @type {any} */(view.nodeDOM(editor.state.doc.resolve(pos).before()))
+    const content=owner?.querySelector?.(':scope > .question-content')?.getBoundingClientRect()
+    const left=(content ? content.left : sheet.left+margin)-base.left,width=content ? content.width : sheet.width-margin-app.page.right*app.pages.zoom,top=y-base.top
+    add.classList.toggle('inner',Boolean(content))
+    set(guide,{left,top,width})
+    // The button is beside the words and never over them: in the margin of the page, or under the number of the question.
+    if (content) {set(add,{left:left-3,top:top-6});return}
+    const edge=canvas.getBoundingClientRect().left-base.left,end=Math.min(left-4,Math.max(left-30,edge+28))
+    add.classList.toggle('tight',end-edge<100)
+    const held=!grip.hidden && end>grip.offsetLeft && top+12>grip.offsetTop && top-12<grip.offsetTop+grip.offsetHeight
+    set(add,{left:end,top:held ? grip.offsetTop+grip.offsetHeight+2 : top-12})
+  }
+  const hideInsert=()=>{add.hidden=guide.hidden=true;insertAt=null}
   add.onmousedown=event=>event.preventDefault()
-  add.onclick=()=>{
+  add.onclick=event=>{
     const pos=insertAt
-    openMenu(add,app.insertItems(pos),{label:'Put here',closed:()=>{add.hidden=true}})
+    openMenu(add,app.insertItems(pos),{label:'Put here',keyboard:!event.detail,closed:hideInsert})
   }
 
+  add.onfocus=()=>{guide.hidden=false}
   canvas.addEventListener('pointermove',event=>{
     if (typing && (event.movementX || event.movementY)) {typing=false;place()}
     const space=/** @type {any} */(event.target).closest?.('.answer-space')
     if (!dragging && !handles.includes(/** @type {any} */(event.target)) && space!==hovered) {hovered=space||null;showHover()}
+    showReach(event)
     showInsert(event)
   })
-  canvas.addEventListener('pointerleave',()=>{if (!menuOpen()) add.hidden=true})
+  canvas.addEventListener('pointerleave',()=>{hideReach();if (add.getAttribute('aria-expanded')!=='true' && document.activeElement!==add) {hideInsert();showSelectedInsert()}})
   view.dom.addEventListener('keydown',event=>{
+    if (event.key==='Escape') typing=false
     if (event.key.length===1 && !event.metaKey && !event.ctrlKey || ['Backspace','Delete','Enter'].includes(event.key)) {
       typing=true
-      add.hidden=true
+      hideReach()
+      hideInsert()
     }
   },true)
-  canvas.addEventListener('scroll',place,{passive:true})
+  canvas.addEventListener('scroll',()=>{hideReach();if (add.getAttribute('aria-expanded')!=='true' && document.activeElement!==add) hideInsert();place()},{passive:true})
   addEventListener('resize',place)
   app.on('update',place)
+  app.on('settings',()=>requestAnimationFrame(place))
   app.on('pages',()=>{place();showNotes()})
   app.on('marks',id=>{
     typing=false
@@ -519,13 +701,14 @@ export function createFrame(app) {
 
   // Room that is left on a page --------------------------------------------------
   const notes=element('div','page-notes')
-  overlay.prepend(notes)
+  const rooms=element('div','page-rooms')
+  overlay.prepend(rooms,notes)
   /** Says why a page has a lot of room left, and what can be done about it. */
   function showNotes() {
     const {moved,overflows,focused}=app.pages.snapshot,{height,bottom}=app.pages.size,zoom=app.pages.zoom
     notes.replaceChildren(...focused ? [] : [...moved.filter(item=>item.left>150 && app.facts.questions.get(item.id)?.level===1).map(item=>{
       const facts=app.facts.questions.get(item.id),note=element('div','page-note'),number=facts.label.replace(/[.)]$/,'')
-      note.append(element('span','',`Question ${number} did not fit here. It needs ${inches(item.short)} more.`))
+      note.append(element('span','',`Question ${number} did not fit here. It needs ${long(item.short)} more.`))
       const fit=app.canFit(item.id,item.short) ? tool({label:'Make it fit, with a smaller answer space',text:'Make it fit',run:()=>app.fit(item.id,item.short)}) : null
       const loose=tool({label:'Let it split, so it begins here and goes on after this page',text:'Let it split',run:()=>commands.attrs.run(item.id,{keep:false})})
       note.append(...[fit,loose].filter(Boolean))
@@ -533,11 +716,19 @@ export function createFrame(app) {
       return note
     }),...overflows.map(item=>{
       const note=element('div','page-note warning')
-      note.append(icon('alert'),element('span','',`This is ${inches(item.by)} taller than the page, and its end is not printed.`))
+      note.append(icon('alert'),element('span','',`This is ${long(item.by)} taller than the page, and its end is not printed.`))
       note.dataset.page=item.page
       return note
     })])
     const sheets=[...$('sheets').children]
+    rooms.replaceChildren(...focused ? [] : app.pages.snapshot.pages.flatMap(({number,room})=>{
+      const box=sheets[number-1]?.getBoundingClientRect()
+      if (!box || moved.some(item=>item.page===number) || overflows.some(item=>item.page===number)) return []
+      const line=element('div','page-room'),spot=at(box),left=app.page.left*zoom
+      line.append(element('span','',long(room)+' left'))
+      set(line,{left:spot.left+left,top:spot.top+(height-bottom)*zoom,width:spot.width-left-app.page.right*zoom})
+      return [line]
+    }))
     for (const note of /** @type {any} */(notes.children)) {
       const box=sheets[Number(note.dataset.page)-1]?.getBoundingClientRect()
       if (box) {

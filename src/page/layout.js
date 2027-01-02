@@ -79,7 +79,7 @@ function staysWith(node,next) {
 }
 
 /**
- * @typedef {{pages:{number:number,questions:string[],begins:string[],marks:number}[],current:number,moved:any[],overflows:any[],revision:number,focused:string}} Pages
+ * @typedef {{pages:{number:number,questions:string[],begins:string[],marks:number,room:number}[],current:number,moved:any[],overflows:any[],revision:number,focused:string}} Pages
  * @param {{editor:any,canvas:HTMLElement,stage:HTMLElement,scaled:HTMLElement,sheets:HTMLElement,bands:HTMLElement,print:HTMLElement,getTest:()=>any,
  *   drawBand:(which:'header'|'footer',page:number,pages:number)=>HTMLElement,changed:(pages:Pages)=>void}} options
  */
@@ -93,7 +93,7 @@ export function createPages({editor,canvas,stage,scaled,sheets,bands,print,getTe
   /** @type {Start[]} */
   let starts=[{start:0,top:0}]
   let lastLayout='',lastDoc=null,tops=[]
-  let moved=[],overflows=[]
+  let moved=[],overflows=[],rooms=[]
   /** @type {Pages} */
   let snapshot={pages:[],current:1,moved:[],overflows:[],revision:0,focused:''}
   const step=()=>height+between
@@ -369,6 +369,9 @@ export function createPages({editor,canvas,stage,scaled,sheets,bands,print,getTe
     }
     placeAll(children(doc,0,from),null)
     if (pending) turn({pos:doc.content.size,top:root.scrollHeight,kind:'block'})
+    // What is left below the last thing on each page.
+    const last=children(doc,0,from).at(-1)
+    rooms=pages.map((page,index)=>Math.max(0,body-((index+1<pages.length ? pages[index+1].top : last?.bottom??0)-page.top)))
     return {pages,gaps,pieces}
   }
   /** With two pages beside each other, everything on a page is drawn where its sheet is. Nothing in the column moves. */
@@ -524,7 +527,7 @@ export function createPages({editor,canvas,stage,scaled,sheets,bands,print,getTe
   }
   function publish() {
     const {doc}=editor.state,facts=factsOf(editor.state)
-    const pages=focused && snapshot.pages.length ? snapshot.pages : starts.map((_,index)=>({number:index+1,questions:[],begins:[],marks:0}))
+    const pages=focused && snapshot.pages.length ? snapshot.pages : starts.map((_,index)=>({number:index+1,questions:[],begins:[],marks:0,room:rooms[index]??0}))
     if (!focused) doc.forEach((node,pos)=>{
       if (node.type.name!=='question') return
       const first=pageOf(pos),last=pageOf(pos+node.nodeSize-1)

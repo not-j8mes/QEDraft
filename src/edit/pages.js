@@ -58,3 +58,20 @@ export function addPage(app,number) {
   rebuild(app,pages,page)
   app.focus()
 }
+
+/** Moves a whole question to the beginning of another page, after its title and instructions if present. */
+export function moveQuestionToPage(app,id,number) {
+  app.equations.finish()
+  const pages=read(app),target=pages[number-1]
+  const source=pages.find(page=>page.blocks.some(({node})=>node.type.name==='question' && node.attrs.id===id))
+  if (!source || !target || source===target) return
+  const index=source.blocks.findIndex(({node})=>node.attrs.id===id)
+  const [question]=source.blocks.splice(index,1)
+  const first=target.blocks.findIndex(({node})=>node.type.name==='question' || node.type.name==='pageBreak')
+  const node=question.node
+  const placed=node.attrs.newPage ? {...question,node:node.type.create({...node.attrs,newPage:false},node.content)} : question
+  target.blocks.splice(first<0 ? target.blocks.length : first,0,placed)
+  target.fixed=true
+  rebuild(app,pages,target)
+  app.goTo(id)
+}

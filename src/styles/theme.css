@@ -25,8 +25,8 @@
   --text-lg: 1.1875rem;
 
   /* Surfaces, from the backdrop up. All cool greys, so that the white sheet is the brightest thing on the screen. */
-  --bg-canvas: #e9ebee;
-  --bg-panel: #ffffff;
+  --bg-canvas: #eae9e7;
+  --bg-panel: #f8f9fb;
   --bg-surface: #ffffff;
   --bg-controls: #f5f6f8;
   --bg-subtle: #eceef1;
@@ -77,12 +77,13 @@
   --radius-sm: 4px;
   --radius-md: 5px;
   --radius-lg: 6px;
-  --radius-xl: 6px;
+  --radius-xl: 8px;
   --radius-pill: 999px;
 
   /* Depth. A thin line does most of the work, and only what floats has a shadow to notice. */
   --shadow-control: inset 0 0 0 1px #cdd2d9;
   --shadow-selected: 0 0 0 1px rgba(20, 35, 58, .1), 0 1px 2px rgba(20, 35, 58, .1);
+  --shadow-panel: 0 1px 4px rgba(24, 36, 54, .09);
   --shadow-card: 0 0 0 1px #e0e5eb;
   --shadow-popover: 0 0 0 1px rgba(20, 35, 58, .12), 0 10px 28px -6px rgba(20, 35, 58, .24), 0 2px 6px rgba(20, 35, 58, .07);
   --shadow-modal: 0 0 0 1px rgba(20, 35, 58, .1), 0 24px 64px -12px rgba(20, 35, 58, .38);

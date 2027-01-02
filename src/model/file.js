@@ -1,5 +1,6 @@
 // A saved test, and reading one that somebody else may have made.
 import {defaultNumbering} from './derive.js'
+import {cleanShape} from '../graphics/shape.js'
 import {deepest,safeImage,schema,spaceKinds} from './schema.js'
 
 export const format='qedraft',version=2
@@ -36,7 +37,11 @@ const cleaners={
     if (!safeImage(attrs.src)) throw new Error('This test has a picture that cannot be used.')
     return {...attrs,width:number(attrs.width,24,1200,null),align:choice(attrs.align,['left','center','right'],'left')}
   },
-  diagram:attrs=>({...attrs,align:choice(attrs.align,['left','center','right'],'left')}),
+  diagram:attrs=>{
+    if (attrs.curves!==undefined && (!Array.isArray(attrs.curves) || attrs.curves.length>5 || attrs.curves.some(c=>!c || typeof c.expression!=='string' || c.expression.length>180 || typeof c.label!=='string' || c.label.length>40))) throw new Error('This graph has invalid curves.')
+    if (attrs.points!==undefined && (!Array.isArray(attrs.points) || attrs.points.length>30 || attrs.points.some(p=>!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || Math.abs(p.x)>100000 || Math.abs(p.y)>100000 || typeof p.label!=='string' || p.label.length>40))) throw new Error('This graph has invalid points.')
+    return {...attrs,...cleanShape(attrs),curves:attrs.curves||[],points:attrs.points||[],intersections:attrs.intersections===true,align:choice(attrs.align,['left','center','right'],'left')}
+  },
   orderedList:attrs=>({...attrs,type:choice(attrs.type,['1','a','A','i','I'],null),columns:Math.trunc(number(attrs.columns,1,4,1))}),
 }
 // Numbers and ids are put right. Anything the document cannot have at all is refused by the schema.

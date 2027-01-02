@@ -41,7 +41,7 @@ await run(async({page,step,open,app,questions,press,type,clickAt,button,menu,set
     }
     assert.deepEqual((await questions()).slice(1),['2. Factor. [5]','  a) first [2]','  b) second [3]','3. Third question [4.5]'])
     assert.match(await page.locator('#paper').innerText(),/Total marks: 9\.5/)
-    assert.match(await page.locator('.totals').innerText(),/3 questions\s*9\.5 marks/)
+    assert.match(await page.locator('.totals').innerText(),/3 questions · 9\.5 marks/)
     // What is typed next goes into the question again.
     await type('!')
     assert.match((await questions()).at(-1),/Third question! \[4\.5\]/)
@@ -153,7 +153,8 @@ await run(async({page,step,open,app,questions,press,type,clickAt,button,menu,set
   })
   await step('the maths buttons write in the equation that is open, or begin one',async()=>{
     await clickAt('Three!')
-    await page.locator('#toolbar [data-math=fraction]').click()
+    await button('Maths structures','#toolbar').click()
+    await page.locator('.popover [data-math=fraction]').click()
     await page.waitForSelector('#paper math-field')
     await page.keyboard.type('1')
     await page.keyboard.press('Tab')

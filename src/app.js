@@ -14,10 +14,12 @@ import {drawBand} from './page/bands.js'
 import {createPages,Layout} from './page/layout.js'
 import {Facts,factsOf,views} from './page/views.js'
 import {plainMessage} from './ui/dom.js'
+import {endPress} from './ui/press.js'
 
 /** @param {{element:HTMLElement,canvas:HTMLElement,stage:HTMLElement,scaled:HTMLElement,sheets:HTMLElement,bands:HTMLElement,print:HTMLElement}} parts */
 export function createApp(parts) {
   const listeners=new Map(),settings=readSettings()
+  let working=''
   let id=newId(),revision=0,dirty=false,saving=null,timer=0,frame=0,example=false
   /** @type {{kind:string,message:string}} */
   let saved={kind:'new',message:'Not changed yet'}
@@ -40,6 +42,7 @@ export function createApp(parts) {
       openMath:(pos,options)=>app.equations.openAt(pos,options),
       pageBreak:()=>app.pageBreak(),
       editMarks:id=>app.emit('marks',id),
+      pasted:event=>app.emit('pasted',event),
     })],
     content:null,enableInputRules:false,injectCSS:true,
     editorProps:{attributes:{class:'page-text','aria-label':'Test','aria-multiline':'true',role:'textbox',spellcheck:String(settings.spelling)}},
@@ -70,6 +73,9 @@ export function createApp(parts) {
       emit('doc')
     }
     refresh()
+    // The properties are about another question at once, and not a frame later.
+    const {selection}=editor.state,now=(current(editor.state)?.node.attrs.id||'')+(selection instanceof NodeSelection ? ' '+selection.node.type.name+selection.from : '')
+    if (now!==working) {working=now;emit('selection')}
   })
   editor.on('focus',refresh)
   editor.on('blur',refresh)
@@ -143,6 +149,7 @@ export function createApp(parts) {
 
   // Opening ------------------------------------------------------------------
   function load(test,{revision:known=0,stay=false,unsaved=false}={}) {
+    endPress()
     app.equations.finish()
     const doc=editor.schema.nodeFromJSON(toDoc(test).toJSON()),at=stay ? Math.min(editor.state.selection.from,doc.content.size) : 0
     id=test.id

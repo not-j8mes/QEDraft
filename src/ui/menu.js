@@ -79,6 +79,9 @@ export function openMenu(anchor,items,{side='start',label='',keyboard=false,clos
   if (label) panel.setAttribute('aria-label',label)
   let opened=null
   const fill=(list,back)=>{
+    const embedded=list.find(item=>item.node)
+    panel.setAttribute('role',embedded ? 'dialog' : 'menu')
+    if (label) panel.setAttribute('aria-label',embedded?.node instanceof Element ? embedded.node.getAttribute('aria-label')||label : label)
     const rows=list.map(item=>{
       if (item.line) {const line=element('hr');line.setAttribute('role','separator');return line}
       if (item.title) return element('div','menu-title',item.title)
@@ -98,6 +101,8 @@ export function openMenu(anchor,items,{side='start',label='',keyboard=false,clos
   }
   fill(items)
   panel.addEventListener('keydown',event=>{
+    // Embedded layout pickers keep native fields and Tab navigation.
+    if (event.target.closest?.('.response-picker') || event.key==='Tab' && panel.querySelector('.response-picker')) return
     const rows=[...panel.querySelectorAll('button:not(:disabled)')],at=rows.indexOf(document.activeElement)
     const go={ArrowDown:at+1,ArrowUp:at<0?rows.length-1:at-1,Home:0,End:rows.length-1}[event.key]
     if (go!==undefined) {event.preventDefault();rows[(go+rows.length)%rows.length]?.focus()}

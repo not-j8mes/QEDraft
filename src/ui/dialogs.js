@@ -9,8 +9,9 @@ import {
   changeTest,daysKept,eraseTest,listBank,listTemplates,listTests,removeFromBank,removeTemplate,saveTemplate,saveTest,saveToBank,
 } from '../model/store.js'
 import {foundIn,goToMatch,lookFor,nearest,replaceAll,replaceOne} from '../find.js'
-import {addQuestion,find,mainQuestion,wordsOf} from '../edit/structure.js'
+import {addQuestions,find,mainQuestion,wordsOf} from '../edit/structure.js'
 import {scopeNames} from '../shortcuts.js'
+import {openFileImporter,openImporter} from './importer.js'
 
 const counted=(number,name)=>`${number} ${name}${number===1?'':'s'}`
 /** @param {{title:string,content:any,className?:string,actions?:{label:string,primary?:boolean,danger?:boolean,icon?:string,run:()=>any}[],closed?:()=>void}} options */
@@ -96,8 +97,9 @@ export function createDialogs(app) {
     const tabs=choice('Show',[{value:'tests',label:'My tests'},{value:'templates',label:'Templates'},{value:'deleted',label:'Recently deleted'}],value=>{shown=value;draw()},'tabs')
     const fresh=tool({label:'New test',icon:'plus',text:true,className:'outlined',run:guarded(async()=>{opened.close();await app.newTest();app.focus()})})
     const bring=tool({label:'Open a file',icon:'upload',text:true,className:'outlined',run:()=>app.pickTest(()=>opened.close())})
+    const taken=tool({label:'Import Word or PDF',icon:'file-text',text:true,className:'outlined',run:()=>app.pickTest(()=>opened.close(),documents)})
     const top=element('div','dialog-tools')
-    top.append(tabs,searchBox('Search by name',search),fresh,bring)
+    top.append(tabs,searchBox('Search by name',search),fresh,bring,taken)
     search.oninput=()=>{query=search.value.trim().toLowerCase();draw()}
     const opened=openDialog({title:'My tests',className:'large',content:[top,list,note]})
     search.focus()
@@ -156,36 +158,75 @@ export function createDialogs(app) {
 
   // The question bank ----------------------------------------------------------------
   async function bank() {
+    app.equations.finish()
     let items=[],query=''
-    const search=element('input','search'),list=element('div','rows'),note=hintLine(),top=element('div','dialog-tools')
+    const selected=new Map(),after=mainQuestion(editor.state),facts=app.facts.questions.get(after)
+    const insertion=facts ? `After question ${facts.label.replace(/[.)]$/,'')}` : 'At the end of the test'
+    const search=element('input','search'),list=element('div','rows'),note=hintLine(),top=element('div','dialog-tools'),summary=element('div','bank-selection')
+    summary.setAttribute('role','status')
     const keep=tool({label:'Save the question I am in',icon:'plus',text:true,className:'outlined',run:()=>{const id=app.question()?.node.attrs.id;if (id) toBank(id,again)}})
     keep.disabled=!app.question()
     top.append(searchBox('Search by words or category',search),keep)
     search.oninput=()=>{query=search.value.trim().toLowerCase();draw()}
-    const opened=openDialog({title:'Question bank',className:'large',content:[top,list,note]})
+    const insert=tool({label:'Insert selected questions',text:true,className:'primary',run:()=>insertSet([...selected.values()])})
+    const clear=tool({label:'Clear selection',text:true,run:()=>{selected.clear();draw()}})
+    const controls=element('div','dialog-tools')
+    controls.append(insert,clear)
+    const opened=openDialog({title:'Question bank',className:'large',content:[top,summary,controls,list,note]})
     search.focus()
-    const again=async()=>{items=await listBank();draw()}
+    function insertSet(chosen) {
+      const nodes=chosen.map(item=>editor.schema.nodeFromJSON(item.node))
+      // Close before moving the caret, so dialog focus restoration cannot steal it.
+      opened.close()
+      const ids=addQuestions(editor,nodes,{after})
+      if (!ids.length) return
+      app.reveal(ids.at(-1))
+      app.focus()
+      app.notify(`${counted(ids.length,'question')} added.`,{label:'Undo',run:app.undo})
+    }
+    const again=async()=>{
+      items=await listBank()
+      for (const id of selected.keys()) if (!items.some(item=>item.id===id)) selected.delete(id)
+      draw()
+    }
     function row(item) {
-      const line=element('div','row'),open=element('button','row-open bank-row'),face=element('div','bank-face sheet-text')
+      const line=element('div','row'),open=element('button','row-open bank-row'),face=element('div','bank-face sheet-text'),check=element('input'),label=element('label','bank-check'),order=element('span','bank-order')
+      check.type='checkbox'
+      check.checked=selected.has(item.id)
+      check.setAttribute('aria-label','Select '+(item.words||'question'))
+      const at=[...selected.keys()].indexOf(item.id)
+      order.textContent=at<0 ? '' : String(at+1)
+      order.setAttribute('aria-label',at<0 ? 'Not selected' : `Selection order ${at+1}`)
+      label.append(check,order)
+      check.onchange=()=>{
+        if (check.checked) selected.set(item.id,item)
+        else selected.delete(item.id)
+        // Keep the checkbox focused after the list is redrawn.
+        draw(item.id)
+      }
       open.type='button'
       open.title='Add this question to the test'
       const facts=item.marks ? counted(item.marks,'mark') : 'No marks'
       app.drawQuestion(face,item.node)
       open.append(face,element('span','row-note',[item.category,facts].filter(Boolean).join(', ')))
-      open.onclick=()=>{
-        opened.close()
-        const id=addQuestion(editor,{after:mainQuestion(editor.state),node:editor.schema.nodeFromJSON(item.node)})
-        app.reveal(id)
-        app.focus()
-        app.notify('The question was added.',{label:'Undo',run:app.undo})
-      }
-      line.append(open,tool({label:'Delete from the bank',icon:'trash',run:()=>confirm({title:'Delete from the bank?',text:'Tests that have this question keep it.',run:async()=>{await removeFromBank(item.id);await again()}})}))
+      open.onclick=()=>insertSet([item])
+      line.dataset.bankId=item.id
+      line.append(label,open,tool({label:'Delete from the bank',icon:'trash',run:()=>confirm({title:'Delete from the bank?',text:'Tests that have this question keep it.',run:async()=>{await removeFromBank(item.id);await again()}})}))
       return line
     }
-    function draw() {
+    function draw(focusId='') {
       const found=items.filter(item=>`${item.words} ${item.category}`.toLowerCase().includes(query))
       list.replaceChildren(...found.map(row))
-      note.textContent=found.length ? 'Press a question to add it after the one you are in.' : query ? 'No question has these words.' : 'The bank is empty. Save a question here to use it in other tests.'
+      insert.disabled=clear.disabled=!selected.size
+      const marks=Number([...selected.values()].reduce((sum,item)=>sum+(item.marks||0),0).toFixed(6))
+      summary.replaceChildren(element('p','',`${insertion}. ${counted(selected.size,'question')} selected · ${counted(marks,'mark')}.`))
+      if (selected.size) {
+        const order=element('ol','bank-selected-order')
+        for (const item of selected.values()) order.append(element('li','',item.words||'Question'))
+        summary.append(order)
+      }
+      note.textContent=found.length ? 'Press a question to add it immediately, or select several and insert them in selection order. Selections stay when searching.' : query ? 'No question has these words.' : 'The bank is empty. Save a question here to use it in other tests.'
+      if (focusId) [...list.children].find(line=>/** @type {HTMLElement} */(line).dataset.bankId===focusId)?.querySelector('input')?.focus({preventScroll:true})
     }
     await again()
   }
@@ -323,17 +364,20 @@ export function createDialogs(app) {
   }
 
   /** Opens a test from a file. */
-  app.pickTest=then=>{
+  const documents='.docx,.doc,.pdf'
+  app.pickTest=(then,kinds='.qedraft,application/json,'+documents)=>{
     const input=element('input')
     input.type='file'
-    input.accept='.qedraft,application/json'
+    input.accept=kinds
     input.onchange=()=>{if (input.files[0]) {then?.();app.openFile(input.files[0])}}
     input.click()
   }
   app.openFile=guarded(async file=>{
+    if (/\.(docx?|pdf)$/i.test(file.name) || /pdf|msword|wordprocessing/.test(file.type)) return openFileImporter(app,openDialog,file)
     const test=readFile(await file.text())
     await app.open(test,{unsaved:true})
     app.notify(`“${test.title}” was opened.`)
   })
-  return {library:guarded(library),bank:guarded(bank),toBank,review,settings,shortcuts,saveTemplate:askTemplate,find:findWords,confirm,ask}
+  const importer=guarded(async(given='')=>openImporter(app,openDialog,given))
+  return {importer,importFile:()=>app.pickTest(null,documents),library:guarded(library),bank:guarded(bank),toBank,review,settings,shortcuts,saveTemplate:askTemplate,find:findWords,confirm,ask}
 }

@@ -79,7 +79,7 @@ export function takeUnsaved() {
 }
 
 const preferences='qedraft-settings'
-export const defaults={theme:'system',textSize:'normal',unit:'in',sidebar:true,sidebarWidth:248,sidebarTab:'pages',inspector:false,mathbar:false,zoom:'width',across:1,spelling:true,last:''}
+export const defaults={theme:'system',textSize:'normal',unit:'in',sidebar:true,sidebarWidth:232,sidebarTab:'pages',inspector:true,mathbar:false,zoom:'width',across:1,spelling:true,last:''}
 export function readSettings() {
   try {return {...defaults,...JSON.parse(localStorage.getItem(preferences)||'{}')}} catch {return {...defaults}}
 }

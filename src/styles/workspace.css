@@ -1,7 +1,7 @@
 /* The workspace around the paper, and what is drawn over the paper while it is being written. None of it prints. */
 #print { display: none; }
 .canvas { position: relative; overflow: auto; background: var(--bg-canvas); overscroll-behavior: contain; outline: none; }
-.stage { position: relative; margin: 22px auto 64px; }
+.stage { position: relative; margin: 12px auto 48px; }
 .scaled { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .sheets, .bands, .overlay { position: absolute; top: 0; left: 0; }
 .sheet { position: absolute; width: var(--pw); background: #fff; box-shadow: var(--shadow-page); }
@@ -20,6 +20,14 @@
 .shift-line { position: relative; left: var(--dx); top: var(--dy); }
 .away { display: none !important; }
 
+/* The number of the question that is being worked on. */
+#paper .working > .question-label { border-radius: 2px; background: #dbe9fa; box-shadow: 0 0 0 3px #dbe9fa; color: #174a87; }
+
+/* What the pointer is over, and what a press there opens. */
+#paper .near { border-radius: 2px; background: #e6effa; box-shadow: 0 0 0 3px #e6effa; color: #174a87; }
+#paper .mark { cursor: pointer; }
+#paper > .ProseMirror[data-reach=label] { cursor: pointer; }
+
 #paper .slot { opacity: 1; outline: 1px dashed #7c8ba0; border-radius: 2px; }
 #paper .math { cursor: pointer; border-radius: 3px; }
 #paper :is(.math, .math-block):hover { background: rgba(37, 102, 176, .07); }
@@ -31,7 +39,7 @@
 #paper math-field::part(menu-toggle), #paper math-field::part(virtual-keyboard-toggle) { display: none; }
 #paper math-field::part(content), #paper math-field::part(container) { padding: 0; }
 #paper :is(.diagram, .picture, .answer-space) { cursor: pointer; }
-#paper :is(.diagram, .picture, .answer-space):hover { outline: 1px solid var(--page-select); outline-offset: 2px; }
+#paper :is(.diagram, .picture, .answer-space):hover { outline: 1.5px solid var(--page-select); outline-offset: 2px; background: rgba(37, 102, 176, .055); }
 #paper :is(.diagram, .picture, .answer-space).ProseMirror-selectednode { outline: 1.5px solid var(--page-line); outline-offset: 2px; }
 #paper .answer-space[data-kind="blank"] .piece { outline: 1px dashed #c3ccd8; outline-offset: -1px; }
 #paper .page-break { position: relative; z-index: 1; cursor: pointer; }

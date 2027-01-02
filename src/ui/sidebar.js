@@ -3,6 +3,7 @@ import {$,element} from './dom.js'
 import {icon} from './icons.js'
 import {openMenu} from './menu.js'
 import {choice,enable,tool,write} from './parts.js'
+import {followPress} from './press.js'
 import {addPage,deletePage,movePage} from '../edit/pages.js'
 import {canMove,find,step,wordsOf,writeIn} from '../edit/structure.js'
 
@@ -20,16 +21,15 @@ function dragRows({host,start,over,drop,line}) {
     if (event.button || event.pointerType==='touch') return
     const from=start(event.target)
     if (!from) return
-    const {clientX:x,clientY:y}=event,listening=new AbortController(),{signal}=listening
+    const {clientX:x,clientY:y}=event
     let moving=false,to=null,scrolling=0
     const end=()=>{
-      listening.abort()
       clearInterval(scrolling)
       line.hidden=true
       document.body.classList.remove('dragging')
       from.row.classList.remove('dragged')
     }
-    addEventListener('pointermove',next=>{
+    followPress(event,{move:next=>{
       if (!moving && Math.hypot(next.clientX-x,next.clientY-y)<5) return
       if (!moving) {
         moving=true
@@ -43,17 +43,14 @@ function dragRows({host,start,over,drop,line}) {
       if (way) scrolling=window.setInterval(()=>{host.scrollTop+=way*9},16)
       to=over(next,from)
       line.hidden=!to
-    },{signal})
-    addEventListener('pointerup',()=>{
+    },end:how=>{
       end()
-      if (!moving) return
+      if (!moving || how!=='up') return
       // The press that ends a drag is not a press on the row as well.
       host.addEventListener('click',click=>{click.stopPropagation();click.preventDefault()},{capture:true,once:true})
       setTimeout(()=>host.dispatchEvent(new Event('dragged')),0)
       if (to) drop(from,to)
-    },{signal})
-    addEventListener('pointercancel',end,{signal})
-    addEventListener('keydown',key=>{if (key.key==='Escape') {key.stopPropagation();end()}},{signal,capture:true})
+    }})
   })
 }
 
@@ -87,10 +84,12 @@ export function createSidebar(app) {
     ],{label:`Page ${number}`,keyboard:true})
   }
   const card=number=>{
-    const row=element('div','page-card'),shown=element('button','page-open'),small=element('div','thumb'),words=element('div','page-words')
+    const row=element('div','page-card'),shown=element('button','page-open'),small=element('div','thumb'),words=element('div','page-words'),grip=element('span','page-grip')
+    grip.append(icon('grip'))
+    grip.title='Drag to reorder this page'
     row.setAttribute('role','listitem')
     shown.type='button'
-    shown.append(small,words)
+    shown.append(grip,small,words)
     shown.onclick=()=>{app.setMode('document');app.pages.goTo(number)}
     const more=tool({label:`Page ${number} actions`,icon:'more',className:'row-more',run:()=>pageMenu(more,number)})
     row.append(shown,more)
@@ -133,7 +132,8 @@ export function createSidebar(app) {
       shown.setAttribute('aria-current',page.number===current ? 'page' : 'false')
       if (row.dataset.text===text) return
       row.dataset.text=text
-      row.querySelector('.page-words').replaceChildren(element('b','',String(page.number)),element('span','',pageWords(app,page)),element('small','',marksOf(page.marks)))
+      const range=pageWords(app,page).replace(/^Questions? /,'Q').replace('–','–Q')
+      row.querySelector('.page-words').replaceChildren(element('b','','Page '+page.number),element('span','',range),element('small','',marksOf(page.marks)))
       shown.setAttribute('aria-label',`Page ${page.number}, ${pageWords(app,page)}, ${marksOf(page.marks)}`)
     })
   }
@@ -325,11 +325,14 @@ export function createSidebar(app) {
   edge.setAttribute('aria-label','Width of the sidebar')
   edge.tabIndex=0
   edge.onpointerdown=event=>{
-    edge.setPointerCapture(event.pointerId)
+    if (event.button) return
+    event.preventDefault()
     // The sidebar grows with the size of the words in the window.
-    const scale=parseFloat(getComputedStyle(document.documentElement).fontSize)/16,start=settings.sidebarWidth*scale-event.clientX
-    edge.onpointermove=next=>{settings.sidebarWidth=width((start+next.clientX)/scale);resize()}
-    edge.onpointerup=edge.onpointercancel=()=>{edge.onpointermove=null;app.keepSettings({});drawn=-1;drawThumbs()}
+    const scale=parseFloat(getComputedStyle(document.documentElement).fontSize)/16,before=settings.sidebarWidth,start=before*scale-event.clientX
+    followPress(event,{
+      move:next=>{settings.sidebarWidth=width((start+next.clientX)/scale);resize()},
+      end:how=>{app.keepSettings(how==='escape' ? {sidebarWidth:before} : {});resize();drawn=-1;drawThumbs()},
+    })
   }
   edge.onkeydown=event=>{
     const by={ArrowLeft:-16,ArrowRight:16}[event.key]

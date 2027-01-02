@@ -85,7 +85,7 @@ await run(async({page,step,open,app,settle})=>{
       // What only the editor shows is put away, and everything else has to be the same.
       const quiet=await page.addStyleTag({content:'#overlay,.page-break{visibility:hidden!important} .sheet{box-shadow:none!important} [data-hint]::before{content:none!important}'})
       await page.evaluate(()=>/** @type {any} */(globalThis).qedraft.editor.commands.blur())
-      await page.setViewportSize({width:1700,height:1300})
+      await page.setViewportSize({width:1850,height:1300})
       await zoom(100)
       const screens=[]
       for (let number=1;number<=size.count;number++) {

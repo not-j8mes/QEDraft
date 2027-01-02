@@ -1,4 +1,5 @@
 import {fieldError} from '../ui/dom.js'
+import {cleanShape,drawShape,isShape} from './shape.js'
 
 const ns = 'http://www.w3.org/2000/svg'
 let engine, loading
@@ -16,7 +17,8 @@ const parseFunction=source=>engine.parse(source.slice(0,180).replace(/(?<![a-zA-
 export const graphicKinds = ['Coordinate plane', 'Blank axes', 'Function graph', 'Graph paper', 'Number line', 'Triangle', 'Circle', 'Rectangle', 'Polygon', 'Angle', 'Arrow', 'Dashed line']
 export const graphicDefaults = {
   kind: graphicKinds[0], width: 340, height: 230, xmin: -5, xmax: 5, ymin: -5, ymax: 5,
-  step: 1, xLabel: 'x', yLabel: 'y', label: '', dimensions: '', expression: 'x^2', sides: 5, angle: 45,
+  step: 1, xLabel: 'x', yLabel: 'y', label: '', dimensions: '', expression: 'x^2', curves: [], points: [], intersections: false, sides: 5, angle: 45,
+  vertices: [], edges: [], segments: [],
 }
 function svgElement(tag, attrs, value) {
   const element = document.createElementNS(ns, tag)
@@ -44,10 +46,21 @@ function validateGraphicBounds(spec) {
 }
 export function validateGraphic(spec) {
   validateGraphicBounds(spec)
+  if (isShape(spec)) cleanShape(spec)
   if (spec.kind === 'Function graph') {
-    const expression = parseFunction(spec.expression)
-    if (!expression.isValid || expression.symbols.some(symbol => !['x','Pi','ExponentialE','ImaginaryUnit'].includes(symbol)))
-      throw fieldError('Enter a valid function of x, such as x^2 or \\sin(x).','expression')
+    const functions=graphFunctions(spec)
+    if (!Array.isArray(spec.curves ?? []) || functions.length>6) throw fieldError('Use up to six curves.','curves')
+    for (const [index,curve] of functions.entries()) {
+      if (!curve || typeof curve.expression!=='string' || !curve.expression.trim() || curve.expression.length>180 || typeof curve.label!=='string' || curve.label.length>40)
+        throw fieldError(`Check curve ${index+1}: use a function of up to 180 characters and a short label.`,'curves')
+      const expression=parseFunction(curve.expression)
+      if (!expression.isValid || expression.symbols.some(symbol=>!['x','Pi','ExponentialE','ImaginaryUnit'].includes(symbol)))
+        throw fieldError(`Enter a valid function of x for curve ${index+1}, such as x^2 or sin(x).`,'expression')
+    }
+    if (!Array.isArray(spec.points ?? []) || (spec.points||[]).length>30) throw fieldError('Use up to 30 labeled points.','points')
+    for (const point of spec.points||[]) if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) || Math.abs(point.x)>100000 || Math.abs(point.y)>100000 || typeof point.label!=='string' || point.label.length>40)
+      throw fieldError('Give each point finite x and y coordinates and a label of up to 40 characters.','points')
+
   }
 }
 export function functionSampler(source,min,max) {
@@ -58,6 +71,60 @@ export function functionSampler(source,min,max) {
       return im===0 && Number.isFinite(re) && re>=min && re<=max ? re : null
     } catch {return null}
   }
+}
+/** The original expression stays in place so old files keep the same appearance. */
+export const graphFunctions=spec=>[{expression:spec.expression,label:'f(x)'},...(Array.isArray(spec.curves) ? spec.curves : [])]
+const intersectionCache=new Map()
+/** Numerical intersections in the visible window, including isolated tangencies.
+ * Sampling cannot guarantee every root of rapidly oscillating functions. */
+export function graphIntersections(spec) {
+  const functions=graphFunctions(spec),{xmin,xmax,ymin,ymax}=spec
+  const key=JSON.stringify([functions.map(curve=>curve.expression),xmin,xmax,ymin,ymax])
+  if (intersectionCache.has(key)) return intersectionCache.get(key)
+  const samples=functions.map(curve=>functionSampler(curve.expression,-Infinity,Infinity)),count=360
+  const xs=Array.from({length:count+1},(_,i)=>xmin+(xmax-xmin)*i/count)
+  const values=samples.map(sample=>xs.map(sample)),found=[],tolerance=(ymax-ymin)*1e-7
+  for (let a=0;a<samples.length;a++) for (let b=a+1;b<samples.length;b++) {
+    const diff=x=>{const y=samples[a](x),z=samples[b](x);return y===null||z===null ? null : y-z}
+    const ds=values[a].map((y,i)=>y===null||values[b][i]===null ? null : y-values[b][i])
+    const accept=x=>{
+      const y=samples[a](x),z=samples[b](x)
+      if (y===null || z===null || Math.abs(y-z)>tolerance || y<ymin || y>ymax || found.some(p=>Math.abs(p.x-x)<(xmax-xmin)*1e-5 && Math.abs(p.y-y)<(ymax-ymin)*1e-5)) return
+      if (found.length<50) found.push({x,y})
+    }
+    for (let i=0;i<count;i++) {
+      if (ds[i]===null || ds[i+1]===null) continue
+      // Coincident intervals have no isolated intersection to label.
+      if (Math.abs(ds[i])<tolerance && Math.abs(ds[i+1])<tolerance) continue
+      if (ds[i]===0) accept(xs[i])
+      if (i===count-1 && ds[i+1]===0) accept(xs[i+1])
+      if (ds[i]*ds[i+1]<0) {
+        let lo=xs[i],hi=xs[i+1],low=ds[i]
+        for (let n=0;n<45;n++) {
+          const mid=(lo+hi)/2,value=diff(mid)
+          if (value===null) break
+          if (low*value<=0) hi=mid
+          else {lo=mid;low=value}
+        }
+        accept((lo+hi)/2)
+      }
+      // A tangent touches zero without a sign change. Minimize |f-g| locally.
+      if (i>0 && ds[i-1]!==null && Math.abs(ds[i])<Math.abs(ds[i-1]) && Math.abs(ds[i])<Math.abs(ds[i+1])) {
+        let lo=xs[i-1],hi=xs[i+1]
+        for (let n=0;n<55;n++) {
+          const c=lo+(hi-lo)/3,d=hi-(hi-lo)/3,fc=diff(c),fd=diff(d)
+          if (fc===null || fd===null) break
+          if (Math.abs(fc)<Math.abs(fd)) hi=d
+          else lo=c
+        }
+        accept((lo+hi)/2)
+      }
+    }
+  }
+  found.sort((a,b)=>a.x-b.x||a.y-b.y)
+  if (intersectionCache.size>=16) intersectionCache.delete(intersectionCache.keys().next().value)
+  intersectionCache.set(key,found)
+  return found
 }
 // The editor, print preview and Word export can draw the same curve at different sizes.
 // Cache only numerical samples so every drawing gets its own SVG and coordinate transform.
@@ -130,13 +197,31 @@ export function drawGraphic(spec) {
       label(right+10,axisY+4,spec.xLabel)
     }
     if (kind === 'Function graph') {
-      let d = '', previous = null
-      for (const [x,y] of curvePoints(spec)) {
-        if (y===null) { previous=null; continue }
-        d += `${previous === null || Math.abs(y-previous)>(ymax-ymin)*.45 ? 'M' : 'L'}${X(x).toFixed(2)} ${Y(y).toFixed(2)} `
-        previous=y
+      const functions=graphFunctions(spec),dashes=['','8 4','2 4','10 3 2 3','5 3','12 4']
+      functions.forEach((curve,index)=>{
+        let d='',previous=null
+        for (const [x,y] of curvePoints({...spec,expression:curve.expression})) {
+          if (y===null) {previous=null;continue}
+          d+=`${previous===null || Math.abs(y-previous)>(ymax-ymin)*.45 ? 'M' : 'L'}${X(x).toFixed(2)} ${Y(y).toFixed(2)} `
+          previous=y
+        }
+        const attrs={'stroke-width':1.8,'data-curve':index}
+        if (dashes[index]) attrs['stroke-dasharray']=dashes[index]
+        path(d,attrs)
+      })
+      const point=(p,name,intersection=false)=>{
+        if (p.x<xmin || p.x>xmax || p.y<ymin || p.y>ymax) return
+        const x=X(p.x),y=Y(p.y)
+        add('circle',{cx:x,cy:y,r:3,fill:intersection?'white':'black',stroke:'black','data-point':name})
+        label(Math.max(left+4,Math.min(right-4,x+(x>right-70 ? -7 : 7))),Math.max(top+11,Math.min(bottom-2,y-7)),name,{'text-anchor':x>right-70?'end':'start','font-size':10})
       }
-      path(d,{'stroke-width':1.8})
+      for (const p of spec.points||[]) point(p,p.label)
+      if (spec.intersections && functions.length>1) graphIntersections(spec).forEach((p,index)=>point(p,`I${index+1} (${Number(p.x.toFixed(3))}, ${Number(p.y.toFixed(3))})`,true))
+      if (functions.length>1) functions.forEach((curve,index)=>{
+        const y=top+12+index*14
+        line(left+5,y-4,left+25,y-4,{'stroke-width':1.8,'stroke-dasharray':dashes[index]})
+        label(left+30,y,curve.label||`Curve ${index+1}`,{'text-anchor':'start','font-size':10,'paint-order':'stroke',stroke:'white','stroke-width':3})
+      })
     }
   } else if (kind === 'Blank axes') {
     // Only the two lines, for students to draw on. They use the whole box, less the room for their names.
@@ -153,15 +238,7 @@ export function drawGraphic(spec) {
   } else {
     const cx=w/2, cy=h/2, r=Math.min(w*.34,h*.34)
     if (kind === 'Circle') add('circle',{cx,cy,r,fill:'none',stroke:'#000','stroke-width':1.4})
-    if (kind === 'Rectangle') add('rect',{x:w*.22,y:h*.24,width:w*.56,height:h*.52,fill:'none',stroke:'#000','stroke-width':1.4})
-    if (kind === 'Polygon' || kind === 'Triangle') {
-      const sides = kind === 'Triangle' ? 3 : spec.sides
-      const points = Array.from({length:sides},(_,i)=>{
-        const angle=-Math.PI/2+i*Math.PI*2/sides
-        return `${cx+r*Math.cos(angle)},${cy+r*Math.sin(angle)}`
-      }).join(' ')
-      add('polygon',{points,fill:'none',stroke:'#000','stroke-width':1.4})
-    }
+    if (isShape(spec)) drawShape(spec,add)
     if (kind === 'Arrow' || kind === 'Dashed line') {
       line(w*.19,cy,w*.81,cy,kind === 'Dashed line' ? {'stroke-dasharray':'7 5'} : {})
       if (kind === 'Arrow') arrow(w*.81,cy,0)

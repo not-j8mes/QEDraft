@@ -6,7 +6,9 @@ import {closeMenu,openMenu} from './ui/menu.js'
 import {editBands,fieldNames} from './page/bands.js'
 import {Facts,views} from './page/views.js'
 import {find,indent,outdent} from './edit/structure.js'
-import {spaceIcons,spaceNames} from './commands.js'
+import {choicePicker,spacePicker} from './ui/responses.js'
+import {looksLikeTest} from './edit/recognize.js'
+import {wordsOfHTML} from './ui/importer.js'
 import {loadMath} from './math/runtime.js'
 import {clean,toDoc,writeFile} from './model/file.js'
 import {extensions} from './model/schema.js'
@@ -48,10 +50,16 @@ export function createShell(app) {
     if (next) app.setMode('question',next)
     if (next) app.goTo(next)
   }
+  // Undo, a search or a paste can go to another question, and then that is the one to show.
+  app.on('update',()=>{
+    const {focused}=app.pages.snapshot,main=focused && app.mainOf(app.question()?.node.attrs.id)
+    if (main && main!==focused) {app.pages.focus(main);fit()}
+  })
   function fit() {
     const {width,height}=app.pages.size,{zoom}=settings,focused=app.pages.snapshot.focused,across=focused ? 1 : Math.min(app.pages.across,app.pages.snapshot.pages.length||1)
-    const room=(canvas.clientWidth-44)/(across*width+(across-1)*24)
-    const value=focused ? Math.min(1.4,room) : zoom==='width' ? Math.min(1.25,room) : zoom==='page' ? Math.min(room,(canvas.clientHeight-40)/height) : zoom/100
+    const span=across*width+(across-1)*24,available=canvas.clientWidth
+    const room=Math.min(available-48,across===1 && !focused ? available*.77 : available)/span
+    const value=focused ? Math.min(1.15,room) : zoom==='width' ? Math.min(1,room) : zoom==='page' ? Math.min(room,(canvas.clientHeight-32)/height) : zoom/100
     app.pages.setZoom(Math.max(.2,Math.round(value*1000)/1000))
   }
   app.setZoom=zoom=>{app.keepSettings({zoom});fit()}
@@ -86,8 +94,8 @@ export function createShell(app) {
     openMenu(anchor,[
       {label:'Write in this question',icon:'edit',run:()=>app.goTo(id)},
       {label:app.pages.snapshot.focused?'Show the whole test':'Show only this question',icon:'whole',run:()=>app.setMode(app.pages.snapshot.focused?'document':'question',id)},
-      {...item('part'),label:facts.level===1 ? 'Add a part' : 'Add a part after this one'},...(facts.level>1 ? [item('partInside')] : []),{line:true},
-      {...item('duplicate'),label:'Duplicate'},item('up'),item('down'),
+      {...item('part'),label:facts.level===1 ? 'Add a part' : 'Add a part after this one'},...(facts.level>1 ? [item('partInside')] : []),item('twoColumns'),{line:true},
+      item('repeatLayout'),{...item('duplicate'),label:'Duplicate'},item('up'),item('down'),
       facts.level===1 ? {label:'Make it a part of the question before',icon:'indent',disabled:ids[0]===id || place?.parent.maybeChild(place.index-1)?.type.name!=='question',run:()=>indent(editor,id)} :
         {label:facts.level===2 ? 'Make it a question of its own' : 'Move it out of this part',icon:'outdent',run:()=>outdent(editor,id)},
       {line:true},
@@ -100,11 +108,12 @@ export function createShell(app) {
   app.insertItems=(at=null)=>{
     const spot=run=>()=>commands.at(at,run),top=at===null || !editor.state.doc.resolve(at).depth
     const entry=(name,label,...args)=>({label:label||commands[name].label,icon:commands[name].icon,run:spot(()=>commands[name].run(...args))})
-    const spaces={label:'Answer space',icon:'lines',sub:Object.entries(spaceNames).map(([kind,label])=>({label,icon:spaceIcons[kind],run:spot(()=>commands.space.run(kind))}))}
+    const spaces={label:'Answer space',icon:'lines',sub:[{node:spacePicker(app,{at})}]}
+    const choices={label:'Multiple-choice answers',icon:'choices',sub:[{node:choicePicker(app,{at})}]}
     return [
-      ...(top ? [entry('question'),entry('section'),entry('words','Instructions'),{line:true}] : []),
-      ...(at===null ? [{...commands.item('part'),label:'Part'},{line:true}] : []),
-      entry('equationBlock'),...(top ? [] : [{label:'Words',icon:'text',run:spot(()=>commands.paragraphAt.run())}]),spaces,entry('choices'),
+      ...(top ? [entry('question'),entry('paragraphAt','Text'),entry('words','Instructions'),entry('section'),{line:true}] : []),
+      ...(at===null ? [{...commands.item('part'),label:'Part'},...(app.question() ? [commands.item('twoColumns')] : []),commands.item('pasteQuestions'),commands.item('importFile'),{line:true}] : []),
+      entry('equationBlock'),...(top ? [] : [{label:'Words',icon:'text',run:spot(()=>commands.paragraphAt.run())}]),spaces,choices,
       {label:'Graph',icon:'graph',sub:['Coordinate plane','Function graph','Blank axes','Graph paper','Number line'].map(kind=>({label:kind,icon:'graph',run:spot(()=>commands.diagram.run(kind))}))},
       {label:'Diagram',icon:'shapes',sub:['Triangle','Circle','Rectangle','Polygon','Angle','Arrow','Dashed line'].map(kind=>({label:kind,icon:'shapes',run:spot(()=>commands.diagram.run(kind))}))},
       entry('table'),entry('picture'),
@@ -187,6 +196,22 @@ export function createShell(app) {
     editor.view.dispatch(tr)
     app.notify('The answer space was made smaller.',{label:'Undo',run:app.undo})
   }
+
+  // Several questions that were pasted onto the page as plain lines can be made into questions.
+  app.on('pasted',event=>{
+    const html=event.clipboardData?.getData('text/html')||'',plain=event.clipboardData?.getData('text/plain')||''
+    if (html.includes('data-qedraft')) return
+    const words=html && wordsOfHTML(html)||plain
+    if (!looksLikeTest(words)) return
+    setTimeout(()=>{
+      const {doc}=editor.state
+      app.notify('These look like questions.',{label:'Make them questions',run:()=>{
+        // What was pasted goes, unless something else was written since.
+        if (editor.state.doc.eq(doc)) app.undo()
+        app.dialogs.importer(words)
+      }})
+    })
+  })
 
   // Files ------------------------------------------------------------------------------
   app.download=()=>{app.equations.finish();downloadFile(writeFile(app.snapshot()),fileName(app.title,'.qedraft'))}

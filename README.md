@@ -4,6 +4,20 @@ QEDraft is a browser-based mathematics test editor for teachers. The test is wri
 
 Tests are kept in the browser, for the current browser profile and site. Nothing is sent anywhere. Use **Export → QEDraft file** to keep an editable backup, or to move a test to another computer.
 
+## Writing faster
+
+The selected question's tools let you add a sibling or nested part, set marks and preview answer spaces or choices. Use **Add another like this** to repeat its empty layout; **Duplicate** copies its content. In the question bank, select several questions in the order you want, then insert the set in one undoable step. Selections stay while you search.
+
+Function graphs support up to six editable curves, 30 labeled points and optional approximate intersections. Choose **Diagram → Function graph**, then use **Add curve**, **Add labeled point** and **Show intersections** in Properties. Distinct line patterns and a legend identify curves on black-and-white printouts. Intersection detection samples the visible window; it may miss very close or rapidly oscillating roots.
+
+**Import a Word document or a PDF.** **Insert → Import Word or PDF…**, or **My tests → Import Word or PDF**, turns a .docx, .doc or .pdf file into a new test that can be changed like any other. Questions, parts, marks, numbers such as A1., B(ii) and IV., side-by-side layouts, tables, pictures and the empty room for answers are kept, and every line is shown for review first. Questions that stand in two columns are put one under another. A PDF is shown beside what was found in it. Equations made in Word stay equations. In a PDF they are worked out from the page, and those that are pictures stay pictures. Only the words of a .doc file can be read. A scanned PDF cannot be read. Files are read in the browser and are not sent anywhere.
+
+**Paste a whole test.** **Insert → Paste questions…** reads question numbers, parts, answer choices, marks and maths out of text copied from Word, Google Docs, a PDF or a website. Every line is shown for review first, and can be changed, made into something else or left out. All of it goes in as one undoable step. Detection is a guess, so lines that look wrong are marked. Pictures are not brought in. Pasting numbered questions straight onto the page offers the same review.
+
+**Two columns with answer space** puts the parts of a question beside each other with room under each one. Parts that already have a space or choices keep them. The room left on the page is shown at the bottom of the page and of the window.
+
+Triangles, rectangles and polygons can have named corners, side lengths, angle arcs, right-angle marks and dashed lines. Drag the corners, labels and line ends on the page, move them with the arrow keys, or press one to change its words in Properties. Lengths and angles are only labels: they are not measured from the drawing.
+
 ## How it works
 
 **A test is one document.** The same ProseMirror document is written in, saved and printed. Its schema is in `src/model/schema.js`. Question numbers, letters, marks and totals are worked out from it in `src/model/derive.js` and are never saved, so they cannot be out of step.
@@ -17,6 +31,7 @@ Tests are kept in the browser, for the current browser profile and site. Nothing
 | `src/model/` | The document, its numbers and marks, files, the browser's database and the checks before printing |
 | `src/page/` | Pages, headers and footers, how each block is drawn, and the styles that reach the paper |
 | `src/edit/` | Changes to questions and pages, what the keys do, and pasting |
+| `src/import/` | Reading Word documents and PDFs, and putting what is in them in reading order |
 | `src/math/`, `src/graphics/` | Equations and their symbols, graphs and diagrams |
 | `src/ui/` | The bars, sidebar, properties, menus, dialogs and the tools over the page |
 | `src/styles/` | The look of the window. None of it reaches the paper |
@@ -41,8 +56,16 @@ The browser suites are in `tests/`:
 
 | Suite | What it goes through |
 | --- | --- |
+| `workflow` | Local response controls, layout reuse, bulk bank insertion and keyboard access |
+| `pasting` | Pasting a whole test, reviewing it and adding it as questions |
+| `importing` | Word documents and PDFs that become tests (`QEDRAFT_SAMPLES` adds files of your own, with `:` between their paths) |
+| `resizing` | Answer spaces that change size with their handle, lost releases, the edge of the window and page breaks |
+| `reaching` | What is highlighted under the pointer, and that a press beside the words opens just that |
+| `columns` | Parts in two columns, room left on a page, the insertion point and the selected question |
+| `figures` | Labels, angles and lines on figures, dragging them, print and Word |
 | `writing` | A whole test written on the page, mostly with the keys, and equations |
 | `arranging` | Moving questions, parts and pages, page breaks and what is too tall for a page |
+| `graphs` | Multiple curves, points, intersections, reopening, undo, print and Word |
 | `content` | Answer spaces, graphs, pictures, tables, choices, headers, copying and pasting |
 | `files` | Saving, My tests, the question bank, templates, files, Word and two open tabs |
 | `views` | Window sizes, text sizes, both themes, question mode, zoom and accessibility |

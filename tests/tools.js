@@ -71,7 +71,7 @@ export async function run(suite,{width=1440,height=900,...context}={}) {
           range.setStart(node,at)
           range.setEnd(node,at+text.length)
           const {right,top,height}=range.getClientRects()[0]
-          return {x:right-1,y:top+height/2}
+          return {x:right-.15,y:top+height/2}
         }
         throw new Error('Not on the page: '+text)
       },words)

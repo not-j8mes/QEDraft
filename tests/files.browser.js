@@ -53,7 +53,7 @@ await run(async({page,step,open,questions,type,press,clickAt,button,menu,settle,
   await step('a downloaded file has all of the test, and opens as the same test',async()=>{
     await open(full,{title:'Everything'})
     const before=await json()
-    await button('Export','#header').click()
+    await button('Print / Export','#header').click()
     const coming=page.waitForEvent('download')
     await menu('QEDraft file').click()
     const file=await coming
@@ -76,7 +76,7 @@ await run(async({page,step,open,questions,type,press,clickAt,button,menu,settle,
     assert.deepEqual(await questions(),before)
   })
   await step('a template begins a new test and is not changed by it',async()=>{
-    await button('Export','#header').click()
+    await button('Print / Export','#header').click()
     await menu('Save as a template').click()
     await dialog.locator('input').fill('Unit test')
     await page.keyboard.press('Enter')
@@ -139,7 +139,8 @@ await run(async({page,step,open,questions,type,press,clickAt,button,menu,settle,
   })
   await step('the review says what is missing and goes there',async()=>{
     await open([{type:'heading',attrs:{level:1}},q(null,'No marks here'),q(null,{type:'paragraph'}),q(9,'Sum',parts(1,q(1,'a'),q(2,'b')))])
-    await button('Print','#header').click()
+    await button('Print / Export','#header').click()
+    await menu('Print').click()
     await settle()
     const list=(await page.locator('.problems li span').allInnerTexts()).join('|')
     for (const words of ['The title is empty.','Question 1 has no marks.','Question 2 is empty.','Question 3 has 9 marks, and its parts add up to 3.']) assert.ok(list.includes(words),words+' in '+list)
@@ -151,7 +152,7 @@ await run(async({page,step,open,questions,type,press,clickAt,button,menu,settle,
   await step('the Word document has the words, the marks and real equations',async()=>{
     await open(full,{title:'Everything'})
     const coming=page.waitForEvent('download',{timeout:15000})
-    await button('Export','#header').click()
+    await button('Print / Export','#header').click()
     await menu('Word document').click()
     const path=await (await coming).path(),bytes=readFileSync(path)
     assert.equal(bytes.subarray(0,2).toString(),'PK')

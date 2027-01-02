@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {history,redo,undo} from '@tiptap/pm/history'
 import {EditorState,NodeSelection,TextSelection} from '@tiptap/pm/state'
 import {derive} from '../model/derive.js'
 import {cleanDoc} from '../model/file.js'
 import {deepest,schema} from '../model/schema.js'
-import {addNext,addPart,addQuestion,canMove,canStep,current,duplicate,find,indent,insertBlock,move,outdent,plainMath,remove,setAttrs,setParts,step,wordsOf} from './structure.js'
+import {addNext,addPart,addQuestion,addQuestions,canMove,canStep,current,duplicate,find,indent,insertBlock,insertTest,move,outdent,plainMath,remove,repeatLayout,setAttrs,setParts,step,twoColumns,wordsOf} from './structure.js'
 
 const p=text=>({type:'paragraph',...(text?{content:[{type:'text',text}]}:{})})
 const q=(id,...rest)=>({type:'question',attrs:{id,marks:rest.some(item=>item.type==='parts')?null:1},content:[p(id),...rest]})
 const parts=(...content)=>({type:'parts',content})
 /** As much of an editor as these functions use. */
 function editorOf(content) {
-  const editor=/** @type {any} */({state:EditorState.create({doc:schema.nodeFromJSON(cleanDoc({type:'doc',content}))})})
+  const editor=/** @type {any} */({state:EditorState.create({plugins:[history()],doc:schema.nodeFromJSON(cleanDoc({type:'doc',content}))})})
   editor.view={dispatch:tr=>{editor.state=editor.state.apply(tr)},focus() {}}
   return editor
 }
@@ -105,4 +106,89 @@ test('equations are readable in a line of words',()=>{
   const cases={[String.raw`\frac{\sqrt{48}}{\sqrt{3}}+\frac{1}{\frac12+\frac13}`]:'√48/√3+1/(1/2+1/3)',[String.raw`\sin^2\theta+\cos^2\theta=1`]:'sin²θ+cos²θ=1',
     [String.raw`f(x)=\frac12\left(x-2\right)^2-3`]:'f(x)=1/2(x-2)²-3',[String.raw`x\leq 4`]:'x≤4',[String.raw`0^\circ<\theta`]:'0°<θ',[String.raw`\placeholder{}+1`]:'□+1'}
   for (const [latex,words] of Object.entries(cases)) assert.equal(plainMath(latex),words)
+})
+
+test('repeat layout clears content and marks but keeps nested parts, choices and writing space',()=>{
+  const choices={type:'orderedList',attrs:{type:'A',columns:2},content:['yes','no'].map(text=>({type:'listItem',content:[p(text)]}))}
+  const space={type:'answerSpace',attrs:{kind:'lines',height:96}}
+  const editor=editorOf([q('A',choices,space,parts(q('Aa',space),q('Ab',parts(q('Abi')))))])
+  setAttrs(editor,'A',{start:8,category:'Algebra',newPage:true})
+  setParts(editor,'A',{columns:2,gap:30,lines:true})
+  const before=editor.state.doc.toJSON(),id=repeatLayout(editor,'A'),node=find(editor.state.doc,id).node
+  editor.state.doc.check()
+  assert.equal(node.textContent,'')
+  assert.equal(node.attrs.start,null)
+  assert.equal(node.attrs.marks,null)
+  assert.equal(node.attrs.newPage,false)
+  assert.equal(node.child(1).attrs.columns,2)
+  assert.equal(node.child(2).attrs.height,96)
+  assert.equal(node.lastChild.attrs.columns,2)
+  node.descendants(child=>{if (child.type.name==='question') assert.equal(child.attrs.marks,null)})
+  assert.equal(current(editor.state).node.attrs.id,id)
+  const after=editor.state.doc.toJSON()
+  undo(editor.state,editor.view.dispatch)
+  assert.deepEqual(editor.state.doc.toJSON(),before)
+  redo(editor.state,editor.view.dispatch)
+  assert.deepEqual(editor.state.doc.toJSON(),after)
+})
+test('bulk bank insertion preserves selection order, unique IDs, marks and an isolated undo step',()=>{
+  const editor=start(),before=editor.state.doc.toJSON()
+  const nodes=['C','B'].map(id=>find(editor.state.doc,id).node)
+  const ids=addQuestions(editor,nodes,{after:'A'})
+  assert.equal(ids.length,2)
+  assert.deepEqual(read(editor).slice(0,6),['1. A','2. C','3. B','  a) Ba','  b) Bb','    i) Bb1'])
+  assert.equal(new Set(derive(editor.state.doc).questions.keys()).size,11)
+  assert.equal(current(editor.state).node.attrs.id,ids[1])
+  const after=editor.state.doc.toJSON()
+  // Typing afterwards is its own step, even in the same history delay window.
+  editor.view.dispatch(editor.state.tr.insertText(' continued'))
+  undo(editor.state,editor.view.dispatch)
+  assert.deepEqual(editor.state.doc.toJSON(),after)
+  undo(editor.state,editor.view.dispatch)
+  assert.deepEqual(editor.state.doc.toJSON(),before)
+  redo(editor.state,editor.view.dispatch)
+  assert.deepEqual(editor.state.doc.toJSON(),after)
+  assert.deepEqual(addQuestions(editor,[],{after:'A'}),[])
+  assert.deepEqual(addQuestions(editor,nodes,{after:'Ba'}),[])
+})
+
+test('duplicate remains a content copy with its own undo boundary',()=>{
+  const editor=start(),before=editor.state.doc.toJSON(),id=duplicate(editor,'B')
+  assert.equal(find(editor.state.doc,id).node.textContent,find(editor.state.doc,'B').node.textContent)
+  const copied=editor.state.doc.toJSON()
+  editor.view.dispatch(editor.state.tr.insertText(' changed'))
+  undo(editor.state,editor.view.dispatch)
+  assert.deepEqual(editor.state.doc.toJSON(),copied)
+  undo(editor.state,editor.view.dispatch)
+  assert.deepEqual(editor.state.doc.toJSON(),before)
+})
+
+test('two columns give every part room of its own, in one step, and keep what is there',()=>{
+  const editor=editorOf([q('A'),q('B',parts(q('Ba',{type:'answerSpace',attrs:{kind:'grid',height:200}}),q('Bb'),q('Bc',{type:'orderedList',attrs:{type:'A'},content:[{type:'listItem',content:[p('one')]}]})))])
+  const before=editor.state.doc,kinds=id=>find(editor.state.doc,id).node.content.content.map(node=>node.type.name),run=command=>command(editor.state,tr=>editor.view.dispatch(tr))
+  cursorAt(editor,'Bb')
+  assert.equal(twoColumns(editor,'Bb'),'Bb','a part with no parts means the question it is in')
+  assert.equal(find(editor.state.doc,'B').node.lastChild.attrs.columns,2)
+  assert.deepEqual([kinds('Ba'),kinds('Bb'),kinds('Bc')],[['paragraph','answerSpace'],['paragraph','answerSpace'],['paragraph','orderedList']])
+  assert.deepEqual({...find(editor.state.doc,'Bb').node.lastChild.attrs},{kind:'grid',height:200},'the room is like the one beside it')
+  assert.equal(current(editor.state).node.attrs.id,'Bb')
+  run(undo)
+  assert.ok(editor.state.doc.eq(before))
+  const first=twoColumns(editor,'A'),{node}=find(editor.state.doc,'A')
+  assert.equal(node.lastChild.childCount,2)
+  assert.equal(node.lastChild.firstChild.attrs.id,first)
+  assert.notEqual(node.lastChild.child(1).attrs.id,first)
+  editor.state.doc.check()
+})
+test('a pasted test takes the place of an empty question and fills an empty title, in one step',()=>{
+  const node=json=>schema.nodeFromJSON(cleanDoc({type:'doc',content:[json]})).firstChild
+  const editor=editorOf([{type:'heading',attrs:{level:1}},{type:'question',attrs:{id:'empty'},content:[p()]}]),before=editor.state.doc
+  assert.deepEqual(insertTest(editor,[node(q('N1')),node({type:'section',attrs:{id:'s'},content:[{type:'text',text:'Part B'}]}),node(q('N2'))],{title:'Unit 3'}),['N1','N2'])
+  assert.deepEqual(read(editor),['1. N1','2. N2'])
+  assert.equal(editor.state.doc.firstChild.textContent,'Unit 3')
+  undo(editor.state,tr=>editor.view.dispatch(tr))
+  assert.ok(editor.state.doc.eq(before))
+  const other=editorOf([q('A'),q('B')])
+  insertTest(other,[node(q('N'))],{after:'A'})
+  assert.deepEqual(read(other),['1. A','2. N','3. B'])
 })
